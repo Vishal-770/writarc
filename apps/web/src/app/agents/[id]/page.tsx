@@ -1,15 +1,49 @@
 'use client';
 
+import {
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+  Shield,
+  Terminal,
+  Trash2,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { CopyButton, EmptyState, PageHeader, PageSkeleton, shortHex, StatusBadge } from '@/components/shared';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 import { apiFetch } from '@/lib/api';
 
 export default function AgentDetailPage() {
   const params = useParams<{ id: string }>();
   const agentId = params.id;
+  const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
-  const [pairing, setPairing] = useState<{ pairingCode: string; expiresAt: string } | null>(null);
+  const [pairing, setPairing] = useState<{ pairingId: string; pairingCode: string; expiresAt: string } | null>(null);
   const [rotatedToken, setRotatedToken] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<any>(null);
   const [instructions, setInstructions] = useState('');
@@ -18,18 +52,22 @@ export default function AgentDetailPage() {
   const [peer1Id, setPeer1Id] = useState('party-1-cosigner');
   const [mpcAddr, setMpcAddr] = useState('');
   const [mpcFingerprint, setMpcFingerprint] = useState('');
-  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
   async function load() {
+    setLoading(true);
     try {
       const res = await apiFetch(`/agents/${agentId}`);
       setData(res);
       setSignerScheme(res.agent?.signerScheme ?? 'eoa');
       const latestCfg = res.agent?.profiles?.[0]?.config as any;
       setInstructions(latestCfg?.instructions ?? '');
+      setErr('');
     } catch (e: any) {
       setErr(e.message);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -40,349 +78,473 @@ export default function AgentDetailPage() {
   async function handleCreatePairing() {
     setErr('');
     try {
-      const res = await apiFetch(`/agents/${agentId}/pairings`, { method: 'POST' });
+      const res = await apiFetch(`/agents/${agentId}/pairings`, { method: 'POST', body: '{}' });
       setPairing(res);
-      setStatus('Generated one-time pairing code.');
+      toast.success('Generated one-time pairing code');
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
+    }
+  }
+
+  async function handleConfirmPairing() {
+    if (!pairing) return;
+    try {
+      await apiFetch(`/agents/${agentId}/pairings/${pairing.pairingId}/confirm`, { method: 'POST', body: '{}' });
+      toast.success('Pairing confirmed! Run redeem locally.');
+      await load();
+    } catch (e: any) {
+      toast.error(e.message);
     }
   }
 
   async function handleRotateToken() {
     setErr('');
     try {
-      const res = await apiFetch(`/agents/${agentId}/rotate-token`, { method: 'POST' });
+      const res = await apiFetch(`/agents/${agentId}/rotate-token`, { method: 'POST', body: '{}' });
       setRotatedToken(res.token);
-      setStatus('Rotated installation token. Copy it now; it will not be shown again.');
+      toast.success('Rotated installation token');
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
     }
   }
 
   async function handleRevokeInstallation(instId: string) {
     setErr('');
     try {
-      await apiFetch(`/agents/${agentId}/installations/${instId}/revoke`, { method: 'POST' });
-      setStatus(`Revoked installation ${instId}.`);
+      await apiFetch(`/agents/${agentId}/installations/${instId}/revoke`, { method: 'POST', body: '{}' });
+      toast.success('Installation revoked and unpaired');
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
     }
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
-    setErr('');
+    setBusy(true);
     try {
       await apiFetch(`/agents/${agentId}/profile`, {
         method: 'PATCH',
         body: JSON.stringify({ instructions, signerScheme }),
       });
-      setStatus('Saved new immutable AgentProfile version.');
+      toast.success('Saved new immutable AgentProfile version');
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleTestConnection() {
-    setErr('');
     try {
-      const res = await apiFetch(`/agents/${agentId}/test`, { method: 'POST' });
+      const res = await apiFetch(`/agents/${agentId}/test`, { method: 'POST', body: '{}' });
       setTestResult(res);
+      if (res.ok) toast.success('Agent connectivity verified');
+      else toast.warning('Agent is not actively connected');
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
     }
   }
 
+  if (loading) return <PageSkeleton />;
   if (!data) {
-    return <div className="text-sm text-zinc-400">{err || 'Loading agent...'}</div>;
+    return (
+      <Alert variant="destructive">
+        <AlertCircle className="h-4 w-4" />
+        <AlertDescription>{err || 'Agent not found'}</AlertDescription>
+      </Alert>
+    );
   }
 
   const { agent, signerProfile, allowedScopes } = data;
-  const connectorCmd = `node packages/agent-connector/dist/cli.js mcp --profile ${agent.name.toLowerCase().replace(/[^a-z0-9-_]/g, '-')}`;
+  const profileSlug = agent.name.toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+  const connectorCmd = `node packages/agent-connector/dist/cli.js mcp --profile ${profileSlug}`;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <Link href="/agents" className="text-xs text-zinc-400 hover:text-zinc-200">
-            ← Back to Agent Hub
-          </Link>
-          <h1 className="mt-1 text-xl font-semibold">
-            {agent.name}{' '}
-            <span className="ml-2 rounded bg-zinc-800 px-2 py-0.5 font-mono text-xs">{agent.role}</span>
-            <span className="ml-2 rounded bg-emerald-950 px-2 py-0.5 font-mono text-xs text-emerald-300">
-              {agent.lifecycle}
-            </span>
-          </h1>
-          <div className="mt-1 font-mono text-xs text-zinc-400">
-            Intent Signer ({agent.signerScheme.toUpperCase()}): {agent.intentAddress}
-            {agent.nativeAddress ? ` | Native Signer: ${agent.nativeAddress}` : ''}
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={handleTestConnection} className="rounded border border-zinc-700 px-3 py-1.5 text-sm hover:bg-zinc-900">
-            Test Connectivity
-          </button>
-          <button onClick={handleCreatePairing} className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500">
-            Generate Pairing Code
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={agent.name}
+        description={`${agent.role} · ${agent.provider} · Intent Signer (${agent.signerScheme.toUpperCase()}): ${agent.intentAddress}`}
+        actions={
+          <>
+            <StatusBadge status={agent.lifecycle} />
+            <Button variant="outline" size="sm" onClick={handleTestConnection}>
+              <Activity className="mr-1.5 h-3.5 w-3.5" />
+              Test Connectivity
+            </Button>
+            <Button size="sm" onClick={handleCreatePairing}>
+              <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+              Generate Pairing Code
+            </Button>
+          </>
+        }
+      />
 
-      {err && <div className="rounded border border-red-800 bg-red-950/40 p-3 text-sm text-red-300">{err}</div>}
-      {status && <div className="rounded border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-300">{status}</div>}
+      {err && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{err}</AlertDescription>
+        </Alert>
+      )}
 
       {pairing && (
-        <div className="rounded border border-amber-700/60 bg-amber-950/30 p-4 space-y-2">
-          <div className="text-sm font-medium text-amber-200">One-Time Pairing Code (expires {new Date(pairing.expiresAt).toLocaleTimeString()})</div>
-          <pre className="overflow-x-auto rounded bg-zinc-950 p-2 font-mono text-xs text-amber-300">
-            node packages/agent-connector/dist/cli.js pair --api http://127.0.0.1:4000 --code {pairing.pairingCode}
-          </pre>
-        </div>
+        <Alert>
+          <Terminal className="h-4 w-4" />
+          <AlertTitle>One-Time Pairing Code (expires {new Date(pairing.expiresAt).toLocaleTimeString()})</AlertTitle>
+          <AlertDescription className="mt-2 space-y-2">
+            <div className="flex items-center justify-between rounded bg-muted px-3 py-2 font-mono text-xs">
+              <span>
+                node packages/agent-connector/dist/cli.js pair --api http://127.0.0.1:4000 --code {pairing.pairingCode}
+              </span>
+              <CopyButton value={pairing.pairingCode} label="Copied pairing code" />
+            </div>
+            <Button size="sm" variant="secondary" onClick={handleConfirmPairing}>
+              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+              Confirm Pairing
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
 
       {rotatedToken && (
-        <div className="rounded border border-emerald-700/60 bg-emerald-950/30 p-4 space-y-1">
-          <div className="text-sm font-medium text-emerald-200">New Scoped Agent Token (shown once)</div>
-          <div className="font-mono text-xs text-emerald-300 break-all">{rotatedToken}</div>
-        </div>
+        <Alert>
+          <KeyRound className="h-4 w-4" />
+          <AlertTitle className="flex items-center justify-between">
+            <span>New Scoped Agent Token (shown once)</span>
+            <CopyButton value={rotatedToken} label="Copied agent token" />
+          </AlertTitle>
+          <AlertDescription className="mt-1 font-mono text-xs break-all">{rotatedToken}</AlertDescription>
+        </Alert>
       )}
 
       {testResult && (
-        <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 font-mono text-xs space-y-1">
-          <div className="font-sans text-sm font-medium text-zinc-200">Connectivity Check</div>
-          <div>OK: {String(testResult.ok)} | Health: {testResult.health} | Active Credentials: {testResult.activeCredentialCount}</div>
-          <div>Last Seen: {testResult.lastSeen ?? 'Never'}</div>
-        </div>
+        <Alert variant={testResult.ok ? 'default' : 'destructive'}>
+          <Activity className="h-4 w-4" />
+          <AlertTitle>Connectivity Status: {testResult.ok ? 'Healthy' : 'Disconnected / Unverified'}</AlertTitle>
+          <AlertDescription className="font-mono text-xs">
+            Health: {testResult.health} | Active Credentials: {testResult.activeCredentialCount} | Last Seen:{' '}
+            {testResult.lastSeen ?? 'Never'}
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <form onSubmit={handleSaveProfile} className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-          <h2 className="text-sm font-medium">Signer Mode & Agent Instructions</h2>
-          <div className="space-y-1">
-            <label className="text-xs text-zinc-400">Intent Signer Scheme</label>
-            <select
-              value={signerScheme}
-              onChange={(e) => setSignerScheme(e.target.value as 'eoa' | 'mpc')}
-              className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-            >
-              <option value="eoa">EOA (Local Private Key)</option>
-              <option value="mpc">2-of-2 DKLs23 MPC Threshold ECDSA</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs text-zinc-400">Policy Instructions</label>
-            <textarea
-              rows={3}
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-            />
-          </div>
-          <button type="submit" className="rounded bg-zinc-800 px-3 py-1.5 text-sm hover:bg-zinc-700">
-            Save Profile Version
-          </button>
-        </form>
+      <Tabs defaultValue="overview" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="overview">Overview &amp; Scopes</TabsTrigger>
+          <TabsTrigger value="mcp">MCP Setup</TabsTrigger>
+          <TabsTrigger value="mpc">2-of-2 MPC</TabsTrigger>
+          <TabsTrigger value="installations">Installations &amp; Tokens</TabsTrigger>
+        </TabsList>
 
-        <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-          <h2 className="text-sm font-medium">Allowed Scopes & Assigned Workflows</h2>
-          <div className="flex flex-wrap gap-1.5">
-            {allowedScopes.map((s: string) => (
-              <span key={s} className="rounded bg-zinc-950 px-2 py-0.5 font-mono text-xs text-zinc-300">
-                {s}
-              </span>
-            ))}
-          </div>
-          <div className="pt-2 space-y-1.5">
-            <div className="text-xs text-zinc-400">Assigned Deployments:</div>
-            {agent.bindings.length === 0 ? (
-              <div className="text-xs text-zinc-500">Not bound to any deployment yet.</div>
-            ) : (
-              agent.bindings.map((b: any) => (
-                <div key={b.id} className="flex items-center justify-between rounded bg-zinc-950 px-2.5 py-1.5 text-xs">
-                  <span>{b.deployment.version.workflow.name}</span>
-                  <Link href={`/deployments/${b.deploymentId}`} className="font-mono text-emerald-400 hover:underline">
-                    {b.deployment.state} →
-                  </Link>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium">Paired Installations & Credential Management</h2>
-          <button onClick={handleRotateToken} className="rounded border border-zinc-700 px-2.5 py-1 text-xs hover:bg-zinc-800">
-            Rotate Active Token
-          </button>
-        </div>
-        {agent.installations.length === 0 ? (
-          <div className="text-xs text-zinc-500">No installations paired yet.</div>
-        ) : (
-          <div className="space-y-2">
-            {agent.installations.map((inst: any) => (
-              <div key={inst.id} className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs">
-                <div className="space-y-0.5">
-                  <div className="font-mono">
-                    {inst.id} ({inst.transport}) — <span className="text-emerald-400">{inst.health}</span>
-                  </div>
-                  <div className="text-zinc-400">
-                    Last seen: {inst.lastSeen ? new Date(inst.lastSeen).toLocaleString() : 'Never'} | Credentials:{' '}
-                    {inst.credentials?.filter((c: any) => !c.revokedAt).length ?? 0} active
-                  </div>
-                </div>
-                {inst.revokedAt ? (
-                  <span className="font-mono text-red-400">REVOKED</span>
-                ) : (
-                  <button
-                    onClick={() => handleRevokeInstallation(inst.id)}
-                    className="rounded border border-red-800 px-2.5 py-1 text-red-300 hover:bg-red-950"
-                  >
-                    Revoke & Unpair
-                  </button>
-                )}
+        <TabsContent value="overview" className="space-y-6">
+          <div className="grid gap-6 md:grid-cols-2">
+            <form onSubmit={handleSaveProfile} className="rounded-lg border p-4 space-y-4">
+              <div className="text-sm font-medium">Signer Mode &amp; Policy Instructions</div>
+              <div className="space-y-1.5">
+                <Label>Intent Signer Scheme</Label>
+                <Select value={signerScheme} onValueChange={(v) => setSignerScheme(v as 'eoa' | 'mpc')}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="eoa">EOA (Encrypted Local Keystore)</SelectItem>
+                    <SelectItem value="mpc">2-of-2 DKLs23 MPC Threshold ECDSA</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">2-of-2 DKLs23 MPC Key Ceremony</h2>
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={peer0Id}
-              onChange={(e) => setPeer0Id(e.target.value)}
-              placeholder="Party 0 peer ID"
-              className="w-36 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
-            />
-            <input
-              value={peer1Id}
-              onChange={(e) => setPeer1Id(e.target.value)}
-              placeholder="Party 1 peer ID"
-              className="w-36 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
-            />
-            <button
-              onClick={async () => {
-                setErr('');
-                try {
-                  const res = await apiFetch('/signers/ceremonies', {
-                    method: 'POST',
-                    body: JSON.stringify({ agentId, participant0PeerId: peer0Id, participant1PeerId: peer1Id }),
-                  });
-                  setStatus(`Started MPC ceremony ${res.ceremony.id}. Run CLI keygen next.`);
-                  await load();
-                } catch (e: any) {
-                  setErr(e.message);
-                }
-              }}
-              className="rounded bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-600"
-            >
-              Start MPC Ceremony
-            </button>
-          </div>
-        </div>
-
-        {signerProfile ? (
-          <div className="space-y-3">
-            <div className="font-mono text-xs text-zinc-400">
-              Epoch {signerProfile.keyEpoch} | Threshold Address: {signerProfile.publicAddress} | Status:{' '}
-              <span className="text-emerald-400">{signerProfile.status}</span> | Library: {signerProfile.libraryRelease}
-            </div>
-            {signerProfile.status === 'KEYGEN_RUNNING' && (
-              <div className="rounded border border-amber-800/60 bg-amber-950/30 p-3 space-y-2 text-xs">
-                <div className="text-amber-200">1. Run 2-process DKLs23 keygen against your two participant servers:</div>
-                <pre className="overflow-x-auto rounded bg-zinc-950 p-2 font-mono text-amber-300">
-                  {`node packages/mpc-participant/dist/cli.js keygen --ceremony ${signerProfile.ceremonyId} --key-id ${signerProfile.ceremonyId}`}
-                </pre>
-                <div className="text-amber-200">2. Paste the resulting shared address (M) &amp; publicKeyHex fingerprint to confirm:</div>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    value={mpcAddr}
-                    onChange={(e) => setMpcAddr(e.target.value)}
-                    placeholder="0x... threshold address M"
-                    className="flex-1 min-w-52 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
-                  />
-                  <input
-                    value={mpcFingerprint}
-                    onChange={(e) => setMpcFingerprint(e.target.value)}
-                    placeholder="publicKeyHex fingerprint"
-                    className="flex-1 min-w-52 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
-                  />
-                  <button
-                    onClick={async () => {
-                      setErr('');
-                      try {
-                        await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/result`, {
-                          method: 'POST',
-                          body: JSON.stringify({ publicAddress: mpcAddr, publicKeyFingerprint: mpcFingerprint }),
-                        });
-                        await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/confirm`, {
-                          method: 'POST',
-                          body: '{}',
-                        });
-                        setStatus(`Confirmed threshold address ${mpcAddr} on agent.`);
-                        await load();
-                      } catch (e: any) {
-                        setErr(e.message);
-                      }
-                    }}
-                    className="rounded bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-500"
-                  >
-                    Record &amp; Confirm M
-                  </button>
-                </div>
+              <div className="space-y-1.5">
+                <Label>Advisory Instructions</Label>
+                <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
               </div>
-            )}
-            <div className="grid gap-2 md:grid-cols-2">
-              {signerProfile.participants.map((p: any) => (
-                <div key={p.id} className="rounded border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs">
-                  <div>Party {p.participantIndex} ({p.status})</div>
-                  <div className="text-zinc-400 truncate">Identity: {p.publicPeerIdentity}</div>
-                </div>
-              ))}
-            </div>
-            {signerProfile.signingSessions?.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-xs text-zinc-400">Recent Signing Sessions:</div>
-                {signerProfile.signingSessions.map((s: any) => (
-                  <div key={s.id} className="flex justify-between rounded bg-zinc-950 px-2.5 py-1 font-mono text-xs">
-                    <span>{s.id.slice(0, 12)}... ({s.status})</span>
-                    <span className="text-zinc-400">digest: {s.digest.slice(0, 14)}...</span>
-                  </div>
+              <Button type="submit" size="sm" disabled={busy}>
+                {busy && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                Save Profile Version
+              </Button>
+            </form>
+
+            <div className="rounded-lg border p-4 space-y-4">
+              <div className="text-sm font-medium">Allowed Scopes</div>
+              <div className="flex flex-wrap gap-1.5">
+                {allowedScopes.map((s: string) => (
+                  <Badge key={s} variant="secondary" className="font-mono text-[11px]">
+                    {s}
+                  </Badge>
                 ))}
               </div>
+              <div className="border-t pt-3 space-y-2">
+                <div className="text-sm font-medium">Assigned Deployments</div>
+                {agent.bindings.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Not bound to any published deployment yet.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {agent.bindings.map((b: any) => (
+                      <div key={b.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-xs">
+                        <span className="font-medium">{b.deployment.version.workflow.name}</span>
+                        <Link href={`/deployments/${b.deploymentId}`} className="font-mono text-primary hover:underline">
+                          <StatusBadge status={b.deployment.state} />
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="mcp" className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-3">
+            {[
+              {
+                title: 'Claude Code',
+                cmd: `claude mcp add gwc-agent -- ${connectorCmd}`,
+              },
+              {
+                title: 'Codex CLI (~/.codex/config.toml)',
+                cmd: `[mcp_servers.gwc_agent]\ncommand = "node"\nargs = ["packages/agent-connector/dist/cli.js", "mcp", "--profile", "${profileSlug}"]`,
+              },
+              {
+                title: 'Antigravity (mcp_config.json)',
+                cmd: JSON.stringify(
+                  {
+                    mcpServers: {
+                      writarc: {
+                        command: 'node',
+                        args: ['packages/agent-connector/dist/cli.js', 'mcp', '--profile', profileSlug],
+                      },
+                    },
+                  },
+                  null,
+                  2
+                ),
+              },
+            ].map((item) => (
+              <div key={item.title} className="rounded-lg border p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">{item.title}</span>
+                  <CopyButton value={item.cmd} label={`Copied ${item.title} config`} />
+                </div>
+                <pre className="overflow-x-auto rounded bg-muted p-2.5 font-mono text-[11px]">{item.cmd}</pre>
+              </div>
+            ))}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="mpc" className="space-y-4">
+          <div className="rounded-lg border p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-medium flex items-center gap-1.5">
+                  <Shield className="h-4 w-4 text-muted-foreground" />
+                  2-of-2 DKLs23 Key Ceremony
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Shares stay encrypted locally on participant processes; the central API stores only public metadata.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Input value={peer0Id} onChange={(e) => setPeer0Id(e.target.value)} className="h-8 w-36 font-mono text-xs" />
+                <Input value={peer1Id} onChange={(e) => setPeer1Id(e.target.value)} className="h-8 w-36 font-mono text-xs" />
+                <Button
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      const res = await apiFetch('/signers/ceremonies', {
+                        method: 'POST',
+                        body: JSON.stringify({ agentId, participant0PeerId: peer0Id, participant1PeerId: peer1Id }),
+                      });
+                      toast.success(`Started ceremony ${shortHex(res.ceremony.id)}`);
+                      await load();
+                    } catch (e: any) {
+                      toast.error(e.message);
+                    }
+                  }}
+                >
+                  Start Ceremony
+                </Button>
+              </div>
+            </div>
+
+            {signerProfile ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 p-3 font-mono text-xs">
+                  <span>Epoch {signerProfile.keyEpoch}</span>
+                  <span>Address: {signerProfile.publicAddress}</span>
+                  <StatusBadge status={signerProfile.status} />
+                </div>
+
+                {signerProfile.status === 'KEYGEN_RUNNING' && (
+                  <Alert>
+                    <Terminal className="h-4 w-4" />
+                    <AlertTitle>Run Local 2-Process DKLs23 Keygen</AlertTitle>
+                    <AlertDescription className="mt-2 space-y-3">
+                      <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-xs">
+                        {`node packages/mpc-participant/dist/cli.js keygen --ceremony ${signerProfile.ceremonyId} --key-id ${signerProfile.ceremonyId}`}
+                      </pre>
+                      <div className="flex flex-wrap gap-2">
+                        <Input
+                          value={mpcAddr}
+                          onChange={(e) => setMpcAddr(e.target.value)}
+                          placeholder="0x... threshold address M"
+                          className="h-8 flex-1 min-w-52 font-mono text-xs"
+                        />
+                        <Input
+                          value={mpcFingerprint}
+                          onChange={(e) => setMpcFingerprint(e.target.value)}
+                          placeholder="publicKeyHex fingerprint"
+                          className="h-8 flex-1 min-w-52 font-mono text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          onClick={async () => {
+                            try {
+                              await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/result`, {
+                                method: 'POST',
+                                body: JSON.stringify({ publicAddress: mpcAddr, publicKeyFingerprint: mpcFingerprint }),
+                              });
+                              await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/confirm`, {
+                                method: 'POST',
+                                body: '{}',
+                              });
+                              toast.success('Confirmed threshold address M');
+                              await load();
+                            } catch (e: any) {
+                              toast.error(e.message);
+                            }
+                          }}
+                        >
+                          Record &amp; Confirm M
+                        </Button>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                <div className="rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Party</TableHead>
+                        <TableHead>Peer Identity</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {signerProfile.participants.map((p: any) => (
+                        <TableRow key={p.id}>
+                          <TableCell className="font-mono text-xs">Party {p.participantIndex}</TableCell>
+                          <TableCell className="font-mono text-xs">{p.publicPeerIdentity}</TableCell>
+                          <TableCell><StatusBadge status={p.status} /></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            ) : (
+              <EmptyState
+                icon={Shield}
+                title="No MPC ceremony created"
+                description="Click Start Ceremony above to initialize a 2-of-2 DKLs23 threshold signer profile."
+              />
             )}
           </div>
-        ) : (
-          <div className="text-xs text-zinc-500">No MPC ceremony created yet. Click Start MPC Ceremony to generate a 2-of-2 threshold address.</div>
-        )}
-      </div>
+        </TabsContent>
 
-      <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-        <h2 className="text-sm font-medium">Client Connection Instructions (MCP stdio)</h2>
-        <div className="grid gap-3 md:grid-cols-3 text-xs">
-          <div className="rounded border border-zinc-800 bg-zinc-950 p-3 space-y-1.5">
-            <div className="font-medium text-emerald-400">Claude Code</div>
-            <pre className="overflow-x-auto text-zinc-300">{`claude mcp add gwc-agent -- ${connectorCmd}`}</pre>
+        <TabsContent value="installations" className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-medium">Paired Installations</h3>
+            <AlertDialog>
+              <AlertDialogTrigger
+                render={
+                  <Button variant="outline" size="sm">
+                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                    Rotate Active Token
+                  </Button>
+                }
+              />
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Rotate Agent Credential?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This immediately revokes the current active installation token and issues a new one-time token.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleRotateToken}>Rotate Token</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
-          <div className="rounded border border-zinc-800 bg-zinc-950 p-3 space-y-1.5">
-            <div className="font-medium text-emerald-400">Codex CLI</div>
-            <pre className="overflow-x-auto text-zinc-300">{`# ~/.codex/config.toml\n[mcp_servers.gwc_agent]\ncommand = "node"\nargs = ["packages/agent-connector/dist/cli.js", "mcp"]`}</pre>
-          </div>
-          <div className="rounded border border-zinc-800 bg-zinc-950 p-3 space-y-1.5">
-            <div className="font-medium text-emerald-400">Antigravity</div>
-            <pre className="overflow-x-auto text-zinc-300">{`// mcp_config.json\n{"mcpServers":{"gwc-agent":{"command":"node","args":["packages/agent-connector/dist/cli.js","mcp"]}}}`}</pre>
-          </div>
-        </div>
-      </div>
+
+          {agent.installations.length === 0 ? (
+            <EmptyState
+              icon={KeyRound}
+              title="No installations paired"
+              description="Generate a pairing code above and pair your local connector."
+            />
+          ) : (
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Installation</TableHead>
+                    <TableHead>Transport</TableHead>
+                    <TableHead>Health</TableHead>
+                    <TableHead>Last Seen</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {agent.installations.map((inst: any) => (
+                    <TableRow key={inst.id}>
+                      <TableCell className="font-mono text-xs">{shortHex(inst.id, 8, 6)}</TableCell>
+                      <TableCell className="font-mono text-xs">{inst.transport}</TableCell>
+                      <TableCell><StatusBadge status={inst.revokedAt ? 'REVOKED' : inst.health} /></TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {inst.lastSeen ? new Date(inst.lastSeen).toLocaleString() : 'Never'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {inst.revokedAt ? (
+                          <span className="font-mono text-xs text-muted-foreground">Revoked</span>
+                        ) : (
+                          <AlertDialog>
+                            <AlertDialogTrigger
+                              render={
+                                <Button variant="destructive" size="sm" className="h-7 text-xs">
+                                  <Trash2 className="mr-1 h-3 w-3" />
+                                  Revoke
+                                </Button>
+                              }
+                            />
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Revoke &amp; Unpair Installation?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  This revokes all API credentials for installation {shortHex(inst.id)}. On-chain roles
+                                  must be revoked separately through governed Bloxchain admin if applicable.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => handleRevokeInstallation(inst.id)}>
+                                  Revoke Installation
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

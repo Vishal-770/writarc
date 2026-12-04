@@ -1,22 +1,53 @@
 'use client';
 
+import {
+  AlertCircle,
+  ArrowRight,
+  FolderPlus,
+  Loader2,
+  Plus,
+  UserPlus,
+  Workflow as WorkflowIcon,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { EmptyState, PageHeader, PageSkeleton, shortHex, StatusBadge } from '@/components/shared';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { apiFetch, getActiveWorkspaceId, setActiveWorkspaceId } from '@/lib/api';
 
 export default function HomePage() {
   const router = useRouter();
+  const [loading, setLoading] = useState(true);
   const [me, setMe] = useState<any>(null);
   const [wsId, setWsId] = useState('');
-  const [wsName, setWsName] = useState('');
   const [workflows, setWorkflows] = useState<any[]>([]);
+  const [wsName, setWsName] = useState('');
   const [wfName, setWfName] = useState('');
   const [approverAddr, setApproverAddr] = useState('');
-  const [inviteMsg, setInviteMsg] = useState('');
+  const [wsDialogOpen, setWsDialogOpen] = useState(false);
+  const [wfDialogOpen, setWfDialogOpen] = useState(false);
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
 
   async function load() {
+    setLoading(true);
     try {
       const data = await apiFetch('/me');
       setMe(data);
@@ -27,8 +58,12 @@ export default function HomePage() {
         const wfs = await apiFetch(`/workflows?workspaceId=${saved}`);
         setWorkflows(wfs.workflows ?? []);
       }
+      setErr('');
     } catch (e: any) {
+      setMe(null);
       setErr(e.message);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -36,27 +71,35 @@ export default function HomePage() {
     void load();
   }, []);
 
-  async function createWorkspace() {
-    setErr('');
+  async function createWorkspace(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wsName.trim()) return;
+    setSubmitting(true);
     try {
-      const ws = await apiFetch('/workspaces', { method: 'POST', body: JSON.stringify({ name: wsName }) });
+      const ws = await apiFetch('/workspaces', { method: 'POST', body: JSON.stringify({ name: wsName.trim() }) });
       setActiveWorkspaceId(ws.id);
       setWsId(ws.id);
       setWsName('');
+      setWsDialogOpen(false);
+      toast.success(`Created workspace "${ws.name}"`);
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  async function createWorkflow() {
-    setErr('');
+  async function createWorkflow(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wsId) return;
+    setSubmitting(true);
     try {
       const sample = {
         schemaVersion: 1,
         chainId: 84532,
         account: '0x0000000000000000000000000000000000000001',
-        token: '0x0000000000000000000000000000000000000002',
+        token: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
         actors: {
           requester: '0x0000000000000000000000000000000000000003',
           proposer: { address: '0x0000000000000000000000000000000000000003', scheme: 'eoa' },
@@ -72,145 +115,268 @@ export default function HomePage() {
       };
       const created = await apiFetch('/workflows', {
         method: 'POST',
-        body: JSON.stringify({ workspaceId: wsId, name: wfName || 'Governed Payout', source: sample }),
+        body: JSON.stringify({ workspaceId: wsId, name: wfName.trim() || 'Governed Payout', source: sample }),
       });
       setWfName('');
+      setWfDialogOpen(false);
+      toast.success('Policy draft created');
       router.push(`/studio/${created.workflow.id}`);
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
+  async function inviteApprover(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wsId || !approverAddr.trim()) return;
+    setSubmitting(true);
+    try {
+      await apiFetch(`/workspaces/${wsId}/members`, {
+        method: 'POST',
+        body: JSON.stringify({ walletAddress: approverAddr.trim(), role: 'APPROVER' }),
+      });
+      toast.success(`Invited ${shortHex(approverAddr.trim())} as APPROVER`);
+      setApproverAddr('');
+      setInviteDialogOpen(false);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) return <PageSkeleton />;
+
+  const activeMembership = me?.memberships?.find((m: any) => m.workspaceId === wsId);
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Governed Workflow Compiler</h1>
-        {me ? (
-          <span className="font-mono text-xs text-emerald-400">Signed in: {me.user.walletAddress}</span>
-        ) : (
-          <Link href="/login" className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white">
-            Sign in with Ethereum
-          </Link>
-        )}
-      </div>
-
-      {err && <div className="rounded border border-red-800 bg-red-950/40 p-3 text-sm text-red-300">{err}</div>}
-      {inviteMsg && <div className="rounded border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-300">{inviteMsg}</div>}
-
-      {me && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-            <h2 className="text-sm font-semibold text-zinc-300">Workspaces</h2>
-            <select
-              value={wsId}
-              onChange={(e) => {
-                setWsId(e.target.value);
-                setActiveWorkspaceId(e.target.value);
-                void load();
-              }}
-              className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
-            >
-              <option value="">Select workspace...</option>
-              {(me.memberships ?? []).map((m: any) => (
-                <option key={m.workspaceId} value={m.workspaceId}>
-                  {m.workspaceName} ({m.role})
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-2">
-              <input
-                value={wsName}
-                onChange={(e) => setWsName(e.target.value)}
-                placeholder="New workspace name"
-                className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-              />
-              <button onClick={createWorkspace} className="rounded bg-zinc-800 px-3 py-1.5 text-sm hover:bg-zinc-700">
-                Create
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-            <h2 className="text-sm font-semibold text-zinc-300">New Policy Draft</h2>
-            <div className="flex gap-2">
-              <input
-                value={wfName}
-                onChange={(e) => setWfName(e.target.value)}
-                placeholder="Workflow name (e.g. Sequential Payout)"
-                className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-              />
-              <button
-                disabled={!wsId}
-                onClick={createWorkflow}
-                className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
-              >
-                Create Draft
-              </button>
-            </div>
-            <div className="border-t border-zinc-800 pt-3 space-y-2">
-              <div className="text-xs text-zinc-400">Invite Human Approver (H) Wallet</div>
-              <div className="flex gap-2">
-                <input
-                  value={approverAddr}
-                  onChange={(e) => setApproverAddr(e.target.value)}
-                  placeholder="0x... approver wallet address"
-                  className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs"
+      <PageHeader
+        title="Governance Overview"
+        description="Author deterministic financial policies, compile Bloxchain permissions, and monitor live runs."
+        actions={
+          me ? (
+            <>
+              <Dialog open={wsDialogOpen} onOpenChange={setWsDialogOpen}>
+                <DialogTrigger
+                  render={
+                    <Button variant="outline" size="sm">
+                      <FolderPlus className="mr-1.5 h-4 w-4" />
+                      New Workspace
+                    </Button>
+                  }
                 />
-                <button
-                  disabled={!wsId || !approverAddr}
-                  onClick={async () => {
-                    setErr('');
-                    setInviteMsg('');
-                    try {
-                      await apiFetch(`/workspaces/${wsId}/members`, {
-                        method: 'POST',
-                        body: JSON.stringify({ walletAddress: approverAddr, role: 'APPROVER' }),
-                      });
-                      setInviteMsg(`Added ${approverAddr} as APPROVER in workspace.`);
-                      setApproverAddr('');
-                    } catch (e: any) {
-                      setErr(e.message);
-                    }
-                  }}
-                  className="rounded border border-zinc-700 px-3 py-1.5 text-xs hover:bg-zinc-800 disabled:opacity-40"
-                >
-                  Invite H
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+                <DialogContent>
+                  <form onSubmit={createWorkspace}>
+                    <DialogHeader>
+                      <DialogTitle>Create Workspace</DialogTitle>
+                      <DialogDescription>You will be assigned OWNER of the new workspace.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-2">
+                      <Label htmlFor="ws-name">Workspace Name</Label>
+                      <Input
+                        id="ws-name"
+                        required
+                        value={wsName}
+                        onChange={(e) => setWsName(e.target.value)}
+                        placeholder="writarc-treasury"
+                      />
+                    </div>
+                    <DialogFooter>
+                      <Button type="submit" disabled={submitting}>
+                        {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Create Workspace
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
+
+              <Dialog open={inviteDialogOpen} onOpenChange={setInviteDialogOpen}>
+                <DialogTrigger
+                  render={
+                    <Button variant="outline" size="sm" disabled={!wsId || activeMembership?.role !== 'OWNER'}>
+                      <UserPlus className="mr-1.5 h-4 w-4" />
+                      Invite Approver (H)
+                    </Button>
+                  }
+                />
+                <DialogContent>
+                  <form onSubmit={inviteApprover}>
+                    <DialogHeader>
+                      <DialogTitle>Invite Human Approver (H)</DialogTitle>
+                      <DialogDescription>
+                        Grant APPROVER access to a separate wallet address for dual application + native review.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-2">
+                      <Label htmlFor="h-addr">Approver Wallet Address</Label>
+                      <Input
+                        id="h-addr"
+                        required
+                        value={approverAddr}
+                        onChange={(e) => setApproverAddr(e.target.value)}
+                        placeholder="0x..."
+                        className="font-mono text-xs"
+                      />
+                    </div>
+                    <DialogFooter>
+                      <Button type="submit" disabled={submitting}>
+                        {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Add Approver
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
+
+              <Dialog open={wfDialogOpen} onOpenChange={setWfDialogOpen}>
+                <DialogTrigger
+                  render={
+                    <Button size="sm" disabled={!wsId || activeMembership?.role !== 'OWNER'}>
+                      <Plus className="mr-1.5 h-4 w-4" />
+                      New Policy Draft
+                    </Button>
+                  }
+                />
+                <DialogContent>
+                  <form onSubmit={createWorkflow}>
+                    <DialogHeader>
+                      <DialogTitle>Create Policy Draft</DialogTitle>
+                      <DialogDescription>
+                        Creates a new draft policy and opens Policy Studio for DAG editing and compilation.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-2">
+                      <Label htmlFor="wf-name">Workflow Name</Label>
+                      <Input
+                        id="wf-name"
+                        required
+                        value={wfName}
+                        onChange={(e) => setWfName(e.target.value)}
+                        placeholder="Sequential Payout"
+                      />
+                    </div>
+                    <DialogFooter>
+                      <Button type="submit" disabled={submitting}>
+                        {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Create &amp; Open Studio
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            </>
+          ) : (
+            <Button render={<Link href="/login" />} nativeButton={false} size="sm">
+              Sign in with Ethereum
+            </Button>
+          )
+        }
+      />
+
+      {!me && (
+        <Alert>
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>SIWE Session Required</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span>{err || 'Connect your wallet and sign a SIWE message to manage accounts, agents, and policies.'}</span>
+            <Button render={<Link href="/login" />} nativeButton={false} size="sm" variant="outline">
+              Go to SIWE Login
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
 
-      {workflows.length > 0 && (
-        <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-zinc-300">Workflows</h2>
-          <div className="divide-y divide-zinc-800">
-            {workflows.map((wf) => (
-              <div key={wf.id} className="flex items-center justify-between py-3">
-                <div>
-                  <div className="font-medium">{wf.name}</div>
-                  <div className="font-mono text-xs text-zinc-400">rev {wf.draftRevision}</div>
-                </div>
-                <div className="flex gap-2">
-                  <Link
-                    href={`/studio/${wf.id}`}
-                    className="rounded border border-zinc-700 px-3 py-1 text-xs hover:bg-zinc-800"
-                  >
-                    Open Studio
-                  </Link>
-                  {wf.versions?.[0]?.deployments?.[0] && (
-                    <Link
-                      href={`/deployments/${wf.versions[0].deployments[0].id}`}
-                      className="rounded bg-zinc-800 px-3 py-1 text-xs hover:bg-zinc-700"
-                    >
-                      Latest Deployment
-                    </Link>
-                  )}
-                </div>
-              </div>
-            ))}
+      {me && activeMembership && activeMembership.role !== 'OWNER' && (
+        <Alert>
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>Approver-Only Workspace Access</AlertTitle>
+          <AlertDescription>
+            Your wallet has role <strong>{activeMembership.role}</strong> in{' '}
+            <strong>{activeMembership.workspaceName}</strong>. Switch workspaces in the sidebar or create a new workspace
+            to author and deploy policies.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {me && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium text-muted-foreground">Policies &amp; Deployments</h2>
+            {activeMembership && (
+              <Badge variant="outline" className="font-mono text-xs">
+                {activeMembership.workspaceName} · {activeMembership.role}
+              </Badge>
+            )}
           </div>
+
+          {workflows.length === 0 ? (
+            <EmptyState
+              icon={WorkflowIcon}
+              title="No workflows in this workspace"
+              description="Create your first governed policy draft to design an action DAG, compile Bloxchain permissions, and deploy a WorkflowVault."
+              action={
+                activeMembership?.role === 'OWNER' && (
+                  <Button size="sm" onClick={() => setWfDialogOpen(true)}>
+                    <Plus className="mr-1.5 h-4 w-4" />
+                    New Policy Draft
+                  </Button>
+                )
+              }
+            />
+          ) : (
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Workflow</TableHead>
+                    <TableHead>Revision</TableHead>
+                    <TableHead>Latest Deployment</TableHead>
+                    <TableHead>Run Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {workflows.map((wf) => {
+                    const dep = wf.versions?.[0]?.deployments?.[0];
+                    return (
+                      <TableRow key={wf.id}>
+                        <TableCell className="font-medium">{wf.name}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">rev {wf.draftRevision}</TableCell>
+                        <TableCell>
+                          {dep ? <StatusBadge status={dep.state} /> : <span className="text-xs text-muted-foreground">Not published</span>}
+                        </TableCell>
+                        <TableCell>
+                          {dep?.run ? <StatusBadge status={dep.run.status} /> : <span className="text-xs text-muted-foreground">—</span>}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <Button render={<Link href={`/studio/${wf.id}`} />} nativeButton={false} variant="outline" size="sm" className="h-7 text-xs">
+                              Studio
+                              <ArrowRight className="ml-1 h-3 w-3" />
+                            </Button>
+                            {dep && (
+                              <Button render={<Link href={`/deployments/${dep.id}`} />} nativeButton={false} variant="secondary" size="sm" className="h-7 text-xs">
+                                Deployment
+                              </Button>
+                            )}
+                            {dep?.run && (
+                              <Button render={<Link href={`/runs/${dep.run.id}`} />} nativeButton={false} variant="ghost" size="sm" className="h-7 text-xs">
+                                Run
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,56 +1,103 @@
 'use client';
 
+import { ArrowRight, Bot, Check, KeyRound, Loader2, Plus, Terminal } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { CopyButton, EmptyState, PageHeader, PageSkeleton, shortHex, StatusBadge } from '@/components/shared';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { apiFetch, getActiveWorkspaceId } from '@/lib/api';
 
 export default function AgentsPage() {
-  const wsId = getActiveWorkspaceId();
+  const [wsId, setWsId] = useState('');
+  const [loading, setLoading] = useState(true);
   const [agents, setAgents] = useState<any[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
-  const [provider, setProvider] = useState<'CODEX' | 'CLAUDE_CODE' | 'ANTIGRAVITY' | 'CUSTOM'>('CODEX');
-  const [role, setRole] = useState<'PROPOSER' | 'RISK_REVIEWER'>('PROPOSER');
+  const [provider, setProvider] = useState('CLAUDE_CODE');
+  const [role, setRole] = useState('PROPOSER');
   const [intentAddress, setIntentAddress] = useState('');
-  const [pairingInfo, setPairingInfo] = useState<any>(null);
+  const [pairingInfo, setPairingInfo] = useState<{ agentId: string; pairingId: string; pairingCode: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
 
-  async function load() {
-    if (!wsId) return;
+  async function load(id?: string) {
+    const active = id ?? wsId;
+    if (!active) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
-      const data = await apiFetch(`/agents?workspaceId=${wsId}`);
-      setAgents(data.agents ?? []);
+      const d = await apiFetch(`/agents?workspaceId=${active}`);
+      setAgents(d.agents ?? []);
+      setErr('');
     } catch (e: any) {
       setErr(e.message);
+    } finally {
+      setLoading(false);
     }
   }
 
   useEffect(() => {
-    void load();
-  }, [wsId]);
+    const saved = getActiveWorkspaceId();
+    setWsId(saved);
+    void load(saved);
+  }, []);
 
-  async function createAgent() {
+  async function addAgent(e: React.FormEvent) {
+    e.preventDefault();
     setErr('');
+    setSubmitting(true);
     try {
       await apiFetch('/agents', {
         method: 'POST',
-        body: JSON.stringify({ workspaceId: wsId, name, provider, role, intentAddress }),
+        body: JSON.stringify({
+          workspaceId: wsId,
+          name,
+          provider,
+          role,
+          intentAddress,
+          nativeAddress: role === 'PROPOSER' ? intentAddress : undefined,
+        }),
       });
       setName('');
       setIntentAddress('');
+      setCreateOpen(false);
+      toast.success('Agent registered');
       await load();
     } catch (e: any) {
       setErr(e.message);
+      toast.error(e.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
   async function generatePairing(agentId: string) {
     setErr('');
     try {
-      const data = await apiFetch(`/agents/${agentId}/pairings`, { method: 'POST', body: '{}' });
-      setPairingInfo({ agentId, ...data });
+      const p = await apiFetch(`/agents/${agentId}/pairings`, { method: 'POST', body: '{}' });
+      setPairingInfo({ agentId, pairingId: p.pairingId, pairingCode: p.pairingCode });
+      toast.success('Generated one-time pairing code');
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
     }
   }
 
@@ -58,87 +105,205 @@ export default function AgentsPage() {
     setErr('');
     try {
       await apiFetch(`/agents/${agentId}/pairings/${pairingId}/confirm`, { method: 'POST', body: '{}' });
+      toast.success('Pairing confirmed! Run connector redeem locally.');
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      toast.error(e.message);
     }
   }
 
+  if (loading) return <PageSkeleton />;
+
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Agent Hub (BYOA)</h1>
-      {err && <div className="rounded border border-red-800 bg-red-950/40 p-3 text-xs text-red-300">{err}</div>}
+      <PageHeader
+        title="Agent Hub"
+        description="Register external BYOA agents, pair local MCP connectors, and configure 2-of-2 DKLs23 MPC signers."
+        actions={
+          <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+            <DialogTrigger
+              render={
+                <Button size="sm" disabled={!wsId}>
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Register Agent
+                </Button>
+              }
+            />
+            <DialogContent>
+              <form onSubmit={addAgent}>
+                <DialogHeader>
+                  <DialogTitle>Register External Agent</DialogTitle>
+                  <DialogDescription>
+                    Bind an external agent identity. No private keys or model API keys are uploaded.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4 py-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="agent-name">Agent Label</Label>
+                    <Input
+                      id="agent-name"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="proposer-antigravity"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label>Client Provider</Label>
+                      <Select value={provider} onValueChange={(v) => v && setProvider(v)}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="CLAUDE_CODE">Claude Code</SelectItem>
+                          <SelectItem value="CODEX">Codex CLI</SelectItem>
+                          <SelectItem value="ANTIGRAVITY">Antigravity</SelectItem>
+                          <SelectItem value="CUSTOM">Custom SDK</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Governance Role</Label>
+                      <Select value={role} onValueChange={(v) => v && setRole(v)}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="PROPOSER">PROPOSER (P)</SelectItem>
+                          <SelectItem value="RISK_REVIEWER">RISK_REVIEWER (R)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="agent-addr">Signer Public Address (EOA)</Label>
+                    <Input
+                      id="agent-addr"
+                      required
+                      value={intentAddress}
+                      onChange={(e) => setIntentAddress(e.target.value)}
+                      placeholder="0x..."
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button type="submit" disabled={submitting}>
+                    {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Register Agent
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        }
+      />
 
-      <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-        <h2 className="text-sm font-semibold">Register External Agent</h2>
-        <div className="grid gap-2 md:grid-cols-4">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Agent label"
-            className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-          />
-          <select value={provider} onChange={(e) => setProvider(e.target.value as any)} className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm">
-            <option value="CODEX">CODEX</option>
-            <option value="CLAUDE_CODE">CLAUDE_CODE</option>
-            <option value="ANTIGRAVITY">ANTIGRAVITY</option>
-            <option value="CUSTOM">CUSTOM</option>
-          </select>
-          <select value={role} onChange={(e) => setRole(e.target.value as any)} className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm">
-            <option value="PROPOSER">PROPOSER</option>
-            <option value="RISK_REVIEWER">RISK_REVIEWER</option>
-          </select>
-          <input
-            value={intentAddress}
-            onChange={(e) => setIntentAddress(e.target.value)}
-            placeholder="Signer public address (0x...)"
-            className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs"
-          />
-        </div>
-        <button
-          disabled={!wsId || !name || !intentAddress}
-          onClick={createAgent}
-          className="rounded bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-40"
-        >
-          Add Agent
-        </button>
-      </div>
-
-      {pairingInfo && (
-        <div className="rounded border border-emerald-800 bg-emerald-950/30 p-4 font-mono text-xs space-y-1">
-          <div className="font-semibold text-emerald-300">One-Time Pairing Code</div>
-          <div>Code: {pairingInfo.pairingCode}</div>
-          <div className="text-zinc-400">
-            Run locally: node packages/agent-connector/dist/cli.js pair --profile {pairingInfo.agentId.slice(0, 8)} --code {pairingInfo.pairingCode}
-          </div>
-        </div>
+      {!wsId && (
+        <Alert>
+          <AlertTitle>No Workspace Selected</AlertTitle>
+          <AlertDescription>Sign in via SIWE and select or create a workspace on Overview first.</AlertDescription>
+        </Alert>
       )}
 
-      <div className="space-y-3">
-        {agents.map((a) => (
-          <div key={a.id} className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+      {err && (
+        <Alert variant="destructive">
+          <AlertDescription>{err}</AlertDescription>
+        </Alert>
+      )}
+
+      {pairingInfo && (
+        <Alert>
+          <Terminal className="h-4 w-4" />
+          <AlertTitle className="flex items-center justify-between">
+            <span>One-Time Pairing Code</span>
+            <CopyButton value={pairingInfo.pairingCode} label="Copied pairing code" />
+          </AlertTitle>
+          <AlertDescription className="mt-2 space-y-2">
+            <div className="rounded bg-muted px-3 py-2 font-mono text-xs break-all">
+              node packages/agent-connector/dist/cli.js pair --profile {pairingInfo.agentId.slice(0, 8)} --code{' '}
+              {pairingInfo.pairingCode}
+            </div>
             <div className="flex items-center justify-between">
-              <div>
-                <span className="font-semibold">{a.name}</span>{' '}
-                <span className="font-mono text-xs text-zinc-400">[{a.provider} / {a.role}]</span>
-              </div>
-              <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-xs">{a.lifecycle}</span>
+              <span className="text-xs text-muted-foreground">
+                After running pair locally, click Confirm Pairing before redeeming your credential.
+              </span>
+              <Button size="sm" onClick={() => confirmPairing(pairingInfo.agentId, pairingInfo.pairingId)}>
+                <Check className="mr-1.5 h-3.5 w-3.5" />
+                Confirm Pairing
+              </Button>
             </div>
-            <div className="font-mono text-xs text-zinc-400">
-              Scheme: {a.signerScheme ?? 'eoa'} | Intent Signer: {a.intentAddress}
-              {a.nativeAddress && a.nativeAddress !== a.intentAddress ? ` | Native Requester: ${a.nativeAddress}` : ''}
-            </div>
-            <div className="flex gap-2">
-              <Link href={`/agents/${a.id}`} className="rounded bg-zinc-800 px-3 py-1 text-xs text-emerald-300 hover:bg-zinc-700">
-                Manage Agent &amp; MCP →
-              </Link>
-              <button onClick={() => generatePairing(a.id)} className="rounded border border-zinc-700 px-3 py-1 text-xs hover:bg-zinc-800">
-                Generate Pairing Code
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {agents.length === 0 ? (
+        <EmptyState
+          icon={Bot}
+          title="No agents registered"
+          description="Register a Proposer (P) and an independent Risk Reviewer (R) agent to start invoking workflows."
+          action={
+            wsId && (
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                Register Agent
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Provider</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Signer Scheme</TableHead>
+                <TableHead>Intent Address</TableHead>
+                <TableHead>Lifecycle</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {agents.map((a) => (
+                <TableRow key={a.id}>
+                  <TableCell className="font-medium">{a.name}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="font-mono text-[11px]">
+                      {a.provider}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{a.role}</TableCell>
+                  <TableCell>
+                    <Badge variant="secondary" className="font-mono text-[11px]">
+                      {a.signerScheme === 'mpc' ? '2-of-2 MPC' : 'EOA'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    <span className="inline-flex items-center gap-1">
+                      {shortHex(a.intentAddress, 8, 6)}
+                      <CopyButton value={a.intentAddress} label="Copied signer address" />
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={a.lifecycle} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center gap-2">
+                      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => generatePairing(a.id)}>
+                        <KeyRound className="mr-1 h-3 w-3" />
+                        Pair
+                      </Button>
+                      <Button render={<Link href={`/agents/${a.id}`} />} nativeButton={false} size="sm" variant="secondary" className="h-7 text-xs">
+                        Configure
+                        <ArrowRight className="ml-1 h-3 w-3" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
     </div>
   );
 }

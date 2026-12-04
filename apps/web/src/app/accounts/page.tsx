@@ -1,100 +1,212 @@
 'use client';
 
+import { ArrowRight, Loader2, Plus, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { useAccount, useSendTransaction } from 'wagmi';
+import { EmptyState, ExplorerLink, PageHeader, PageSkeleton, shortHex, StatusBadge } from '@/components/shared';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { apiFetch, getActiveWorkspaceId } from '@/lib/api';
 
 export default function AccountsPage() {
   const { address } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
+  const [wsId, setWsId] = useState('');
+  const [loading, setLoading] = useState(true);
   const [accounts, setAccounts] = useState<any[]>([]);
+  const [open, setOpen] = useState(false);
   const [recovery, setRecovery] = useState('');
+  const [deploying, setDeploying] = useState(false);
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
 
-  const wsId = getActiveWorkspaceId();
-
-  async function load() {
-    if (!wsId) return;
+  async function load(id?: string) {
+    const active = id ?? wsId;
+    if (!active) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
-      const data = await apiFetch(`/accounts?workspaceId=${wsId}`);
-      setAccounts(data.accounts ?? []);
+      const d = await apiFetch(`/accounts?workspaceId=${active}`);
+      setAccounts(d.accounts ?? []);
+      setErr('');
     } catch (e: any) {
       setErr(e.message);
+    } finally {
+      setLoading(false);
     }
   }
 
   useEffect(() => {
-    void load();
-  }, [wsId]);
+    const saved = getActiveWorkspaceId();
+    setWsId(saved);
+    void load(saved);
+  }, []);
 
-  async function deployAccount() {
+  async function deployAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!address || !wsId) return;
     setErr('');
-    setStatus('Preparing BasicFactory.cloneBlox...');
+    setDeploying(true);
+    setStatus('Preparing BasicFactory.createAccount...');
     try {
       const prep = await apiFetch('/accounts/prepare', {
         method: 'POST',
-        body: JSON.stringify({ workspaceId: wsId, recovery, timeLockPeriodSec: 86400 }),
+        body: JSON.stringify({ workspaceId: wsId, owner: address, recovery }),
       });
-      setStatus('Confirm transaction in wallet...');
-      const txHash = await sendTransactionAsync({
-        to: prep.to,
-        data: prep.data,
-        gas: BigInt(prep.gas),
-      });
-      setStatus(`Reconciling ${txHash}...`);
-      await apiFetch('/accounts/reconcile', {
+      setStatus('Awaiting wallet signature...');
+      const txHash = await sendTransactionAsync({ to: prep.to, data: prep.data });
+      setStatus(`Reconciling factory receipt ${shortHex(txHash)}...`);
+      const rec = await apiFetch('/accounts/reconcile', {
         method: 'POST',
         body: JSON.stringify({ workspaceId: wsId, txHash }),
       });
-      setStatus('BasicAccount deployed and verified!');
+      toast.success(`BasicAccount deployed at ${shortHex(rec.account.address)}`);
+      setRecovery('');
+      setOpen(false);
+      setStatus('');
       await load();
     } catch (e: any) {
       setErr(e.message);
+      toast.error(e.message);
       setStatus('');
+    } finally {
+      setDeploying(false);
     }
   }
 
+  if (loading) return <PageSkeleton />;
+
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Governed Smart Accounts (Bloxchain BasicAccount)</h1>
-      {err && <div className="rounded border border-red-800 bg-red-950/40 p-3 text-xs text-red-300">{err}</div>}
-      {status && <div className="rounded border border-emerald-800 bg-emerald-950/40 p-3 text-xs text-emerald-300">{status}</div>}
+      <PageHeader
+        title="Bloxchain Accounts"
+        description="Official BasicFactory-deployed governed smart accounts on Base Sepolia (84532)."
+        actions={
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger
+              render={
+                <Button size="sm" disabled={!wsId || !address}>
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Deploy BasicAccount
+                </Button>
+              }
+            />
+            <DialogContent>
+              <form onSubmit={deployAccount}>
+                <DialogHeader>
+                  <DialogTitle>Deploy Official Bloxchain BasicAccount</DialogTitle>
+                  <DialogDescription>
+                    Your connected wallet ({shortHex(address ?? '')}) will be set as Owner (O). Specify a separate
+                    Recovery (X) address.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-3 py-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rec-addr">Recovery Address (X)</Label>
+                    <Input
+                      id="rec-addr"
+                      required
+                      value={recovery}
+                      onChange={(e) => setRecovery(e.target.value)}
+                      placeholder="0x..."
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                  {status && (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>{status}</span>
+                    </div>
+                  )}
+                </div>
+                <DialogFooter>
+                  <Button type="submit" disabled={deploying || !recovery}>
+                    {deploying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Confirm &amp; Sign Factory Tx
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        }
+      />
 
-      <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-        <h2 className="text-sm font-semibold">Deploy Official BasicAccount</h2>
-        <div className="flex gap-2">
-          <input
-            value={recovery}
-            onChange={(e) => setRecovery(e.target.value)}
-            placeholder="Recovery address (0x...)"
-            className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs"
-          />
-          <button
-            disabled={!wsId || !address || !recovery}
-            onClick={deployAccount}
-            className="rounded bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-40"
-          >
-            Deploy BasicAccount
-          </button>
+      {!wsId && (
+        <Alert>
+          <AlertTitle>Workspace Required</AlertTitle>
+          <AlertDescription>Sign in via SIWE and select a workspace on Overview first.</AlertDescription>
+        </Alert>
+      )}
+
+      {err && (
+        <Alert variant="destructive">
+          <AlertDescription>{err}</AlertDescription>
+        </Alert>
+      )}
+
+      {accounts.length === 0 ? (
+        <EmptyState
+          icon={ShieldCheck}
+          title="No BasicAccounts deployed"
+          description="Deploy an official Bloxchain BasicAccount to configure RuntimeRBAC roles and GuardController rules."
+          action={
+            wsId && address && (
+              <Button size="sm" onClick={() => setOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                Deploy BasicAccount
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Account Address</TableHead>
+                <TableHead>Owner (O)</TableHead>
+                <TableHead>Broadcaster (B)</TableHead>
+                <TableHead>Verified Block</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Details</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {accounts.map((a) => (
+                <TableRow key={a.id}>
+                  <TableCell><ExplorerLink value={a.address} kind="address" /></TableCell>
+                  <TableCell className="font-mono text-xs">{shortHex(a.owner, 6, 4)}</TableCell>
+                  <TableCell className="font-mono text-xs">{shortHex(a.broadcaster, 6, 4)}</TableCell>
+                  <TableCell className="font-mono text-xs">{a.verifiedBlock ?? '—'}</TableCell>
+                  <TableCell><StatusBadge status={a.status} /></TableCell>
+                  <TableCell className="text-right">
+                    <Button render={<Link href={`/accounts/${a.id}`} />} nativeButton={false} variant="secondary" size="sm" className="h-7 text-xs">
+                      Inspect
+                      <ArrowRight className="ml-1 h-3 w-3" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
-      </div>
-
-      <div className="space-y-2">
-        {accounts.map((a) => (
-          <div key={a.id} className="rounded border border-zinc-800 bg-zinc-900/50 p-4 font-mono text-xs space-y-1">
-            <div className="flex items-center justify-between">
-              <Link href={`/accounts/${a.id}`} className="text-sm font-semibold text-emerald-400 hover:underline">
-                {a.address} →
-              </Link>
-              <span className="rounded bg-emerald-950 px-2 py-0.5 text-emerald-300">{a.status}</span>
-            </div>
-            <div className="text-zinc-400">Owner: {a.owner} | Broadcaster: {a.broadcaster}</div>
-            <div className="text-zinc-400">Recovery: {a.recovery} | Release: {a.release} | Block: {a.verifiedBlock}</div>
-          </div>
-        ))}
-      </div>
+      )}
     </div>
   );
 }

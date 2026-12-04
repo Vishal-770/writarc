@@ -4,23 +4,150 @@ import '@xyflow/react/dist/style.css';
 import {
   Background,
   Controls,
+  Handle,
   MiniMap,
+  Position,
   ReactFlow,
   type Edge,
   type Node,
+  type NodeProps,
 } from '@xyflow/react';
+import {
+  AlertCircle,
+  Bot,
+  CheckCircle2,
+  Coins,
+  FileCode2,
+  GitBranch,
+  Layers,
+  Loader2,
+  Play,
+  Plus,
+  Save,
+  Search,
+  Shield,
+  Trash2,
+  Zap,
+} from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import { CopyButton, PageHeader, PageSkeleton, shortHex } from '@/components/shared';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 import { apiFetch, getActiveWorkspaceId } from '@/lib/api';
 
-const STAGES = ['intent.prepare', 'agent.riskReview', 'approval.intent', 'blox.request', 'approval.native', 'chain.settle'];
+const STAGES = [
+  { id: 'intent.prepare', label: 'Prepare Intent', kind: 'proposer' },
+  { id: 'agent.riskReview', label: 'Risk Review (R)', kind: 'risk' },
+  { id: 'approval.intent', label: 'Human Intent (H)', kind: 'approval' },
+  { id: 'blox.request', label: 'Bloxchain Request', kind: 'guard' },
+  { id: 'approval.native', label: 'Human Native (H)', kind: 'approval' },
+  { id: 'chain.settle', label: 'Vault Settle', kind: 'settle' },
+] as const;
+
+const LIBRARY_NODES = [
+  { key: 'trigger', title: 'Agent Trigger', category: 'Trigger', desc: 'Entrypoint invoked by paired P_native connector', icon: Zap, addable: false },
+  { key: 'action', title: 'Financial Action', category: 'Action', desc: 'Protected ERC-20 transfer capped by policy (max 4)', icon: Coins, addable: true },
+  { key: 'risk', title: 'Risk Review Gate', category: 'Agent', desc: 'Mandatory EIP-712 RiskApproval from R', icon: Bot, addable: false },
+  { key: 'approval', title: 'Human Approval', category: 'Approval', desc: 'Dual H signatures (application + native Bloxchain)', icon: CheckCircle2, addable: false },
+  { key: 'guard', title: 'Bloxchain Guard', category: 'Guard', desc: 'GuardController + RuntimeRBAC split enforcement', icon: Shield, addable: false },
+];
+
+function TriggerNode({ data }: NodeProps) {
+  return (
+    <div className="min-w-[175px] rounded-md border border-emerald-500/50 bg-card px-3 py-2 shadow-sm">
+      <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-500">
+        <Zap className="h-3.5 w-3.5" />
+        <span>TRIGGER</span>
+      </div>
+      <div className="mt-0.5 text-xs font-medium text-foreground">{String(data.label)}</div>
+      <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !bg-emerald-500" />
+    </div>
+  );
+}
+
+function ActionNode({ data, selected }: NodeProps) {
+  const d = data as any;
+  return (
+    <div
+      className={`min-w-[205px] rounded-md border bg-card px-3 py-2.5 shadow-sm transition-colors ${
+        selected ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-muted-foreground/60'
+      }`}
+    >
+      <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !bg-primary" />
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+          <Coins className="h-3.5 w-3.5 text-muted-foreground" />
+          Action {d.actionId}
+        </span>
+        <Badge variant="secondary" className="font-mono text-[10px]">
+          idx {d.index}
+        </Badge>
+      </div>
+      <div className="mt-1.5 space-y-0.5 font-mono text-[11px] text-muted-foreground">
+        <div>Cap: {d.maxAmount}</div>
+        <div>To: {shortHex(String(d.recipient), 6, 4)}</div>
+      </div>
+      <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !bg-primary" />
+    </div>
+  );
+}
+
+function StageNode({ data }: NodeProps) {
+  const d = data as any;
+  const colorMap: Record<string, string> = {
+    proposer: 'border-sky-500/40 text-sky-500',
+    risk: 'border-amber-500/40 text-amber-500',
+    approval: 'border-violet-500/40 text-violet-500',
+    guard: 'border-emerald-500/40 text-emerald-500',
+    settle: 'border-primary/50 text-foreground',
+  };
+  return (
+    <div className={`min-w-[150px] rounded-md border bg-card px-2.5 py-2 shadow-sm ${colorMap[d.kind] ?? ''}`}>
+      <Handle type="target" position={Position.Left} className="!h-2 !w-2" />
+      <div className="font-mono text-[10px] opacity-80">{d.actionId}</div>
+      <div className="text-xs font-medium text-foreground">{d.label}</div>
+      <Handle type="source" position={Position.Right} className="!h-2 !w-2" />
+    </div>
+  );
+}
+
+const NODE_TYPES = {
+  triggerNode: TriggerNode,
+  actionNode: ActionNode,
+  stageNode: StageNode,
+};
 
 export default function StudioPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const wsId = getActiveWorkspaceId();
+  const [wsId, setWsId] = useState('');
 
+  const [loading, setLoading] = useState(true);
   const [workflow, setWorkflow] = useState<any>(null);
+  const [savedJson, setSavedJson] = useState('');
   const [jsonText, setJsonText] = useState('');
   const [compiled, setCompiled] = useState<any>(null);
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -30,35 +157,58 @@ export default function StudioPage() {
   const [riskId, setRiskId] = useState('');
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
   const [expandedLifecycle, setExpandedLifecycle] = useState(false);
-  const [rightTab, setRightTab] = useState<'inspector' | 'json'>('inspector');
+  const [nodeSearch, setNodeSearch] = useState('');
+  const [rightTab, setRightTab] = useState<'inspector' | 'json' | 'compiler' | 'bloxchain'>('inspector');
+  const [saving, setSaving] = useState(false);
+  const [compiling, setCompiling] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [err, setErr] = useState('');
-  const [msg, setMsg] = useState('');
+
+  const dirty = jsonText !== savedJson;
+
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
 
   async function load() {
+    setLoading(true);
     try {
+      const ws = getActiveWorkspaceId();
+      setWsId(ws);
       const data = await apiFetch(`/workflows/${id}`);
       setWorkflow(data.workflow);
-      const src = data.workflow.draftSource;
-      setJsonText(JSON.stringify(src, null, 2));
-      if (src?.actions?.[0]?.id && !selectedActionId) {
-        setSelectedActionId(src.actions[0].id);
+      const formatted = JSON.stringify(data.workflow.draftSource, null, 2);
+      setSavedJson(formatted);
+      setJsonText(formatted);
+      if (data.workflow.draftSource?.actions?.[0]?.id) {
+        setSelectedActionId(data.workflow.draftSource.actions[0].id);
       }
-      if (wsId) {
+      if (ws) {
         const [accts, ags] = await Promise.all([
-          apiFetch(`/accounts?workspaceId=${wsId}`),
-          apiFetch(`/agents?workspaceId=${wsId}`),
+          apiFetch(`/accounts?workspaceId=${ws}`),
+          apiFetch(`/agents?workspaceId=${ws}`),
         ]);
         setAccounts(accts.accounts ?? []);
         setAgents(ags.agents ?? []);
       }
+      setErr('');
     } catch (e: any) {
       setErr(e.message);
+    } finally {
+      setLoading(false);
     }
   }
 
   useEffect(() => {
     void load();
-  }, [id, wsId]);
+  }, [id]);
 
   const parsedSource = useMemo(() => {
     try {
@@ -73,8 +223,9 @@ export default function StudioPage() {
       const cur = JSON.parse(jsonText);
       const next = mutator(cur);
       setJsonText(JSON.stringify(next, null, 2));
+      setErr('');
     } catch (e: any) {
-      setErr(`Invalid JSON: ${e.message}`);
+      toast.error(`Invalid JSON: ${e.message}`);
     }
   }
 
@@ -84,39 +235,25 @@ export default function StudioPage() {
     const ns: Node[] = [
       {
         id: '__trigger__',
+        type: 'triggerNode',
         position: { x: 20, y: 150 },
-        data: { label: '⚡ Trigger (Agent Invoke)' },
-        style: {
-          background: '#064e3b',
-          color: '#a7f3d0',
-          border: '1px solid #10b981',
-          borderRadius: '8px',
-          fontSize: '12px',
-          fontWeight: 600,
-          padding: '8px 12px',
-        },
+        data: { label: 'Agent Invocation' },
       },
     ];
     const es: Edge[] = [];
 
     if (!expandedLifecycle) {
       actions.forEach((a, idx) => {
-        const isSelected = a.id === selectedActionId;
         ns.push({
           id: a.id,
-          position: { x: 250 + idx * 250, y: 80 + (idx % 2) * 140 },
+          type: 'actionNode',
+          selected: a.id === selectedActionId,
+          position: { x: 260 + idx * 250, y: 80 + (idx % 2) * 140 },
           data: {
-            label: `💸 Action ${a.id}\nCap: ${a.maxAmount}\nTo: ${String(a.recipient).slice(0, 8)}...`,
-          },
-          style: {
-            background: isSelected ? '#18181b' : '#09090b',
-            color: '#f4f4f5',
-            border: isSelected ? '2px solid #10b981' : '1px solid #3f3f46',
-            borderRadius: '10px',
-            fontSize: '11px',
-            whiteSpace: 'pre-line',
-            padding: '10px 14px',
-            width: 185,
+            actionId: a.id,
+            index: idx,
+            maxAmount: a.maxAmount,
+            recipient: a.recipient,
           },
         });
         const reqs = Array.isArray(a.requires) ? a.requires : [];
@@ -126,7 +263,6 @@ export default function StudioPage() {
             source: '__trigger__',
             target: a.id,
             animated: true,
-            style: { stroke: '#10b981' },
           });
         } else {
           for (const req of reqs) {
@@ -135,36 +271,26 @@ export default function StudioPage() {
               source: req,
               target: a.id,
               animated: true,
-              style: { stroke: '#34d399' },
             });
           }
         }
       });
     } else {
       actions.forEach((a, aIdx) => {
-        const yBase = 40 + aIdx * 130;
+        const yBase = 40 + aIdx * 115;
         STAGES.forEach((stage, sIdx) => {
-          const nid = `${a.id}/${stage}`;
+          const nid = `${a.id}/${stage.id}`;
           ns.push({
             id: nid,
-            position: { x: 230 + sIdx * 185, y: yBase },
-            data: { label: `${a.id}: ${stage}` },
-            style: {
-              background: '#09090b',
-              color: '#e4e4e7',
-              border: '1px solid #3f3f46',
-              borderRadius: '8px',
-              fontSize: '11px',
-              padding: '6px 10px',
-              width: 155,
-            },
+            type: 'stageNode',
+            position: { x: 240 + sIdx * 180, y: yBase },
+            data: { actionId: `Action ${a.id}`, label: stage.label, kind: stage.kind },
           });
           if (sIdx > 0) {
             es.push({
-              id: `${a.id}/${STAGES[sIdx - 1]}->${nid}`,
-              source: `${a.id}/${STAGES[sIdx - 1]}`,
+              id: `${a.id}/${STAGES[sIdx - 1].id}->${nid}`,
+              source: `${a.id}/${STAGES[sIdx - 1].id}`,
               target: nid,
-              style: { stroke: '#52525b' },
             });
           }
         });
@@ -175,7 +301,6 @@ export default function StudioPage() {
             source: '__trigger__',
             target: `${a.id}/intent.prepare`,
             animated: true,
-            style: { stroke: '#10b981' },
           });
         } else {
           for (const req of reqs) {
@@ -184,7 +309,6 @@ export default function StudioPage() {
               source: `${req}/chain.settle`,
               target: `${a.id}/intent.prepare`,
               animated: true,
-              style: { stroke: '#34d399' },
             });
           }
         }
@@ -200,7 +324,7 @@ export default function StudioPage() {
 
   async function saveDraft() {
     setErr('');
-    setMsg('');
+    setSaving(true);
     try {
       const parsed = JSON.parse(jsonText);
       const updated = await apiFetch(`/workflows/${id}/draft`, {
@@ -211,25 +335,48 @@ export default function StudioPage() {
           expectedRevision: workflow.draftRevision,
         }),
       });
+      const formatted = JSON.stringify(updated.draftSource, null, 2);
       setWorkflow(updated);
-      setMsg(`Saved revision ${updated.draftRevision}`);
+      setSavedJson(formatted);
+      setJsonText(formatted);
+      toast.success(`Saved draft revision ${updated.draftRevision}`);
+      return true;
     } catch (e: any) {
       setErr(e.message);
+      toast.error(e.message);
+      return false;
+    } finally {
+      setSaving(false);
     }
   }
 
   async function compileDraft() {
     setErr('');
+    setCompiling(true);
     try {
+      if (dirty) {
+        const ok = await saveDraft();
+        if (!ok) return;
+      }
       const res = await apiFetch(`/workflows/${id}/compile`, { method: 'POST', body: '{}' });
       setCompiled(res);
+      setRightTab('compiler');
+      if (res.ok) {
+        toast.success(`Compiled policyHash ${shortHex(res.value.policyHash, 10, 6)}`);
+      } else {
+        toast.error('Compilation failed with diagnostics');
+      }
     } catch (e: any) {
       setErr(e.message);
+      toast.error(e.message);
+    } finally {
+      setCompiling(false);
     }
   }
 
   async function publish() {
     setErr('');
+    setPublishing(true);
     try {
       const res = await apiFetch(`/workflows/${id}/publish`, {
         method: 'POST',
@@ -240,19 +387,28 @@ export default function StudioPage() {
           riskAgentId: riskId,
         }),
       });
+      toast.success('Published immutable policy version');
       router.push(`/deployments/${res.deployment.id}`);
     } catch (e: any) {
       setErr(e.message);
+      toast.error(e.message);
+    } finally {
+      setPublishing(false);
     }
   }
 
   function addAction() {
     updateSource((cur) => {
       const actions = cur.actions ?? [];
-      if (actions.length >= 4) throw new Error('Maximum 4 actions allowed per policy');
+      if (actions.length >= 4) {
+        toast.error('Maximum 4 actions allowed per policy');
+        return cur;
+      }
       const letters = ['A', 'B', 'C', 'D'];
       const nextId = letters.find((l) => !actions.some((a: any) => a.id === l)) ?? `A${actions.length + 1}`;
       setSelectedActionId(nextId);
+      setRightTab('inspector');
+      toast.success(`Added Action ${nextId}`);
       return {
         ...cur,
         actions: [
@@ -277,337 +433,528 @@ export default function StudioPage() {
           requires: (a.requires ?? []).filter((r: string) => r !== actionId),
         }));
       setSelectedActionId(actions[0]?.id ?? null);
+      toast.success(`Removed Action ${actionId}`);
       return { ...cur, actions };
     });
   }
 
+  if (loading) return <PageSkeleton />;
+
+  const filteredLibrary = LIBRARY_NODES.filter(
+    (n) =>
+      n.title.toLowerCase().includes(nodeSearch.toLowerCase()) ||
+      n.category.toLowerCase().includes(nodeSearch.toLowerCase())
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-semibold">Policy Studio: {workflow?.name ?? id}</h1>
-          <span className="rounded bg-amber-950 px-2 py-0.5 font-mono text-xs text-amber-300">
-            DRAFT rev {workflow?.draftRevision ?? 1}
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={addAction}
-            className="rounded border border-emerald-700 px-2.5 py-1.5 text-xs text-emerald-300 hover:bg-emerald-950"
-          >
-            + Add Action
-          </button>
-          <button
-            onClick={() => setExpandedLifecycle((v) => !v)}
-            className="rounded border border-zinc-700 px-2.5 py-1.5 text-xs hover:bg-zinc-800"
-          >
-            {expandedLifecycle ? 'Collapsed View' : 'Expand 6-Stage Lifecycle'}
-          </button>
-          <button
-            onClick={() => {
-              updateSource((cur) => ({
-                ...cur,
-                actions: (cur.actions ?? []).map((a: any, i: number) => ({
-                  ...a,
-                  requires: i === 0 ? [] : [cur.actions[i - 1].id],
-                })),
-              }));
-              setMsg('Applied Sequential template (each step requires previous step).');
-            }}
-            className="rounded border border-zinc-700 px-2.5 py-1.5 text-xs hover:bg-zinc-800"
-          >
-            Sequential
-          </button>
-          <button
-            onClick={() => {
-              updateSource((cur) => ({
-                ...cur,
-                actions: (cur.actions ?? []).map((a: any) => ({ ...a, requires: [] })),
-              }));
-              setMsg('Applied Independent template (dependencyMask = 0 for all).');
-            }}
-            className="rounded border border-zinc-700 px-2.5 py-1.5 text-xs hover:bg-zinc-800"
-          >
-            Independent
-          </button>
-          <button onClick={saveDraft} className="rounded border border-zinc-700 px-3 py-1.5 text-sm hover:bg-zinc-800">
-            Save Draft
-          </button>
-          <button onClick={compileDraft} className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500">
-            Compile
-          </button>
-        </div>
-      </div>
-
-      {err && <div className="rounded border border-red-800 bg-red-950/40 p-3 text-xs text-red-300">{err}</div>}
-      {msg && <div className="rounded border border-emerald-800 bg-emerald-950/40 p-3 text-xs text-emerald-300">{msg}</div>}
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2 h-[480px] rounded border border-zinc-800 bg-zinc-950">
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodeClick={(_e, node) => {
-              if (node.id === '__trigger__') return;
-              const baseId = node.id.includes('/') ? node.id.split('/')[0] : node.id;
-              setSelectedActionId(baseId);
-              setRightTab('inspector');
-            }}
-            onConnect={(conn) => {
-              if (!conn.source || !conn.target || conn.source === conn.target || conn.source === '__trigger__') return;
-              updateSource((cur) => ({
-                ...cur,
-                actions: (cur.actions ?? []).map((a: any) => {
-                  if (a.id !== conn.target) return a;
-                  const reqs = Array.isArray(a.requires) ? a.requires : [];
-                  if (reqs.includes(conn.source)) return a;
-                  return { ...a, requires: [...reqs, conn.source] };
-                }),
-              }));
-              setMsg(`Added dependency ${conn.source} -> ${conn.target}`);
-            }}
-            fitView
-          >
-            <Background color="#27272a" gap={18} />
-            <Controls />
-            <MiniMap nodeColor="#10b981" maskColor="rgba(9,9,11,0.75)" />
-          </ReactFlow>
-        </div>
-
-        <div className="rounded border border-zinc-800 bg-zinc-900/60 p-4 space-y-4 overflow-y-auto h-[480px]">
-          <div className="flex gap-2 border-b border-zinc-800 pb-2">
-            <button
-              onClick={() => setRightTab('inspector')}
-              className={`rounded px-2.5 py-1 text-xs font-medium ${rightTab === 'inspector' ? 'bg-emerald-600 text-white' : 'text-zinc-400 hover:text-white'}`}
+      <PageHeader
+        title={`Policy Studio — ${workflow?.name ?? id}`}
+        description="Deterministic financial DAG compiler. Every action expands into a 6-stage Bloxchain & Vault lifecycle."
+        actions={
+          <>
+            <Badge variant="outline" className="font-mono text-xs">
+              rev {workflow?.draftRevision ?? 1}
+            </Badge>
+            {dirty && (
+              <Badge variant="secondary" className="font-mono text-xs text-amber-500">
+                Unsaved changes
+              </Badge>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setExpandedLifecycle((v) => !v)}
             >
-              Visual Inspector
-            </button>
-            <button
-              onClick={() => setRightTab('json')}
-              className={`rounded px-2.5 py-1 text-xs font-medium ${rightTab === 'json' ? 'bg-emerald-600 text-white' : 'text-zinc-400 hover:text-white'}`}
+              <Layers className="mr-1.5 h-3.5 w-3.5" />
+              {expandedLifecycle ? 'Collapsed DAG' : '6-Stage Preview'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                updateSource((cur) => ({
+                  ...cur,
+                  actions: (cur.actions ?? []).map((a: any, i: number) => ({
+                    ...a,
+                    requires: i === 0 ? [] : [cur.actions[i - 1].id],
+                  })),
+                }));
+                toast.success('Applied Sequential dependency order');
+              }}
             >
-              Raw Policy JSON
-            </button>
-          </div>
+              Sequential
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                updateSource((cur) => ({
+                  ...cur,
+                  actions: (cur.actions ?? []).map((a: any) => ({ ...a, requires: [] })),
+                }));
+                toast.success('Applied Independent execution (mask = 0)');
+              }}
+            >
+              Independent
+            </Button>
+            <Button variant="secondary" size="sm" onClick={saveDraft} disabled={saving || !dirty}>
+              {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1.5 h-3.5 w-3.5" />}
+              Save Draft
+            </Button>
+            <Button size="sm" onClick={compileDraft} disabled={compiling}>
+              {compiling ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
+              Compile
+            </Button>
+          </>
+        }
+      />
 
-          {rightTab === 'json' ? (
-            <textarea
-              value={jsonText}
-              onChange={(e) => setJsonText(e.target.value)}
-              className="h-96 w-full rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-xs text-zinc-200"
-            />
-          ) : parsedSource ? (
-            <div className="space-y-4 text-xs">
-              <div className="space-y-2">
-                <div className="font-semibold text-zinc-300">Policy &amp; Actors</div>
-                <select
-                  value={parsedSource.account ?? ''}
-                  onChange={(e) => {
-                    const addr = e.target.value;
-                    const found = accounts.find((a) => a.address.toLowerCase() === addr.toLowerCase());
-                    if (found) setAccountId(found.id);
-                    updateSource((cur) => ({ ...cur, account: addr }));
-                  }}
-                  className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 font-mono"
-                >
-                  <option value={parsedSource.account ?? ''}>Account: {parsedSource.account}</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.address}>
-                      BasicAccount: {a.address}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={proposerId}
-                  onChange={(e) => {
-                    const ag = agents.find((x) => x.id === e.target.value);
-                    setProposerId(e.target.value);
-                    if (ag) {
-                      updateSource((cur) => ({
-                        ...cur,
-                        actors: {
-                          ...cur.actors,
-                          requester: ag.nativeAddress ?? ag.intentAddress,
-                          proposer: {
-                            address: ag.intentAddress,
-                            scheme: ag.signerScheme === 'mpc' ? 'threshold-ecdsa-2of2' : 'eoa',
-                          },
-                        },
-                      }));
-                    }
-                  }}
-                  className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5"
-                >
-                  <option value="">Bind Proposer Agent (P)...</option>
-                  {agents.filter((a) => a.role === 'PROPOSER').map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.signerScheme ?? 'eoa'}) — {a.intentAddress.slice(0, 10)}...
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={riskId}
-                  onChange={(e) => {
-                    const ag = agents.find((x) => x.id === e.target.value);
-                    setRiskId(e.target.value);
-                    if (ag) {
-                      updateSource((cur) => ({
-                        ...cur,
-                        actors: { ...cur.actors, reviewer: ag.intentAddress },
-                      }));
-                    }
-                  }}
-                  className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5"
-                >
-                  <option value="">Bind Risk Agent (R)...</option>
-                  {agents.filter((a) => a.role === 'RISK_REVIEWER').map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} — {a.intentAddress.slice(0, 10)}...
-                    </option>
-                  ))}
-                </select>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-zinc-400">Approver (H)</label>
-                    <input
-                      value={parsedSource.actors?.approver ?? ''}
-                      onChange={(e) =>
-                        updateSource((cur) => ({ ...cur, actors: { ...cur.actors, approver: e.target.value } }))
-                      }
-                      className="mt-0.5 w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-zinc-400">Total Budget (units)</label>
-                    <input
-                      value={parsedSource.totalBudget ?? ''}
-                      onChange={(e) => updateSource((cur) => ({ ...cur, totalBudget: e.target.value }))}
-                      className="mt-0.5 w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {selectedAction && (
-                <div className="border-t border-zinc-800 pt-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-emerald-400">Selected Action: {selectedAction.id}</span>
-                    {(parsedSource.actions ?? []).length > 1 && (
-                      <button
-                        onClick={() => removeAction(selectedAction.id)}
-                        className="text-red-400 hover:underline"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  <div>
-                    <label className="text-zinc-400">Fixed Recipient</label>
-                    <input
-                      value={selectedAction.recipient}
-                      onChange={(e) =>
-                        updateSource((cur) => ({
-                          ...cur,
-                          actions: cur.actions.map((a: any) =>
-                            a.id === selectedAction.id ? { ...a, recipient: e.target.value } : a
-                          ),
-                        }))
-                      }
-                      className="mt-0.5 w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-zinc-400">Max Amount (base units)</label>
-                    <input
-                      value={selectedAction.maxAmount}
-                      onChange={(e) =>
-                        updateSource((cur) => ({
-                          ...cur,
-                          actions: cur.actions.map((a: any) =>
-                            a.id === selectedAction.id ? { ...a, maxAmount: e.target.value } : a
-                          ),
-                        }))
-                      }
-                      className="mt-0.5 w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-zinc-400">Requires (AND predecessors)</label>
-                    <div className="mt-1 flex flex-wrap gap-2">
-                      {(parsedSource.actions ?? [])
-                        .filter((other: any) => other.id !== selectedAction.id)
-                        .map((other: any) => {
-                          const checked = (selectedAction.requires ?? []).includes(other.id);
-                          return (
-                            <label key={other.id} className="flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  updateSource((cur) => ({
-                                    ...cur,
-                                    actions: cur.actions.map((a: any) => {
-                                      if (a.id !== selectedAction.id) return a;
-                                      const reqs = new Set<string>(a.requires ?? []);
-                                      if (e.target.checked) reqs.add(other.id);
-                                      else reqs.delete(other.id);
-                                      return { ...a, requires: [...reqs] };
-                                    }),
-                                  }));
-                                }}
-                              />
-                              <span>{other.id}</span>
-                            </label>
-                          );
-                        })}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="text-red-400 text-xs">Fix JSON syntax in Raw Policy JSON tab.</div>
-          )}
-        </div>
-      </div>
-
-      {compiled && (
-        <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-4">
-          <h2 className="text-sm font-semibold">Compiler Artifact Explorer</h2>
-          {!compiled.ok ? (
-            <pre className="overflow-x-auto text-xs text-red-300">{JSON.stringify(compiled.diagnostics, null, 2)}</pre>
-          ) : (
-            <div className="space-y-3 text-xs font-mono">
-              <div>policyHash: {compiled.value.policyHash}</div>
-              <div>semanticGraphHash: {compiled.value.semanticGraphHash}</div>
-              <pre className="max-h-64 overflow-auto rounded bg-zinc-950 p-3 text-zinc-300">
-                {compiled.value.explainReport}
-              </pre>
-              <div className="grid gap-2 md:grid-cols-3 pt-2 font-sans">
-                <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5">
-                  <option value="">Select BasicAccount...</option>
-                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.address}</option>)}
-                </select>
-                <select value={proposerId} onChange={(e) => setProposerId(e.target.value)} className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5">
-                  <option value="">Select Proposer Agent...</option>
-                  {agents.filter((a) => a.role === 'PROPOSER').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-                <select value={riskId} onChange={(e) => setRiskId(e.target.value)} className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5">
-                  <option value="">Select Risk Agent...</option>
-                  {agents.filter((a) => a.role === 'RISK_REVIEWER').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              </div>
-              <button
-                disabled={!accountId || !proposerId || !riskId}
-                onClick={publish}
-                className="rounded bg-emerald-600 px-4 py-1.5 font-sans text-sm font-medium text-white disabled:opacity-40"
-              >
-                Publish Immutable Version &amp; Deployment
-              </button>
-            </div>
-          )}
-        </div>
+      {err && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>Policy Error</AlertTitle>
+          <AlertDescription>{err}</AlertDescription>
+        </Alert>
       )}
+
+      <div className="rounded-lg border bg-card">
+        <ResizablePanelGroup direction="horizontal" className="min-h-[600px]">
+          <ResizablePanel defaultSize={20} minSize={15} maxSize={28} className="hidden lg:block border-r">
+            <div className="flex h-[600px] flex-col">
+              <div className="border-b p-3 space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Node Library
+                </div>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    value={nodeSearch}
+                    onChange={(e) => setNodeSearch(e.target.value)}
+                    placeholder="Filter nodes..."
+                    className="h-7 pl-8 text-xs"
+                  />
+                </div>
+              </div>
+              <ScrollArea className="flex-1 p-3">
+                <div className="space-y-2">
+                  {filteredLibrary.map((item) => (
+                    <div key={item.key} className="rounded-md border bg-background p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                          <item.icon className="h-3.5 w-3.5 text-muted-foreground" />
+                          {item.title}
+                        </span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {item.category}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">{item.desc}</p>
+                      {item.addable ? (
+                        <Button size="sm" variant="secondary" className="h-6 w-full text-[11px]" onClick={addAction}>
+                          <Plus className="mr-1 h-3 w-3" />
+                          Add Action
+                        </Button>
+                      ) : (
+                        <div className="text-[10px] font-mono text-muted-foreground">Auto-enforced by compiler</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            </div>
+          </ResizablePanel>
+
+          <ResizableHandle withHandle className="hidden lg:flex" />
+
+          <ResizablePanel defaultSize={46} minSize={30}>
+            <div className="h-[520px] lg:h-[600px] w-full bg-background">
+              <ReactFlow
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={NODE_TYPES}
+                onNodeClick={(_e, node) => {
+                  if (node.id === '__trigger__') return;
+                  const baseId = node.id.includes('/') ? node.id.split('/')[0] : node.id;
+                  setSelectedActionId(baseId);
+                  setRightTab('inspector');
+                }}
+                onConnect={(conn) => {
+                  if (!conn.source || !conn.target || conn.source === '__trigger__') return;
+                  if (conn.source === conn.target) {
+                    toast.error('Self-dependency is not allowed');
+                    return;
+                  }
+                  updateSource((cur) => ({
+                    ...cur,
+                    actions: (cur.actions ?? []).map((a: any) => {
+                      if (a.id !== conn.target) return a;
+                      const reqs = Array.isArray(a.requires) ? a.requires : [];
+                      if (reqs.includes(conn.source)) {
+                        toast.error('Dependency edge already exists');
+                        return a;
+                      }
+                      toast.success(`Added dependency ${conn.source} → ${conn.target}`);
+                      return { ...a, requires: [...reqs, conn.source] };
+                    }),
+                  }));
+                }}
+                fitView
+              >
+                <Background gap={18} />
+                <Controls />
+                <MiniMap pannable zoomable />
+              </ReactFlow>
+            </div>
+          </ResizablePanel>
+
+          <ResizableHandle withHandle />
+
+          <ResizablePanel defaultSize={34} minSize={24} className="border-l">
+            <Tabs value={rightTab} onValueChange={(v) => setRightTab(v as any)} className="flex h-[600px] flex-col">
+              <div className="border-b px-3 pt-2">
+                <TabsList className="grid w-full grid-cols-4 h-8">
+                  <TabsTrigger value="inspector" className="text-xs">Inspector</TabsTrigger>
+                  <TabsTrigger value="json" className="text-xs">JSON</TabsTrigger>
+                  <TabsTrigger value="compiler" className="text-xs">Compiler</TabsTrigger>
+                  <TabsTrigger value="bloxchain" className="text-xs">Bloxchain</TabsTrigger>
+                </TabsList>
+              </div>
+
+              <ScrollArea className="flex-1 p-4">
+                <TabsContent value="inspector" className="mt-0 space-y-4">
+                  <div className="flex items-center justify-between lg:hidden">
+                    <span className="text-xs font-medium text-muted-foreground">Actions</span>
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={addAction}>
+                      <Plus className="mr-1 h-3 w-3" /> Add Action
+                    </Button>
+                  </div>
+
+                  {parsedSource ? (
+                    <div className="space-y-4 text-xs">
+                      <div className="space-y-2.5">
+                        <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Governance Actors &amp; Budget
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-xs">BasicAccount</Label>
+                          <Select
+                            value={accountId}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              setAccountId(val);
+                              const found = accounts.find((a) => a.id === val);
+                              if (found) updateSource((cur) => ({ ...cur, account: found.address }));
+                            }}
+                          >
+                            <SelectTrigger className="h-8 font-mono text-xs">
+                              <SelectValue placeholder={shortHex(parsedSource.account ?? 'Select account')} />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {accounts.map((a) => (
+                                <SelectItem key={a.id} value={a.id} className="font-mono text-xs">
+                                  {a.address}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label className="text-xs">Proposer Agent (P)</Label>
+                          <Select
+                            value={proposerId}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              setProposerId(val);
+                              const ag = agents.find((x) => x.id === val);
+                              if (ag) {
+                                updateSource((cur) => ({
+                                  ...cur,
+                                  actors: {
+                                    ...cur.actors,
+                                    requester: ag.nativeAddress ?? ag.intentAddress,
+                                    proposer: {
+                                      address: ag.intentAddress,
+                                      scheme: ag.signerScheme === 'mpc' ? 'threshold-ecdsa-2of2' : 'eoa',
+                                    },
+                                  },
+                                }));
+                              }
+                            }}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Bind Proposer Agent..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {agents
+                                .filter((a) => a.role === 'PROPOSER')
+                                .map((a) => (
+                                  <SelectItem key={a.id} value={a.id} className="text-xs">
+                                    {a.name} ({a.signerScheme ?? 'eoa'})
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label className="text-xs">Risk Reviewer Agent (R)</Label>
+                          <Select
+                            value={riskId}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              setRiskId(val);
+                              const ag = agents.find((x) => x.id === val);
+                              if (ag) {
+                                updateSource((cur) => ({
+                                  ...cur,
+                                  actors: { ...cur.actors, reviewer: ag.intentAddress },
+                                }));
+                              }
+                            }}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Bind Risk Agent..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {agents
+                                .filter((a) => a.role === 'RISK_REVIEWER')
+                                .map((a) => (
+                                  <SelectItem key={a.id} value={a.id} className="text-xs">
+                                    {a.name}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <Label className="text-xs">Approver (H)</Label>
+                            <Input
+                              value={parsedSource.actors?.approver ?? ''}
+                              onChange={(e) =>
+                                updateSource((cur) => ({ ...cur, actors: { ...cur.actors, approver: e.target.value } }))
+                              }
+                              className="h-8 font-mono text-xs"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">Total Budget</Label>
+                            <Input
+                              value={parsedSource.totalBudget ?? ''}
+                              onChange={(e) => updateSource((cur) => ({ ...cur, totalBudget: e.target.value }))}
+                              className="h-8 font-mono text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {selectedAction && (
+                        <div className="border-t pt-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold uppercase tracking-wider">
+                              Action {selectedAction.id}
+                            </span>
+                            {(parsedSource.actions ?? []).length > 1 && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 text-xs text-destructive hover:text-destructive"
+                                onClick={() => removeAction(selectedAction.id)}
+                              >
+                                <Trash2 className="mr-1 h-3 w-3" />
+                                Remove
+                              </Button>
+                            )}
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">Fixed Recipient</Label>
+                            <Input
+                              value={selectedAction.recipient}
+                              onChange={(e) =>
+                                updateSource((cur) => ({
+                                  ...cur,
+                                  actions: cur.actions.map((a: any) =>
+                                    a.id === selectedAction.id ? { ...a, recipient: e.target.value } : a
+                                  ),
+                                }))
+                              }
+                              className="h-8 font-mono text-xs"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">Max Amount (base units)</Label>
+                            <Input
+                              value={selectedAction.maxAmount}
+                              onChange={(e) =>
+                                updateSource((cur) => ({
+                                  ...cur,
+                                  actions: cur.actions.map((a: any) =>
+                                    a.id === selectedAction.id ? { ...a, maxAmount: e.target.value } : a
+                                  ),
+                                }))
+                              }
+                              className="h-8 font-mono text-xs"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Predecessors (AND)</Label>
+                            <div className="flex flex-wrap gap-3 pt-1">
+                              {(parsedSource.actions ?? [])
+                                .filter((other: any) => other.id !== selectedAction.id)
+                                .map((other: any) => {
+                                  const checked = (selectedAction.requires ?? []).includes(other.id);
+                                  return (
+                                    <label key={other.id} className="flex items-center gap-1.5 text-xs">
+                                      <Checkbox
+                                        checked={checked}
+                                        onCheckedChange={(v) => {
+                                          updateSource((cur) => ({
+                                            ...cur,
+                                            actions: cur.actions.map((a: any) => {
+                                              if (a.id !== selectedAction.id) return a;
+                                              const reqs = new Set<string>(a.requires ?? []);
+                                              if (v) reqs.add(other.id);
+                                              else reqs.delete(other.id);
+                                              return { ...a, requires: [...reqs] };
+                                            }),
+                                          }));
+                                        }}
+                                      />
+                                      <span className="font-mono">Action {other.id}</span>
+                                    </label>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <Alert variant="destructive">
+                      <AlertCircle className="h-4 w-4" />
+                      <AlertDescription>Fix JSON syntax in the JSON tab.</AlertDescription>
+                    </Alert>
+                  )}
+                </TabsContent>
+
+                <TabsContent value="json" className="mt-0 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1">
+                      <FileCode2 className="h-3.5 w-3.5" />
+                      Canonical SourcePolicy JSON
+                    </span>
+                    <CopyButton value={jsonText} label="Copied policy JSON" />
+                  </div>
+                  <Textarea
+                    value={jsonText}
+                    onChange={(e) => setJsonText(e.target.value)}
+                    className="h-[470px] font-mono text-xs"
+                  />
+                </TabsContent>
+
+                <TabsContent value="compiler" className="mt-0 space-y-4">
+                  {!compiled ? (
+                    <div className="rounded-md border border-dashed p-6 text-center text-xs text-muted-foreground">
+                      Click <strong>Compile</strong> to generate dependency masks, policyHash, and diagnostics.
+                    </div>
+                  ) : !compiled.ok ? (
+                    <Alert variant="destructive">
+                      <AlertCircle className="h-4 w-4" />
+                      <AlertTitle>Compilation Diagnostics</AlertTitle>
+                      <AlertDescription>
+                        <pre className="mt-2 overflow-x-auto font-mono text-[11px]">
+                          {JSON.stringify(compiled.diagnostics, null, 2)}
+                        </pre>
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
+                    <div className="space-y-4 text-xs">
+                      <div className="space-y-2 rounded-md border bg-muted/30 p-3 font-mono">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">policyHash</span>
+                          <span className="inline-flex items-center gap-1">
+                            {shortHex(compiled.value.policyHash, 10, 8)}
+                            <CopyButton value={compiled.value.policyHash} label="Copied policyHash" />
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">semanticHash</span>
+                          <span className="inline-flex items-center gap-1">
+                            {shortHex(compiled.value.semanticGraphHash, 10, 8)}
+                            <CopyButton value={compiled.value.semanticGraphHash} label="Copied semanticGraphHash" />
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="rounded-md border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="h-8 text-xs">Action</TableHead>
+                              <TableHead className="h-8 text-xs">Index</TableHead>
+                              <TableHead className="h-8 text-xs">Mask</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {(compiled.value.ir.actions ?? []).map((a: any) => (
+                              <TableRow key={a.id}>
+                                <TableCell className="py-1.5 font-mono text-xs">{a.id}</TableCell>
+                                <TableCell className="py-1.5 font-mono text-xs">{a.index}</TableCell>
+                                <TableCell className="py-1.5 font-mono text-xs">{a.dependencyMask}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+
+                      <AlertDialog>
+                        <AlertDialogTrigger
+                          render={
+                            <Button className="w-full" disabled={!accountId || !proposerId || !riskId || publishing}>
+                              {publishing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                              <GitBranch className="mr-2 h-4 w-4" />
+                              Publish Immutable Version &amp; Deploy
+                            </Button>
+                          }
+                        />
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Publish Immutable Policy Version?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Published versions are immutable. Policy hash{' '}
+                              <span className="font-mono">{shortHex(compiled.value.policyHash, 10, 8)}</span> will be
+                              bound to the selected BasicAccount, Proposer, and Risk Reviewer.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={publish}>Publish &amp; Continue</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  )}
+                </TabsContent>
+
+                <TabsContent value="bloxchain" className="mt-0 space-y-3">
+                  {!compiled?.ok ? (
+                    <div className="rounded-md border border-dashed p-6 text-center text-xs text-muted-foreground">
+                      Compile a valid policy to inspect synthesized Bloxchain roles and guard rules.
+                    </div>
+                  ) : (
+                    <pre className="rounded-md border bg-muted/30 p-3 font-mono text-[11px] overflow-x-auto">
+                      {compiled.value.explainReport}
+                    </pre>
+                  )}
+                </TabsContent>
+              </ScrollArea>
+            </Tabs>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </div>
     </div>
   );
 }
