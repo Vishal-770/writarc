@@ -57,8 +57,10 @@ async function main() {
   const regRes = await req('/node-registry', { method: 'GET' }, cookie);
   assert.equal(regRes.status, 200);
   const implKinds = regRes.json.nodes.filter((n: any) => n.implemented).map((n: any) => n.kind);
-  assert.deepEqual(implKinds.sort(), ['data.output', 'data.set', 'trigger.manual']);
-  console.log('3. Node registry verified:', implKinds);
+  for (const required of ['data.output', 'data.set', 'trigger.manual']) {
+    assert.ok(implKinds.includes(required), `Missing implemented node ${required}`);
+  }
+  console.log('3. Node registry verified:', implKinds.length, 'implemented nodes');
 
   // Create blank V3 workflow
   const createWf = await req(

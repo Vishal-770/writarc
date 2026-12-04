@@ -40,7 +40,7 @@ export default function HomePage() {
   const [workflows, setWorkflows] = useState<any[]>([]);
   const [wsName, setWsName] = useState('');
   const [wfName, setWfName] = useState('');
-  const [wfTemplate, setWfTemplate] = useState<'v3-blank' | 'v3-starter' | 'v1-financial'>('v3-starter');
+  const [wfTemplate, setWfTemplate] = useState<'v3-blank' | 'v3-starter' | 'v3-governed'>('v3-starter');
   const [approverAddr, setApproverAddr] = useState('');
   const [wsDialogOpen, setWsDialogOpen] = useState(false);
   const [wfDialogOpen, setWfDialogOpen] = useState(false);
@@ -97,7 +97,7 @@ export default function HomePage() {
     if (!wsId) return;
     setSubmitting(true);
     try {
-      const name = wfName.trim() || (wfTemplate === 'v1-financial' ? 'Governed Payout' : 'V3 Workflow');
+      const name = wfName.trim() || (wfTemplate === 'v3-governed' ? 'Governed Payout' : 'V3 Workflow');
       const v3Blank = {
         schemaVersion: 3,
         name,
@@ -178,25 +178,66 @@ export default function HomePage() {
           { id: 'e_transform_output', from: 'transform', fromPort: 'out', to: 'output', toPort: 'in' },
         ],
       };
-      const v1Sample = {
-        schemaVersion: 1,
-        chainId: 84532,
-        account: '0x0000000000000000000000000000000000000001',
-        token: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
-        actors: {
-          requester: '0x0000000000000000000000000000000000000003',
-          proposer: { address: '0x0000000000000000000000000000000000000003', scheme: 'eoa' },
-          reviewer: '0x0000000000000000000000000000000000000004',
-          approver: '0x0000000000000000000000000000000000000005',
+      const v3Governed = {
+        schemaVersion: 3,
+        name,
+        financial: {
+          account: '0x0000000000000000000000000000000000000001',
+          token: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
+          proposer: '0x0000000000000000000000000000000000000003',
+          nativeRequester: '0x0000000000000000000000000000000000000003',
+          riskReviewer: '0x0000000000000000000000000000000000000004',
+          humanApprover: '0x0000000000000000000000000000000000000005',
+          broadcaster: '0x0000000000000000000000000000000000000006',
+          signerScheme: 'eoa',
+          globalCapBaseUnits: '70000000',
+          expiryUnix: Math.floor(Date.now() / 1000) + 86400,
         },
-        totalBudget: '70000000',
-        expiry: String(Math.floor(Date.now() / 1000) + 86400),
-        actions: [
-          { id: 'A', recipient: '0x3333333333333333333333333333333333333333', maxAmount: '20000000', requires: [] },
-          { id: 'B', recipient: '0x4444444444444444444444444444444444444444', maxAmount: '50000000', requires: ['A'] },
+        nodes: [
+          {
+            id: 'start',
+            kind: 'trigger.manual',
+            version: 1,
+            label: 'Manual Trigger',
+            config: { inputSchema: { type: 'object' } },
+            bindings: {},
+            settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+          },
+          {
+            id: 'pay_A',
+            kind: 'chain.protectedPayment',
+            version: 1,
+            label: 'Payment A',
+            config: {
+              actionId: 'A',
+              recipient: '0x3333333333333333333333333333333333333333',
+              maxAmountBaseUnits: '20000000',
+              riskPrompt: 'Verify payout A matches invoice.',
+            },
+            bindings: {},
+            settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+          },
+          {
+            id: 'pay_B',
+            kind: 'chain.protectedPayment',
+            version: 1,
+            label: 'Payment B',
+            config: {
+              actionId: 'B',
+              recipient: '0x4444444444444444444444444444444444444444',
+              maxAmountBaseUnits: '50000000',
+              riskPrompt: 'Verify payout B after A settles.',
+            },
+            bindings: {},
+            settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+          },
+        ],
+        edges: [
+          { id: 'e_start_A', from: 'start', fromPort: 'out', to: 'pay_A', toPort: 'in' },
+          { id: 'e_A_B', from: 'pay_A', fromPort: 'out', to: 'pay_B', toPort: 'in' },
         ],
       };
-      const source = wfTemplate === 'v3-blank' ? v3Blank : wfTemplate === 'v3-starter' ? v3Starter : v1Sample;
+      const source = wfTemplate === 'v3-blank' ? v3Blank : wfTemplate === 'v3-starter' ? v3Starter : v3Governed;
       const created = await apiFetch('/workflows', {
         method: 'POST',
         body: JSON.stringify({ workspaceId: wsId, name, source }),
@@ -351,7 +392,7 @@ export default function HomePage() {
                           <SelectContent>
                             <SelectItem value="v3-starter">V3 Starter: Manual → Edit Fields → Output</SelectItem>
                             <SelectItem value="v3-blank">V3 Blank Canvas (Add nodes in Studio)</SelectItem>
-                            <SelectItem value="v1-financial">Legacy v1 Financial Policy (Sequential Payout)</SelectItem>
+                            <SelectItem value="v3-governed">V3 Governed Sequential Payment (WorkflowVault)</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
