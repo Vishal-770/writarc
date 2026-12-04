@@ -1,0 +1,24 @@
+{
+  "name": "@gwc/agent-connector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/cli.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@gwc/agent-sdk": "workspace:*",
+    "@gwc/bloxchain-adapter": "workspace:*",
+    "@gwc/policy-ir": "workspace:*",
+    "@gwc/signers": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "viem": "^2.23.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

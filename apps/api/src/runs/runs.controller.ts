@@ -1,0 +1,902 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { z } from 'zod';
+import {
+  encodeFunctionData,
+  keccak256,
+  recoverTypedDataAddress,
+  stringToHex,
+  toBytes,
+  toFunctionSelector,
+  type Address,
+  type Hex,
+} from 'viem';
+import { baseSepolia } from 'viem/chains';
+import { buildApproval, readRequest } from '@gwc/bloxchain-adapter';
+import {
+  buildVaultDomain,
+  HUMAN_APPROVAL_EIP712_TYPES,
+  INTENT_EIP712_TYPES,
+  RISK_APPROVAL_EIP712_TYPES,
+} from '@gwc/policy-ir';
+import { decryptEnvelope, encryptEnvelope } from '@gwc/runtime';
+import { AgentTokenGuard, SessionGuard } from '../auth/guards.js';
+import { sha256Hex } from '../auth/auth.service.js';
+import { ChainService } from '../chain/chain.service.js';
+import { getEnv } from '../env.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { PrismaService } from '../prisma.service.js';
+import { RunsService } from './runs.service.js';
+
+function jsonSafe(obj: unknown): any {
+  return JSON.parse(JSON.stringify(obj, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
+}
+
+function loadVaultAbi() {
+  const candidates = [
+    path.resolve('contracts/out/WorkflowVault.sol/WorkflowVault.json'),
+    path.resolve('../../contracts/out/WorkflowVault.sol/WorkflowVault.json'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8')).abi;
+  }
+  throw new Error('WorkflowVault.json not found');
+}
+
+const invokeSchema = z.object({
+  amounts: z.record(z.string().regex(/^[1-9][0-9]*$/)),
+  idempotencyKey: z.string().min(1).max(128),
+  nonce: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  deadline: z.string().regex(/^[0-9]+$/),
+  signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+});
+
+@Controller()
+export class RunsController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly chain: ChainService,
+    private readonly runs: RunsService,
+    private readonly notifications: NotificationsService
+  ) {}
+
+  @Post('deployments/:id/invoke')
+  @HttpCode(202)
+  @UseGuards(AgentTokenGuard)
+  async invoke(@Param('id') deploymentId: string, @Body() body: unknown, @Req() req: any) {
+    if (!req.agentScopes.includes('workflow:invoke')) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Missing workflow:invoke scope' });
+    }
+    const parsed = invokeSchema.parse(body);
+
+    const dep = await this.prisma.deployment.findUnique({
+      where: { id: deploymentId },
+      include: { version: true, account: true, bindings: true, run: true },
+    });
+    if (!dep || dep.state !== 'ACTIVE' || !dep.vaultAddress) {
+      throw new BadRequestException({ code: 'E_NOT_ACTIVE', message: 'Deployment is not ACTIVE' });
+    }
+    const proposerBinding = dep.bindings.find((b) => b.role === 'PROPOSER');
+    if (!proposerBinding || proposerBinding.agentId !== req.agent.id) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Agent not bound as PROPOSER' });
+    }
+
+    const sortedAmounts = Object.keys(parsed.amounts)
+      .sort()
+      .map((k) => `${k}:${parsed.amounts[k]}`)
+      .join(',');
+    const inputHash = keccak256(stringToHex(`${parsed.idempotencyKey}:${sortedAmounts}`));
+
+    if (dep.run) {
+      if (dep.run.idempotencyKey === parsed.idempotencyKey && dep.run.inputHash === inputHash) {
+        return {
+          ok: true,
+          runId: dep.run.id,
+          deploymentId: dep.id,
+          chainRunId: dep.run.chainRunId,
+          status: dep.run.status,
+          accepted: true,
+        };
+      }
+      throw new ConflictException({ code: 'E_RUN_EXISTS', message: 'Single run per deployment already exists' });
+    }
+
+    const vaultAbi = loadVaultAbi();
+    const chainRunId = (await this.chain.publicClient.readContract({
+      address: dep.vaultAddress as Address,
+      abi: vaultAbi,
+      functionName: 'runId',
+    })) as Hex;
+
+    const ir = dep.version.normalizedIr as any;
+    const plan = dep.version.executionPlan as any;
+    const actions = ir.actions as any[];
+
+    let totalRequested = 0n;
+    for (const a of actions) {
+      const amtStr = parsed.amounts[a.id];
+      if (!amtStr) {
+        throw new BadRequestException({ code: 'E_AMOUNT', message: `Missing amount for action ${a.id}` });
+      }
+      const amt = BigInt(amtStr);
+      if (amt <= 0n || amt > BigInt(a.maxAmount)) {
+        throw new BadRequestException({ code: 'E_AMOUNT', message: `Amount for ${a.id} exceeds cap` });
+      }
+      totalRequested += amt;
+    }
+    if (totalRequested > BigInt(ir.totalBudget)) {
+      throw new BadRequestException({ code: 'E_AMOUNT', message: 'Total requested exceeds policy budget' });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const run = await tx.run.create({
+        data: {
+          deploymentId: dep.id,
+          workspaceId: dep.workspaceId,
+          chainRunId,
+          callerAgentId: req.agent.id,
+          input: parsed.amounts,
+          inputHash,
+          invocationHash: sha256Hex(parsed.signature),
+          idempotencyKey: parsed.idempotencyKey,
+          status: 'ACTIVE',
+          expiresAt: new Date(Number(ir.expiry) * 1000),
+        },
+      });
+
+      const actionRunMap = new Map<string, string>();
+      for (const a of actions) {
+        const isRoot = BigInt(a.dependencyMask) === 0n;
+        const ar = await tx.actionRun.create({
+          data: {
+            runId: run.id,
+            actionIndex: a.index,
+            actionId: a.id,
+            status: isRoot ? 'READY' : 'BLOCKED',
+          },
+        });
+        actionRunMap.set(a.id, ar.id);
+        if (isRoot) {
+          await tx.job.create({
+            data: {
+              kind: 'PREPARE_INTENT',
+              resourceId: ar.id,
+              dedupeKey: `prepare:${ar.id}`,
+              state: 'READY',
+            },
+          });
+        }
+      }
+
+      for (const node of plan.nodes as any[]) {
+        await tx.nodeRun.create({
+          data: {
+            runId: run.id,
+            actionRunId: node.actionId ? actionRunMap.get(node.actionId) : null,
+            nodeId: node.nodeId,
+            kind: node.kind,
+            status: node.kind === 'trigger.agent' ? 'DONE' : 'PENDING',
+          },
+        });
+      }
+
+      return run;
+    });
+
+    return {
+      ok: true,
+      runId: created.id,
+      deploymentId: dep.id,
+      chainRunId: created.chainRunId,
+      status: created.status,
+      accepted: true,
+    };
+  }
+
+  @Get('runs/:id')
+  async getRun(@Param('id') id: string, @Req() req: any) {
+    const run = await this.prisma.run.findUnique({
+      where: { id },
+      include: {
+        deployment: { include: { version: { include: { workflow: true } }, account: true } },
+        actionRuns: {
+          orderBy: { actionIndex: 'asc' },
+          include: {
+            intents: { include: { riskReview: true, approvals: true } },
+            nativeOperations: { include: { txAttempts: true } },
+          },
+        },
+        nodeRuns: true,
+      },
+    });
+    if (!run) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
+    return jsonSafe({ run });
+  }
+
+  @Post('tasks/:id/complete')
+  @UseGuards(AgentTokenGuard)
+  async completeTask(
+    @Param('id') id: string,
+    @Body() body: { generation: number; attemptToken: string; inputHash: string; result: Record<string, any> },
+    @Req() req: any
+  ) {
+    const task = await this.prisma.agentTask.findUnique({
+      where: { id },
+      include: {
+        nodeRun: {
+          include: {
+            actionRun: {
+              include: {
+                intents: true,
+                run: {
+                  include: {
+                    deployment: { include: { version: true, account: true, bindings: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!task || task.agentId !== req.agent.id) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Task not found' });
+    }
+    if (task.status !== 'LEASED' || task.generation !== body.generation || task.attemptTokenHash !== sha256Hex(body.attemptToken)) {
+      throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Invalid or stale task lease' });
+    }
+
+    const completeScope = `task:complete/${task.kind}`;
+    if (!req.agentScopes.includes(completeScope)) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: `Missing scope ${completeScope}` });
+    }
+
+    const env = getEnv();
+    const ar = task.nodeRun.actionRun!;
+    const dep = ar.run.deployment;
+    const vaultAddr = dep.vaultAddress as Address;
+    const intentRec = ar.intents[0];
+
+    if (task.kind === 'CONNECTION_TEST') {
+      await this.prisma.agentTask.update({ where: { id }, data: { status: 'COMPLETED' } });
+      return { ok: true };
+    }
+
+    if (task.kind === 'SIGN_INTENT') {
+      const sig = body.result.signature as Hex;
+      const fields = intentRec.typedFields as any;
+      const recovered = (
+        await recoverTypedDataAddress({
+          domain: buildVaultDomain(dep.chainId, vaultAddr),
+          types: INTENT_EIP712_TYPES,
+          primaryType: 'Intent',
+          message: {
+            policyHash: fields.policyHash,
+            runId: fields.runId,
+            actionIndex: Number(fields.actionIndex),
+            account: fields.account,
+            token: fields.token,
+            recipient: fields.recipient,
+            amount: BigInt(fields.amount),
+            deadline: BigInt(fields.deadline),
+          },
+          signature: sig,
+        })
+      ).toLowerCase();
+
+      if (recovered !== intentRec.proposerAddress.toLowerCase()) {
+        throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Recovered proposer signature mismatch' });
+      }
+
+      const riskBinding = dep.bindings.find((b) => b.role === 'RISK_REVIEWER');
+      if (!riskBinding) throw new BadRequestException({ code: 'MISSING_RISK', message: 'Missing RISK_REVIEWER binding' });
+
+      const riskNode = await this.prisma.nodeRun.findUnique({
+        where: { runId_nodeId: { runId: ar.runId, nodeId: `${ar.actionId}/agent.riskReview` } },
+      });
+      if (!riskNode) throw new Error('Missing risk NodeRun');
+
+      const riskInput = jsonSafe({
+        chainId: dep.chainId,
+        vaultAddress: vaultAddr,
+        actionId: ar.actionId,
+        intent: fields,
+        intentHash: intentRec.intentHash,
+        deadline: fields.deadline,
+      });
+
+      const cipher = encryptEnvelope(sig, env.PAYLOAD_ENCRYPTION_KEY, `${dep.workspaceId}:${intentRec.id}:intent_sig:v1`);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.agentTask.update({ where: { id }, data: { status: 'COMPLETED' } });
+        await tx.nodeRun.update({ where: { id: task.nodeRunId }, data: { status: 'DONE', endedAt: new Date() } });
+        await tx.intent.update({ where: { id: intentRec.id }, data: { proposerSigCiphertext: cipher, state: 'SIGNED' } });
+        await tx.actionRun.update({ where: { id: ar.id }, data: { status: 'WAITING_RISK' } });
+        await tx.nodeRun.update({ where: { id: riskNode.id }, data: { status: 'WAITING', startedAt: new Date() } });
+        await tx.agentTask.create({
+          data: {
+            nodeRunId: riskNode.id,
+            agentId: riskBinding.agentId,
+            profileId: riskBinding.profileId,
+            kind: 'EVALUATE_RISK',
+            input: riskInput,
+            inputHash: keccak256(stringToHex(JSON.stringify(riskInput))),
+            status: 'PENDING',
+            deadline: intentRec.deadline,
+          },
+        });
+      });
+
+      await this.runs.refreshRunStatus(ar.runId);
+      return { ok: true, nextState: 'WAITING_RISK' };
+    }
+
+    if (task.kind === 'EVALUATE_RISK') {
+      const decision = body.result.decision as 'approve' | 'deny';
+      const reason = String(body.result.reason ?? '');
+      const policy = dep.version.policy as any;
+
+      if (decision === 'deny') {
+        await this.prisma.$transaction(async (tx) => {
+          await tx.agentTask.update({ where: { id }, data: { status: 'COMPLETED' } });
+          await tx.nodeRun.update({ where: { id: task.nodeRunId }, data: { status: 'FAILED', endedAt: new Date(), errorCode: 'RISK_DENIED' } });
+          await tx.riskReview.create({
+            data: {
+              intentId: intentRec.id,
+              agentTaskId: id,
+              decision: 'DENY',
+              rationale: reason,
+              evidenceHash: keccak256(stringToHex(reason)),
+              deadline: intentRec.deadline,
+              resultHash: keccak256(stringToHex(`deny:${reason}`)),
+            },
+          });
+          await tx.actionRun.update({ where: { id: ar.id }, data: { status: 'DENIED' } });
+        });
+        await this.runs.refreshRunStatus(ar.runId);
+        return { ok: true, nextState: 'DENIED' };
+      }
+
+      const sig = body.result.signature as Hex;
+      const evidenceHash = body.result.evidenceHash as Hex;
+      const deadline = BigInt(body.result.deadline);
+      const recovered = (
+        await recoverTypedDataAddress({
+          domain: buildVaultDomain(dep.chainId, vaultAddr),
+          types: RISK_APPROVAL_EIP712_TYPES,
+          primaryType: 'RiskApproval',
+          message: {
+            intentHash: intentRec.intentHash as Hex,
+            allowed: true,
+            deadline,
+            evidenceHash,
+          },
+          signature: sig,
+        })
+      ).toLowerCase();
+
+      if (recovered !== String(policy.riskSigner).toLowerCase()) {
+        throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Recovered risk signer mismatch' });
+      }
+
+      const appApprovalNode = await this.prisma.nodeRun.findUnique({
+        where: { runId_nodeId: { runId: ar.runId, nodeId: `${ar.actionId}/approval.intent` } },
+      });
+      if (!appApprovalNode) throw new Error('Missing approval.intent NodeRun');
+
+      const approvalId = crypto.randomUUID();
+      const cipher = encryptEnvelope(
+        JSON.stringify({ evidenceHash, deadline: deadline.toString(), signature: sig }),
+        env.PAYLOAD_ENCRYPTION_KEY,
+        `${dep.workspaceId}:${intentRec.id}:risk_sig:v1`
+      );
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.agentTask.update({ where: { id }, data: { status: 'COMPLETED' } });
+        await tx.nodeRun.update({ where: { id: task.nodeRunId }, data: { status: 'DONE', endedAt: new Date() } });
+        await tx.riskReview.create({
+          data: {
+            intentId: intentRec.id,
+            agentTaskId: id,
+            decision: 'APPROVE',
+            rationale: reason,
+            evidenceHash,
+            deadline: new Date(Number(deadline) * 1000),
+            signatureCiphertext: cipher,
+            recoveredAddress: recovered,
+            resultHash: keccak256(stringToHex(`approve:${evidenceHash}`)),
+          },
+        });
+        await tx.actionRun.update({ where: { id: ar.id }, data: { status: 'WAITING_H_INTENT' } });
+        await tx.nodeRun.update({ where: { id: appApprovalNode.id }, data: { status: 'WAITING', startedAt: new Date() } });
+        await tx.approval.create({
+          data: {
+            id: approvalId,
+            intentId: intentRec.id,
+            kind: 'APPLICATION',
+            expectedSigner: String(policy.humanApprover).toLowerCase(),
+            typedData: jsonSafe({
+              domain: buildVaultDomain(dep.chainId, vaultAddr),
+              types: HUMAN_APPROVAL_EIP712_TYPES,
+              primaryType: 'HumanApproval',
+              message: { intentHash: intentRec.intentHash, deadline: deadline.toString() },
+            }),
+            digest: intentRec.intentHash,
+            deadline: new Date(Number(deadline) * 1000),
+            status: 'PENDING',
+          },
+        });
+      });
+
+      await this.runs.refreshRunStatus(ar.runId);
+      await this.notifications
+        .enqueueWorkspaceEvent({
+          workspaceId: dep.workspaceId,
+          eventType: 'APPROVAL_REQUIRED',
+          payload: {
+            runId: ar.runId,
+            approvalId,
+            stage: 'APPLICATION',
+            recipient: (intentRec.typedFields as any)?.recipient,
+            amount: (intentRec.typedFields as any)?.amount,
+          },
+          dedupeKey: `approval:${approvalId}`,
+        })
+        .catch(() => undefined);
+      return { ok: true, nextState: 'WAITING_H_INTENT', approvalId };
+    }
+
+    if (task.kind === 'CREATE_NATIVE_REQUEST') {
+      const txHash = body.result.txHash as Hex;
+      const nativeId = BigInt(body.result.nativeId);
+      const acctAddr = dep.account.address as Address;
+
+      const rec = await readRequest(
+        this.chain.publicClient,
+        baseSepolia,
+        acctAddr,
+        nativeId,
+        dep.account.owner as Address
+      );
+      if (rec.params.target.toLowerCase() !== vaultAddr.toLowerCase()) {
+        throw new BadRequestException({ code: 'NATIVE_REQUEST_MISMATCH', message: 'Target mismatch on-chain' });
+      }
+
+      const policy = dep.version.policy as any;
+      const humanAddr = String(policy.humanApprover).toLowerCase() as Address;
+      const prep = await buildApproval(this.chain.publicClient, baseSepolia, acctAddr, nativeId, humanAddr);
+
+      const nativeOp = await this.prisma.nativeOperation.findFirst({
+        where: { actionRunId: ar.id, attemptNo: 1 },
+      });
+      if (!nativeOp) throw new Error('Missing NativeOperation');
+
+      const nativeApprovalNode = await this.prisma.nodeRun.findUnique({
+        where: { runId_nodeId: { runId: ar.runId, nodeId: `${ar.actionId}/approval.native` } },
+      });
+      if (!nativeApprovalNode) throw new Error('Missing approval.native NodeRun');
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.agentTask.update({ where: { id }, data: { status: 'COMPLETED' } });
+        await tx.nodeRun.update({ where: { id: task.nodeRunId }, data: { status: 'DONE', endedAt: new Date() } });
+        await tx.nativeOperation.update({
+          where: { id: nativeOp.id },
+          data: { nativeId: nativeId.toString(), requestTx: txHash.toLowerCase(), status: 'REQUESTED' },
+        });
+        await tx.actionRun.update({ where: { id: ar.id }, data: { status: 'WAITING_H_NATIVE' } });
+        await tx.nodeRun.update({ where: { id: nativeApprovalNode.id }, data: { status: 'WAITING', startedAt: new Date() } });
+        await tx.approval.create({
+          data: {
+            intentId: intentRec.id,
+            kind: 'NATIVE',
+            expectedSigner: humanAddr,
+            nativeOperationId: nativeOp.id,
+            typedData: jsonSafe(prep.typedData),
+            digest: prep.unsignedMetaTx.message,
+            nonce: prep.unsignedMetaTx.params.nonce.toString(),
+            deadline: new Date(Number(prep.unsignedMetaTx.params.deadline) * 1000),
+            status: 'PENDING',
+          },
+        });
+      });
+
+      await this.runs.refreshRunStatus(ar.runId);
+      await this.notifications
+        .enqueueWorkspaceEvent({
+          workspaceId: dep.workspaceId,
+          eventType: 'APPROVAL_REQUIRED',
+          payload: {
+            runId: ar.runId,
+            approvalId: nativeOp.id,
+            stage: 'NATIVE',
+            nativeId: nativeId.toString(),
+          },
+          dedupeKey: `approval:native:${nativeOp.id}`,
+        })
+        .catch(() => undefined);
+      return { ok: true, nextState: 'WAITING_H_NATIVE', nativeId: nativeId.toString() };
+    }
+
+    throw new BadRequestException({ code: 'UNSUPPORTED_TASK', message: `Unsupported task kind ${task.kind}` });
+  }
+
+  @Post('tasks/:id/fail')
+  @UseGuards(AgentTokenGuard)
+  async failTask(
+    @Param('id') id: string,
+    @Body() body: { generation: number; attemptToken: string; failureCode: string; message: string },
+    @Req() req: any
+  ) {
+    const task = await this.prisma.agentTask.findUnique({ where: { id } });
+    if (!task || task.agentId !== req.agent.id || task.generation !== body.generation) {
+      throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Stale lease' });
+    }
+    await this.prisma.agentTask.update({
+      where: { id },
+      data: { status: 'FAILED', failureCode: body.failureCode },
+    });
+    return { ok: true };
+  }
+
+  // ==================== Human Approvals ====================
+
+  @Get('approvals')
+  @UseGuards(SessionGuard)
+  async listApprovals(@Query('workspaceId') workspaceId: string, @Req() req: any) {
+    const wallet = req.user.walletAddress.toLowerCase();
+    const approvals = await this.prisma.approval.findMany({
+      where: {
+        expectedSigner: wallet,
+        intent: { actionRun: { run: { workspaceId } } },
+      },
+      include: {
+        intent: {
+          include: {
+            riskReview: true,
+            actionRun: { include: { run: { include: { deployment: { include: { version: { include: { workflow: true } } } } } } } },
+          },
+        },
+      },
+      orderBy: { preparedAt: 'desc' },
+    });
+    return jsonSafe({ approvals });
+  }
+
+  @Get('approvals/:id')
+  @UseGuards(SessionGuard)
+  async getApproval(@Param('id') id: string, @Req() req: any) {
+    const approval = await this.prisma.approval.findUnique({
+      where: { id },
+      include: {
+        intent: {
+          include: {
+            riskReview: true,
+            actionRun: {
+              include: {
+                nativeOperations: true,
+                run: { include: { deployment: { include: { version: { include: { workflow: true } }, account: true } } } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!approval) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Approval not found' });
+    if (approval.expectedSigner !== req.user.walletAddress.toLowerCase()) {
+      throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Only expected human signer can review' });
+    }
+    return jsonSafe({ approval });
+  }
+
+  @Post('approvals/:id/prepare-signature')
+  @UseGuards(SessionGuard)
+  async prepareSignature(@Param('id') id: string, @Req() req: any) {
+    const approval = await this.prisma.approval.findUnique({
+      where: { id },
+      include: {
+        intent: {
+          include: {
+            actionRun: {
+              include: {
+                nativeOperations: true,
+                run: { include: { deployment: { include: { account: true } } } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!approval || approval.status !== 'PENDING') {
+      throw new BadRequestException({ code: 'E_APPROVAL', message: 'Approval not pending' });
+    }
+    if (approval.expectedSigner !== req.user.walletAddress.toLowerCase()) {
+      throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Wrong wallet' });
+    }
+
+    if (approval.kind === 'NATIVE') {
+      const dep = approval.intent.actionRun.run.deployment;
+      const nativeOp = approval.intent.actionRun.nativeOperations[0];
+      const prep = await buildApproval(
+        this.chain.publicClient,
+        baseSepolia,
+        dep.account.address as Address,
+        BigInt(nativeOp.nativeId!.toString()),
+        approval.expectedSigner as Address
+      );
+      await this.prisma.approval.update({
+        where: { id },
+        data: {
+          typedData: jsonSafe(prep.typedData),
+          digest: prep.unsignedMetaTx.message,
+          nonce: prep.unsignedMetaTx.params.nonce.toString(),
+          deadline: new Date(Number(prep.unsignedMetaTx.params.deadline) * 1000),
+        },
+      });
+      return jsonSafe({ typedData: prep.typedData, unsignedMetaTx: prep.unsignedMetaTx });
+    }
+
+    return jsonSafe({ typedData: approval.typedData });
+  }
+
+  @Post('approvals/:id/signature')
+  @UseGuards(SessionGuard)
+  async submitHumanSignature(
+    @Param('id') id: string,
+    @Body() body: { signature: string; unsignedMetaTx?: any },
+    @Req() req: any
+  ) {
+    const approval = await this.prisma.approval.findUnique({
+      where: { id },
+      include: {
+        intent: {
+          include: {
+            riskReview: true,
+            actionRun: {
+              include: {
+                nativeOperations: true,
+                run: {
+                  include: {
+                    deployment: { include: { version: true, account: true, bindings: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!approval || approval.status !== 'PENDING') {
+      throw new BadRequestException({ code: 'E_APPROVAL', message: 'Approval not pending' });
+    }
+    if (approval.expectedSigner !== req.user.walletAddress.toLowerCase()) {
+      throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Wrong human wallet' });
+    }
+
+    const env = getEnv();
+    const ar = approval.intent.actionRun;
+    const dep = ar.run.deployment;
+    const sig = body.signature as Hex;
+
+    if (approval.kind === 'APPLICATION') {
+      const td = approval.typedData as any;
+      const recovered = (
+        await recoverTypedDataAddress({
+          domain: td.domain,
+          types: td.types,
+          primaryType: td.primaryType,
+          message: {
+            intentHash: td.message.intentHash,
+            deadline: BigInt(td.message.deadline),
+          },
+          signature: sig,
+        })
+      ).toLowerCase();
+
+      if (recovered !== approval.expectedSigner) {
+        throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Human signature verification failed' });
+      }
+
+      const proposerSig = decryptEnvelope(
+        approval.intent.proposerSigCiphertext!,
+        env.PAYLOAD_ENCRYPTION_KEY,
+        `${dep.workspaceId}:${approval.intent.id}:intent_sig:v1`
+      ) as Hex;
+      const riskRaw = JSON.parse(
+        decryptEnvelope(
+          approval.intent.riskReview!.signatureCiphertext!,
+          env.PAYLOAD_ENCRYPTION_KEY,
+          `${dep.workspaceId}:${approval.intent.id}:risk_sig:v1`
+        )
+      );
+
+      const vaultAbi = loadVaultAbi();
+      const fields = approval.intent.typedFields as any;
+      const calldata = encodeFunctionData({
+        abi: vaultAbi,
+        functionName: 'settle',
+        args: [
+          {
+            policyHash: fields.policyHash,
+            runId: fields.runId,
+            actionIndex: Number(fields.actionIndex),
+            account: fields.account,
+            token: fields.token,
+            recipient: fields.recipient,
+            amount: BigInt(fields.amount),
+            deadline: BigInt(fields.deadline),
+          },
+          proposerSig,
+          {
+            intentHash: approval.intent.intentHash as Hex,
+            allowed: true,
+            deadline: BigInt(riskRaw.deadline),
+            evidenceHash: riskRaw.evidenceHash as Hex,
+          },
+          riskRaw.signature as Hex,
+          {
+            intentHash: approval.intent.intentHash as Hex,
+            deadline: BigInt(td.message.deadline),
+          },
+          sig,
+        ],
+      });
+      const execParams = ('0x' + calldata.slice(10)) as Hex;
+      const settleSig =
+        'settle((bytes32,bytes32,uint8,address,address,address,uint256,uint256),bytes,(bytes32,bool,uint256,bytes32),bytes,(bytes32,uint256),bytes)';
+      const settleSel = toFunctionSelector(settleSig);
+      const settleOp = keccak256(toBytes('VAULT_SETTLE'));
+
+      const proposerBinding = dep.bindings.find((b) => b.role === 'PROPOSER')!;
+      const reqNode = await this.prisma.nodeRun.findUnique({
+        where: { runId_nodeId: { runId: ar.runId, nodeId: `${ar.actionId}/blox.request` } },
+      });
+      const appNode = await this.prisma.nodeRun.findUnique({
+        where: { runId_nodeId: { runId: ar.runId, nodeId: `${ar.actionId}/approval.intent` } },
+      });
+
+      const frozenCall = {
+        account: dep.account.address,
+        target: dep.vaultAddress,
+        value: '0',
+        selector: settleSel,
+        params: execParams,
+        gasLimit: '500000',
+        operationType: settleOp,
+      };
+      const nativeOpId = crypto.randomUUID();
+      const frozenCipher = encryptEnvelope(
+        JSON.stringify(frozenCall),
+        env.PAYLOAD_ENCRYPTION_KEY,
+        `${dep.workspaceId}:${nativeOpId}:frozen_call:v1`
+      );
+      const sigCipher = encryptEnvelope(
+        sig,
+        env.PAYLOAD_ENCRYPTION_KEY,
+        `${dep.workspaceId}:${approval.id}:app_approval:v1`
+      );
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.approval.update({
+          where: { id },
+          data: { status: 'SIGNED', signedAt: new Date(), signatureCiphertext: sigCipher },
+        });
+        if (appNode) await tx.nodeRun.update({ where: { id: appNode.id }, data: { status: 'DONE', endedAt: new Date() } });
+        await tx.nativeOperation.create({
+          data: {
+            id: nativeOpId,
+            actionRunId: ar.id,
+            intentId: approval.intent.id,
+            accountId: dep.accountId,
+            target: dep.vaultAddress!,
+            selector: settleSel,
+            calldataHash: keccak256(execParams),
+            frozenCallCiphertext: frozenCipher,
+            status: 'PREPARED',
+            attemptNo: 1,
+          },
+        });
+        await tx.actionRun.update({ where: { id: ar.id }, data: { status: 'WAITING_NATIVE_REQUEST' } });
+        if (reqNode) {
+          await tx.nodeRun.update({ where: { id: reqNode.id }, data: { status: 'WAITING', startedAt: new Date() } });
+          await tx.agentTask.create({
+            data: {
+              nodeRunId: reqNode.id,
+              agentId: proposerBinding.agentId,
+              profileId: proposerBinding.profileId,
+              kind: 'CREATE_NATIVE_REQUEST',
+              input: frozenCall,
+              inputHash: keccak256(stringToHex(JSON.stringify(frozenCall))),
+              status: 'PENDING',
+              deadline: approval.intent.deadline,
+            },
+          });
+        }
+      });
+
+      await this.runs.refreshRunStatus(ar.runId);
+      return { ok: true, nextState: 'WAITING_NATIVE_REQUEST' };
+    }
+
+    // NATIVE approval
+    if (!body.unsignedMetaTx) {
+      throw new BadRequestException({ code: 'E_APPROVAL', message: 'unsignedMetaTx required for NATIVE approval' });
+    }
+    const td = approval.typedData as any;
+    const recovered = (
+      await recoverTypedDataAddress({
+        domain: td.domain,
+        types: td.types,
+        primaryType: td.primaryType,
+        message: td.message,
+        signature: sig,
+      })
+    ).toLowerCase();
+    if (recovered !== approval.expectedSigner) {
+      throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Native EIP-712 signature mismatch' });
+    }
+
+    const signedMetaTx = { ...body.unsignedMetaTx, signature: sig };
+    const sigCipher = encryptEnvelope(
+      JSON.stringify(signedMetaTx),
+      env.PAYLOAD_ENCRYPTION_KEY,
+      `${dep.workspaceId}:${approval.id}:native_approval:v1`
+    );
+    const nativeOp = ar.nativeOperations[0];
+    const nativeNode = await this.prisma.nodeRun.findUnique({
+      where: { runId_nodeId: { runId: ar.runId, nodeId: `${ar.actionId}/approval.native` } },
+    });
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.approval.update({
+        where: { id },
+        data: { status: 'SIGNED', signedAt: new Date(), signatureCiphertext: sigCipher },
+      });
+      if (nativeNode) await tx.nodeRun.update({ where: { id: nativeNode.id }, data: { status: 'DONE', endedAt: new Date() } });
+      await tx.nativeOperation.update({ where: { id: nativeOp.id }, data: { status: 'APPROVAL_SIGNED' } });
+      await tx.actionRun.update({ where: { id: ar.id }, data: { status: 'SUBMITTING' } });
+      await tx.job.create({
+        data: {
+          kind: 'SUBMIT_NATIVE_APPROVAL',
+          resourceId: nativeOp.id,
+          dedupeKey: `submit:${nativeOp.id}`,
+          state: 'READY',
+        },
+      });
+    });
+
+    await this.runs.refreshRunStatus(ar.runId);
+    return { ok: true, nextState: 'SUBMITTING' };
+  }
+
+  @Post('approvals/:id/decline')
+  @UseGuards(SessionGuard)
+  async decline(@Param('id') id: string, @Req() req: any) {
+    const approval = await this.prisma.approval.findUnique({
+      where: { id },
+      include: { intent: { include: { actionRun: true } } },
+    });
+    if (!approval || approval.expectedSigner !== req.user.walletAddress.toLowerCase()) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Cannot decline this approval' });
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.approval.update({ where: { id }, data: { status: 'DECLINED' } });
+      await tx.actionRun.update({ where: { id: approval.intent.actionRunId }, data: { status: 'DENIED' } });
+    });
+    await this.runs.refreshRunStatus(approval.intent.actionRun.runId);
+    return { ok: true, status: 'DECLINED' };
+  }
+}

@@ -1,0 +1,137 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { GovernanceClient } from '@gwc/agent-sdk';
+import { loadProfile } from './config.js';
+import { executeClaimedTask, invokeWorkflowWithSigner } from './tasks.js';
+
+export async function startMcpServer(profileName: string): Promise<void> {
+  const { profile, secrets } = loadProfile(profileName);
+  const client = new GovernanceClient({
+    apiOrigin: profile.apiOrigin,
+    getToken: () => secrets.apiToken,
+  });
+
+  const server = new McpServer({
+    name: 'governed-workflows',
+    version: '0.1.0',
+  });
+
+  const hasScope = (s: string) => profile.scopes.includes(s);
+
+  server.tool('connection_status', 'Check agent connection and authorization status', {}, async () => {
+    const me = await client.getMe();
+    return { content: [{ type: 'text', text: JSON.stringify(me, null, 2) }] };
+  });
+
+  if (hasScope('workflow:read')) {
+    server.tool('list_workflows', 'List accessible published workflow deployments', {}, async () => {
+      const list = await client.listWorkflows();
+      return { content: [{ type: 'text', text: JSON.stringify(list, null, 2) }] };
+    });
+
+    server.tool(
+      'inspect_workflow',
+      'Inspect a published workflow deployment schema and policy',
+      { deploymentId: z.string().uuid() },
+      async ({ deploymentId }) => {
+        const wf = await client.inspectWorkflow(deploymentId);
+        return { content: [{ type: 'text', text: JSON.stringify(wf, null, 2) }] };
+      }
+    );
+  }
+
+  if (hasScope('workflow:invoke')) {
+    server.tool(
+      'invoke_workflow',
+      'Invoke a published workflow deployment with base-unit action amounts',
+      {
+        deploymentId: z.string().uuid(),
+        amounts: z.record(z.string()),
+        idempotencyKey: z.string().optional(),
+      },
+      async ({ deploymentId, amounts, idempotencyKey }) => {
+        const res = await invokeWorkflowWithSigner(client, profile, secrets, deploymentId, amounts, idempotencyKey);
+        return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      }
+    );
+  }
+
+  if (hasScope('run:read') || hasScope('run:read:assigned')) {
+    server.tool(
+      'get_run',
+      'Get current run status, action states, and transaction links',
+      { runId: z.string().uuid() },
+      async ({ runId }) => {
+        const run = await client.getRun(runId);
+        return { content: [{ type: 'text', text: JSON.stringify(run, null, 2) }] };
+      }
+    );
+  }
+
+  server.tool(
+    'list_pending_tasks',
+    'List pending tasks assigned to this agent',
+    { kind: z.string().optional() },
+    async ({ kind }) => {
+      const tasks = await client.listTasks(kind);
+      return { content: [{ type: 'text', text: JSON.stringify(tasks, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    'claim_task',
+    'Claim a pending task lease',
+    { taskId: z.string().uuid() },
+    async ({ taskId }) => {
+      const env = await client.claimTask(taskId);
+      return { content: [{ type: 'text', text: JSON.stringify(env, null, 2) }] };
+    }
+  );
+
+  if (hasScope('task:complete/SIGN_INTENT')) {
+    server.tool(
+      'sign_intent',
+      'Claim and sign an assigned SIGN_INTENT task with the local proposer signer',
+      { taskId: z.string().uuid() },
+      async ({ taskId }) => {
+        const env = await client.claimTask(taskId);
+        const res = await executeClaimedTask(client, profile, secrets, env);
+        return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      }
+    );
+  }
+
+  if (hasScope('task:complete/EVALUATE_RISK')) {
+    server.tool(
+      'complete_risk_review',
+      'Claim and submit an approve or deny risk decision for an assigned EVALUATE_RISK task',
+      {
+        taskId: z.string().uuid(),
+        decision: z.enum(['approve', 'deny']),
+        reason: z.string().min(1).max(500),
+      },
+      async ({ taskId, decision, reason }) => {
+        const env = await client.claimTask(taskId);
+        const res = await executeClaimedTask(client, profile, secrets, env, { decision, reason });
+        return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      }
+    );
+  }
+
+  if (hasScope('task:complete/CREATE_NATIVE_REQUEST')) {
+    server.tool(
+      'submit_native_request',
+      'Claim and submit a native Bloxchain executeWithTimeLock request for an approved intent',
+      { taskId: z.string().uuid() },
+      async ({ taskId }) => {
+        const env = await client.claimTask(taskId);
+        const res = await executeClaimedTask(client, profile, secrets, env);
+        return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      }
+    );
+  }
+
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
