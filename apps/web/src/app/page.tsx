@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiFetch, getActiveWorkspaceId, setActiveWorkspaceId } from '@/lib/api';
 
 export default function HomePage() {
+  const router = useRouter();
   const [me, setMe] = useState<any>(null);
   const [wsId, setWsId] = useState('');
   const [wsName, setWsName] = useState('');
@@ -68,12 +70,12 @@ export default function HomePage() {
           { id: 'B', recipient: '0x4444444444444444444444444444444444444444', maxAmount: '50000000', requires: ['A'] },
         ],
       };
-      await apiFetch('/workflows', {
+      const created = await apiFetch('/workflows', {
         method: 'POST',
         body: JSON.stringify({ workspaceId: wsId, name: wfName || 'Governed Payout', source: sample }),
       });
       setWfName('');
-      await load();
+      router.push(`/studio/${created.workflow.id}`);
     } catch (e: any) {
       setErr(e.message);
     }
