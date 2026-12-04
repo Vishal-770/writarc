@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -83,6 +84,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [latestWorkflowId, setLatestWorkflowId] = useState<string | null>(null);
   const [latestDeploymentId, setLatestDeploymentId] = useState<string | null>(null);
   const [latestRunId, setLatestRunId] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     const saved = getActiveWorkspaceId();
@@ -177,7 +183,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="w-56" align="start">
-                  <DropdownMenuLabel className="text-xs">Workspaces</DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="text-xs">Workspaces</DropdownMenuLabel>
+                  </DropdownMenuGroup>
                   <DropdownMenuSeparator />
                   {me.memberships.map((m: any) => (
                     <DropdownMenuItem
@@ -305,7 +313,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-            {isConnected && chainId !== 84532 ? (
+            {mounted && isConnected && chainId !== 84532 ? (
               <Button
                 variant="destructive"
                 size="sm"
@@ -331,7 +339,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
             </Button>
 
-            {isConnected ? (
+            {mounted && isConnected ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -342,7 +350,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   }
                 />
                 <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuLabel className="font-mono text-xs">{address}</DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="font-mono text-xs">{address}</DropdownMenuLabel>
+                  </DropdownMenuGroup>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={async () => {
