@@ -1,0 +1,9 @@
+{
+  "thresholdAddress": "0xAF42bB03e92885D34C044C1864396998e5B7b4D3",
+  "nativeRequester": "0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2",
+  "vaultAddress": "0x42ee353a60a47559675458bcf5920df00c489f90",
+  "vaultDeployHash": "0x87beefa4218269e995777ad4e3eba03748fce4c77c7ab1b60a023685a03b8dfe",
+  "runId": "38f36ffa-097d-46d0-844d-abf68e4486a8",
+  "settledTx": "0xfd17806b8483c2b54f2cf267f91be2804b3b03cedf8f80fef2063d50d6fc9770",
+  "amountSettled": "10000000"
+}
