@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "chainId": 84532,
+  "account": "0xa27Ef255c5E9b50F8a9eE0b24580a8A90983AFCB",
+  "token": "0x1111111111111111111111111111111111111111",
+  "actors": {
+    "requester": "0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2",
+    "proposer": {
+      "address": "0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2",
+      "scheme": "eoa"
+    },
+    "reviewer": "0xd4c43E86559Cb9C28ecB106fd4dc7627F1ccDBE5",
+    "approver": "0xB7B9df4c89357dA37f9E55f0AC819A733bfE2a1b"
+  },
+  "totalBudget": "70000000",
+  "expiry": "1893456000",
+  "actions": [
+    {
+      "id": "A",
+      "recipient": "0x3333333333333333333333333333333333333333",
+      "maxAmount": "20000000",
+      "requires": []
+    },
+    {
+      "id": "B",
+      "recipient": "0x4444444444444444444444444444444444444444",
+      "maxAmount": "50000000",
+      "requires": ["A"]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "accountAddress": "0x5680e7CbC907671d80461b6d804f0429EEA155fA",
+  "accountDeployTx": "0xad952451ec584c54348f639db48addc0babba0521dc9c6559f3eb4b48ce77623",
+  "tokenAddress": "0x693e2b15488998243ad64255cba0e1f58bd7786c",
+  "tokenDeployTx": "0x29bccbd4cde1d07e6cb5ca80cd394c94fedb0355ae248750a2961ba5151bd0b5",
+  "vaultSeq": {
+    "address": "0x254efa1ad8ab91aced5e18320b7641f63a16f44f",
+    "txHash": "0x32443d8b57a131cba52fe6f0222b1742cba02e485178b54fa725e7ae6c8acdd5",
+    "policyHash": "0xad3cd146446a8d762c0880b74e0743a8a1c99cbc321febee552f5ceeb9006962"
+  },
+  "vaultInd": {
+    "address": "0xda1f6d801ebd51fe1a9b0c42282cb037cfdc6c8a",
+    "txHash": "0xeceb7537b8f38d6c2ffe3d04cdbb58b7cf394faf6f1974194c681373ffb3fb47",
+    "policyHash": "0x058904d46b5a38d16af39c406df38b855a67d9b2910f0cc3180d7e5d7f2a5db8"
+  },
+  "configTxs": {
+    "guardTxHash": "0xfb050edb1e5a3af5a3452b80c8f68acbc6c67022e62890a7f106a876c10c9753",
+    "roleTxHash": "0xc6bcf8103da693a19893fa6237a54e27c6dd0f568d951acf697e59bc6f251f93"
+  },
+  "seqBFirstReject": {
+    "txHash": "0x1da85edbb07c53c4485996d9357ee625066774870b2abb381fa759519cae5673",
+    "errorName": "MissingDependency"
+  },
+  "seqASettle": "0x532006718e004fa5771b27c444ac6ef2d8a97402865813da25ca6f1e65031679",
+  "seqBSettle": "0x83f1836b0766498e2341a3a93d097747ca74a55fcee934b82c990134fb86d347",
+  "indBSettle": "0x9ccfadae74ce9500d8a7a529f6aa186ccc8962ac5913a135f6286ed89ff76987",
+  "revokeHash": "0x91dace54b1075ae45fa77d76066b225e48331305beb011229fcc8abe861c0789",
+  "refundHash": "0x18a5035fa7182839138943ca5d358dba425f87cb13f69c24ac43763712ef8444",
+  "refundedBalance": "20000000"
+}

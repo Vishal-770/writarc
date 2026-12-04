@@ -1,0 +1,17 @@
+{
+  "runId": "92e1b6d1-0484-4087-b55f-3cdd805d70df",
+  "vaultAddress": "0x1adf1fb094b85f686a71b1c15f9d12902e9918c3",
+  "vaultDeployHash": "0x854c8e5d763370b5fe210ebaa9351c6e429c6ff2d4796bc8adcfbde3abdf5955",
+  "settledTxs": [
+    {
+      "actionId": "A",
+      "status": "SETTLED",
+      "completedTx": "0x5b937ef69fbd44cc51b8b50074d27cddb7985184da658218eaf6125c55f5ec70"
+    },
+    {
+      "actionId": "B",
+      "status": "SETTLED",
+      "completedTx": "0x0dfbb9a44b7e5509ea32c56bd4371783d337e8fac606d6ee30912a95b9ff9790"
+    }
+  ]
+}
