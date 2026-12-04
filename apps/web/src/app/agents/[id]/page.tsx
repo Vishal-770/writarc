@@ -14,6 +14,10 @@ export default function AgentDetailPage() {
   const [testResult, setTestResult] = useState<any>(null);
   const [instructions, setInstructions] = useState('');
   const [signerScheme, setSignerScheme] = useState<'eoa' | 'mpc'>('eoa');
+  const [peer0Id, setPeer0Id] = useState('party-0-operator');
+  const [peer1Id, setPeer1Id] = useState('party-1-cosigner');
+  const [mpcAddr, setMpcAddr] = useState('');
+  const [mpcFingerprint, setMpcFingerprint] = useState('');
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
 
@@ -249,33 +253,118 @@ export default function AgentDetailPage() {
         )}
       </div>
 
-      {signerProfile && (
-        <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-          <h2 className="text-sm font-medium">2-of-2 DKLs23 MPC Signer Profile (Epoch {signerProfile.keyEpoch})</h2>
-          <div className="font-mono text-xs text-zinc-400">
-            Threshold Address: {signerProfile.publicAddress} | Status: {signerProfile.status} | Library: {signerProfile.libraryRelease}
+      <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">2-of-2 DKLs23 MPC Key Ceremony</h2>
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={peer0Id}
+              onChange={(e) => setPeer0Id(e.target.value)}
+              placeholder="Party 0 peer ID"
+              className="w-36 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
+            />
+            <input
+              value={peer1Id}
+              onChange={(e) => setPeer1Id(e.target.value)}
+              placeholder="Party 1 peer ID"
+              className="w-36 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
+            />
+            <button
+              onClick={async () => {
+                setErr('');
+                try {
+                  const res = await apiFetch('/signers/ceremonies', {
+                    method: 'POST',
+                    body: JSON.stringify({ agentId, participant0PeerId: peer0Id, participant1PeerId: peer1Id }),
+                  });
+                  setStatus(`Started MPC ceremony ${res.ceremony.id}. Run CLI keygen next.`);
+                  await load();
+                } catch (e: any) {
+                  setErr(e.message);
+                }
+              }}
+              className="rounded bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-600"
+            >
+              Start MPC Ceremony
+            </button>
           </div>
-          <div className="grid gap-2 md:grid-cols-2">
-            {signerProfile.participants.map((p: any) => (
-              <div key={p.id} className="rounded border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs">
-                <div>Party {p.participantIndex} ({p.status})</div>
-                <div className="text-zinc-400 truncate">Identity: {p.publicPeerIdentity}</div>
+        </div>
+
+        {signerProfile ? (
+          <div className="space-y-3">
+            <div className="font-mono text-xs text-zinc-400">
+              Epoch {signerProfile.keyEpoch} | Threshold Address: {signerProfile.publicAddress} | Status:{' '}
+              <span className="text-emerald-400">{signerProfile.status}</span> | Library: {signerProfile.libraryRelease}
+            </div>
+            {signerProfile.status === 'KEYGEN_RUNNING' && (
+              <div className="rounded border border-amber-800/60 bg-amber-950/30 p-3 space-y-2 text-xs">
+                <div className="text-amber-200">1. Run 2-process DKLs23 keygen against your two participant servers:</div>
+                <pre className="overflow-x-auto rounded bg-zinc-950 p-2 font-mono text-amber-300">
+                  {`node packages/mpc-participant/dist/cli.js keygen --ceremony ${signerProfile.ceremonyId} --key-id ${signerProfile.ceremonyId}`}
+                </pre>
+                <div className="text-amber-200">2. Paste the resulting shared address (M) &amp; publicKeyHex fingerprint to confirm:</div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    value={mpcAddr}
+                    onChange={(e) => setMpcAddr(e.target.value)}
+                    placeholder="0x... threshold address M"
+                    className="flex-1 min-w-52 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
+                  />
+                  <input
+                    value={mpcFingerprint}
+                    onChange={(e) => setMpcFingerprint(e.target.value)}
+                    placeholder="publicKeyHex fingerprint"
+                    className="flex-1 min-w-52 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs"
+                  />
+                  <button
+                    onClick={async () => {
+                      setErr('');
+                      try {
+                        await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/result`, {
+                          method: 'POST',
+                          body: JSON.stringify({ publicAddress: mpcAddr, publicKeyFingerprint: mpcFingerprint }),
+                        });
+                        await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/confirm`, {
+                          method: 'POST',
+                          body: '{}',
+                        });
+                        setStatus(`Confirmed threshold address ${mpcAddr} on agent.`);
+                        await load();
+                      } catch (e: any) {
+                        setErr(e.message);
+                      }
+                    }}
+                    className="rounded bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-500"
+                  >
+                    Record &amp; Confirm M
+                  </button>
+                </div>
               </div>
-            ))}
-          </div>
-          {signerProfile.signingSessions?.length > 0 && (
-            <div className="space-y-1">
-              <div className="text-xs text-zinc-400">Recent Signing Sessions:</div>
-              {signerProfile.signingSessions.map((s: any) => (
-                <div key={s.id} className="flex justify-between rounded bg-zinc-950 px-2.5 py-1 font-mono text-xs">
-                  <span>{s.id.slice(0, 12)}... ({s.status})</span>
-                  <span className="text-zinc-400">digest: {s.digest.slice(0, 14)}...</span>
+            )}
+            <div className="grid gap-2 md:grid-cols-2">
+              {signerProfile.participants.map((p: any) => (
+                <div key={p.id} className="rounded border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs">
+                  <div>Party {p.participantIndex} ({p.status})</div>
+                  <div className="text-zinc-400 truncate">Identity: {p.publicPeerIdentity}</div>
                 </div>
               ))}
             </div>
-          )}
-        </div>
-      )}
+            {signerProfile.signingSessions?.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-xs text-zinc-400">Recent Signing Sessions:</div>
+                {signerProfile.signingSessions.map((s: any) => (
+                  <div key={s.id} className="flex justify-between rounded bg-zinc-950 px-2.5 py-1 font-mono text-xs">
+                    <span>{s.id.slice(0, 12)}... ({s.status})</span>
+                    <span className="text-zinc-400">digest: {s.digest.slice(0, 14)}...</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-xs text-zinc-500">No MPC ceremony created yet. Click Start MPC Ceremony to generate a 2-of-2 threshold address.</div>
+        )}
+      </div>
 
       <div className="rounded border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
         <h2 className="text-sm font-medium">Client Connection Instructions (MCP stdio)</h2>

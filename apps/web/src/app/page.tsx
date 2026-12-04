@@ -10,6 +10,8 @@ export default function HomePage() {
   const [wsName, setWsName] = useState('');
   const [workflows, setWorkflows] = useState<any[]>([]);
   const [wfName, setWfName] = useState('');
+  const [approverAddr, setApproverAddr] = useState('');
+  const [inviteMsg, setInviteMsg] = useState('');
   const [err, setErr] = useState('');
 
   async function load() {
@@ -91,6 +93,7 @@ export default function HomePage() {
       </div>
 
       {err && <div className="rounded border border-red-800 bg-red-950/40 p-3 text-sm text-red-300">{err}</div>}
+      {inviteMsg && <div className="rounded border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-300">{inviteMsg}</div>}
 
       {me && (
         <div className="grid gap-4 md:grid-cols-2">
@@ -141,6 +144,37 @@ export default function HomePage() {
               >
                 Create Draft
               </button>
+            </div>
+            <div className="border-t border-zinc-800 pt-3 space-y-2">
+              <div className="text-xs text-zinc-400">Invite Human Approver (H) Wallet</div>
+              <div className="flex gap-2">
+                <input
+                  value={approverAddr}
+                  onChange={(e) => setApproverAddr(e.target.value)}
+                  placeholder="0x... approver wallet address"
+                  className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs"
+                />
+                <button
+                  disabled={!wsId || !approverAddr}
+                  onClick={async () => {
+                    setErr('');
+                    setInviteMsg('');
+                    try {
+                      await apiFetch(`/workspaces/${wsId}/members`, {
+                        method: 'POST',
+                        body: JSON.stringify({ walletAddress: approverAddr, role: 'APPROVER' }),
+                      });
+                      setInviteMsg(`Added ${approverAddr} as APPROVER in workspace.`);
+                      setApproverAddr('');
+                    } catch (e: any) {
+                      setErr(e.message);
+                    }
+                  }}
+                  className="rounded border border-zinc-700 px-3 py-1.5 text-xs hover:bg-zinc-800 disabled:opacity-40"
+                >
+                  Invite H
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import os from 'node:os';
 import path from 'node:path';
+import { runDistributedKeygen } from './coordinator.js';
 import { startParticipantServer, type TypedIntentContext } from './participant-server.js';
 
 function arg(flag: string): string | undefined {
@@ -56,7 +57,23 @@ async function main() {
     return;
   }
 
-  console.error('Usage: cli.js serve --party 0|1 --port <port> --storage <dir>');
+  if (cmd === 'keygen') {
+    const ceremonyId = arg('--ceremony');
+    const keyId = arg('--key-id') ?? ceremonyId;
+    const peer0Url = arg('--peer0') ?? 'http://127.0.0.1:4210';
+    const peer1Url = arg('--peer1') ?? 'http://127.0.0.1:4211';
+    const hmac0 = arg('--hmac0') ?? process.env.MPC_HMAC_SECRET_0 ?? process.env.MPC_HMAC_SECRET ?? 'dev-hmac-secret';
+    const hmac1 = arg('--hmac1') ?? process.env.MPC_HMAC_SECRET_1 ?? process.env.MPC_HMAC_SECRET ?? 'dev-hmac-secret';
+    if (!ceremonyId || !keyId) {
+      console.error('Usage: cli.js keygen --ceremony <id> [--key-id <keyId>] [--peer0 http://127.0.0.1:4210] [--peer1 http://127.0.0.1:4211]');
+      process.exit(1);
+    }
+    const res = await runDistributedKeygen({ ceremonyId, keyId, peer0Url, peer1Url, hmac0, hmac1 });
+    console.log(JSON.stringify({ ceremonyId, keyId, ...res }, null, 2));
+    return;
+  }
+
+  console.error('Usage: cli.js serve|keygen ...');
   process.exit(1);
 }
 
