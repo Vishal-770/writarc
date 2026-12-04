@@ -224,6 +224,17 @@ export class SignersController {
     return { signingSession: updated };
   }
 
+  @Get('signing-sessions/:id')
+  async getSigningSession(@Param('id') id: string, @Req() req: any) {
+    const sess = await this.prisma.signingSession.findUnique({
+      where: { id },
+      include: { signerProfile: { include: { participants: true } } },
+    });
+    if (!sess) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signing session not found' });
+    await this.assertAgentOwner(sess.signerProfile.agentId, req.user.id);
+    return { signingSession: sess };
+  }
+
   @Post('signing-sessions/:id/abort')
   async abortSigning(@Param('id') id: string, @Req() req: any) {
     const sess = await this.prisma.signingSession.findUnique({

@@ -141,18 +141,6 @@ export class AgentsController {
     });
   }
 
-  @Get('agents/:id')
-  @UseGuards(SessionGuard)
-  async detail(@Param('id') id: string, @Req() req: any) {
-    const agent = await this.prisma.agent.findUnique({
-      where: { id },
-      include: { profiles: true, installations: true, pairings: { orderBy: { createdAt: 'desc' }, take: 5 } },
-    });
-    if (!agent) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Agent not found' });
-    await this.assertMember(agent.workspaceId, req.user.id);
-    return { agent };
-  }
-
   @Post('agents/:id/pairings')
   @UseGuards(SessionGuard)
   async createPairing(@Param('id') id: string, @Req() req: any) {

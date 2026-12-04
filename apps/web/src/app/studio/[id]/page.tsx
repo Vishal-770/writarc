@@ -166,7 +166,25 @@ export default function StudioPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="h-80 rounded border border-zinc-800 bg-zinc-900">
-          <ReactFlow nodes={nodes} edges={edges} fitView>
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            onConnect={(conn) => {
+              if (!conn.source || !conn.target || conn.source === conn.target) return;
+              try {
+                const cur = JSON.parse(jsonText);
+                const actions = (cur.actions ?? []).map((a: any) => {
+                  if (a.id !== conn.target) return a;
+                  const reqs = Array.isArray(a.requires) ? a.requires : [];
+                  if (reqs.includes(conn.source)) return a;
+                  return { ...a, requires: [...reqs, conn.source] };
+                });
+                setJsonText(JSON.stringify({ ...cur, actions }, null, 2));
+                setMsg(`Added dependency ${conn.source} -> ${conn.target}`);
+              } catch {}
+            }}
+            fitView
+          >
             <Background />
             <Controls />
           </ReactFlow>

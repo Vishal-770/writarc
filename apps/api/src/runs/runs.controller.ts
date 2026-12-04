@@ -623,6 +623,10 @@ export class RunsController {
     if (!approval || approval.status !== 'PENDING') {
       throw new BadRequestException({ code: 'E_APPROVAL', message: 'Approval not pending' });
     }
+    if (approval.deadline.getTime() < Date.now()) {
+      await this.prisma.approval.update({ where: { id }, data: { status: 'EXPIRED' } });
+      throw new ConflictException({ code: 'APPROVAL_EXPIRED', message: 'Approval deadline has expired' });
+    }
     if (approval.expectedSigner !== req.user.walletAddress.toLowerCase()) {
       throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Wrong wallet' });
     }
@@ -681,6 +685,10 @@ export class RunsController {
     });
     if (!approval || approval.status !== 'PENDING') {
       throw new BadRequestException({ code: 'E_APPROVAL', message: 'Approval not pending' });
+    }
+    if (approval.deadline.getTime() < Date.now()) {
+      await this.prisma.approval.update({ where: { id }, data: { status: 'EXPIRED' } });
+      throw new ConflictException({ code: 'APPROVAL_EXPIRED', message: 'Approval deadline has expired' });
     }
     if (approval.expectedSigner !== req.user.walletAddress.toLowerCase()) {
       throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Wrong human wallet' });

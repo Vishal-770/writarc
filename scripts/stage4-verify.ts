@@ -178,13 +178,16 @@ async function main() {
       ['packages/agent-connector/dist/cli.js', 'mcp', '--profile', 'stage4test'],
       { env: { ...process.env, HOME: tmpHome }, input: mcpInput, encoding: 'utf8', timeout: 10000 }
     );
-    if (!mcpCli.stdout.includes('list_workflows') || mcpCli.stdout.includes('"isError":true')) {
+    if (!mcpCli.stdout.includes('list_workflows') || !mcpCli.stdout.includes('report_task_failure') || mcpCli.stdout.includes('"isError":true')) {
       throw new Error(`MCP stdio verification failed: ${mcpCli.stdout} ${mcpCli.stderr}`);
     }
     console.log('4. MCP stdio initialize + tools/list + tools/call(list_workflows) verified');
 
     const detailRes = await fetch(`${apiUrl}/v1/agents/${agentId}`, { headers: authHeaders });
     const detail = (await detailRes.json()) as any;
+    if (!Array.isArray(detail.allowedScopes)) {
+      throw new Error(`GET /agents/:id missing allowedScopes (shadowed route): ${JSON.stringify(detail)}`);
+    }
     const instId = detail.agent.installations[0].id;
 
     const testConnRes = await fetch(`${apiUrl}/v1/agents/${agentId}/test`, {

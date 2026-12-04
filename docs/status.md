@@ -61,3 +61,9 @@ Commands:
 - **Containerized Stack & Regression Against Containers**: **NOT RUN** (Docker daemon inactive on host: neither Docker Desktop socket nor `docker.service` is running).
 - **Deployed GCP + Vercel End-to-End Verification**: **NOT RUN** (cloud resources not yet provisioned; Stage 5 remains **IN PROGRESS** until deployed E2E is verified).
 - **Post-Preparation Regression Suite**: **PASS** (`pnpm test:contracts` 15/15, `pnpm test:compiler` 7/7, `pnpm --filter @gwc/mpc-participant test` 4/4, `npx tsx scripts/stage4-verify.ts`).
+
+### Comprehensive Spec Audit & Fixes
+
+- **Audit Report**: [docs/audit/spec-compliance.md](docs/audit/spec-compliance.md)
+- **Fixed Defects**: Removed duplicate `@Get('agents/:id')`, enforced `VERIFIED` `SignerProfile` in `PoliciesController.publish()`, enforced `approval.deadline` expiration (`409 APPROVAL_EXPIRED`), added `report_task_failure` MCP tool, added `GET /v1/signing-sessions/:id`, wired React Flow `onConnect` in Policy Studio.
+- **Post-Audit Regression Suite**: **PASS** (`pnpm test:contracts` 15/15, `pnpm test:compiler` 7/7, `pnpm --filter @gwc/mpc-participant test` 4/4, `npx tsx scripts/stage4-verify.ts`).

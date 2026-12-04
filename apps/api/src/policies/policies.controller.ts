@@ -226,6 +226,21 @@ export class PoliciesController {
     if (!proposerAgent || proposerAgent.workspaceId !== wf.workspaceId || proposerAgent.role !== 'PROPOSER') {
       throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Invalid proposer agent' });
     }
+    if (compiled.value.canonicalPolicy.signerScheme === 1) {
+      const verifiedSigner = await this.prisma.signerProfile.findFirst({
+        where: {
+          agentId: proposerAgent.id,
+          status: 'VERIFIED',
+          publicAddress: compiled.value.ir.actors.proposer.toLowerCase(),
+        },
+      });
+      if (!verifiedSigner) {
+        throw new BadRequestException({
+          code: 'E_MPC_UNVERIFIED',
+          message: 'MPC policy requires a VERIFIED SignerProfile matching the proposer threshold address',
+        });
+      }
+    }
     if (!riskAgent || riskAgent.workspaceId !== wf.workspaceId || riskAgent.role !== 'RISK_REVIEWER') {
       throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Invalid risk agent' });
     }

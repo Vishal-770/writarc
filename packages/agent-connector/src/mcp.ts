@@ -132,6 +132,26 @@ export async function startMcpServer(profileName: string): Promise<void> {
     );
   }
 
+  server.tool(
+    'report_task_failure',
+    'Claim a pending task and report a typed failure back to the workflow runtime',
+    {
+      taskId: z.string().uuid(),
+      failureCode: z.string().min(1).max(64),
+      message: z.string().min(1).max(500),
+    },
+    async ({ taskId, failureCode, message }) => {
+      const env = await client.claimTask(taskId);
+      const res = await client.failTask(taskId, {
+        generation: env.leaseGeneration,
+        attemptToken: env.attemptToken,
+        failureCode,
+        message,
+      });
+      return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+    }
+  );
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
