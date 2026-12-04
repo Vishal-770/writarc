@@ -14,6 +14,7 @@ const envSchema = z.object({
   SESSION_TOKEN_PEPPER: z.string().min(32),
   PAYLOAD_ENCRYPTION_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/),
   BROADCASTER_PRIVATE_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  BROADCASTER_KEY_FILE: z.string().min(1).optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

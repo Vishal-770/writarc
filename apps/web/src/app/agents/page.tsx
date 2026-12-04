@@ -109,7 +109,7 @@ export default function AgentsPage() {
           <div className="font-semibold text-emerald-300">One-Time Pairing Code</div>
           <div>Code: {pairingInfo.pairingCode}</div>
           <div className="text-zinc-400">
-            Run locally: node packages/agent-connector/dist/cli.js pair --profile {pairingInfo.agentId.slice(0, 8)} --code {pairingInfo.pairingCode} --private-key &lt;KEY&gt;
+            Run locally: node packages/agent-connector/dist/cli.js pair --profile {pairingInfo.agentId.slice(0, 8)} --code {pairingInfo.pairingCode}
           </div>
         </div>
       )}

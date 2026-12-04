@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Injectable } from '@nestjs/common';
 import {
   createPublicClient,
@@ -27,8 +28,12 @@ export class ChainService {
       transport: http(env.ALCHEMY_RPC_URL),
     }) as unknown as PublicClient;
 
-    if (env.BROADCASTER_PRIVATE_KEY) {
-      this.broadcasterAccount = privateKeyToAccount(env.BROADCASTER_PRIVATE_KEY as Hex);
+    const broadcasterKey = env.BROADCASTER_KEY_FILE
+      ? (fs.readFileSync(env.BROADCASTER_KEY_FILE, 'utf8').trim() as Hex)
+      : (env.BROADCASTER_PRIVATE_KEY as Hex | undefined);
+
+    if (broadcasterKey) {
+      this.broadcasterAccount = privateKeyToAccount(broadcasterKey);
       this.broadcasterWallet = createWalletClient({
         account: this.broadcasterAccount,
         chain: baseSepolia,
