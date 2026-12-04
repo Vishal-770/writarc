@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+dist/
+out/
+cache/
+broadcast/
+artifacts/
+.next/
+backups/
+browser_evidence/
+*.enc.json
+*.log
+.DS_Store

@@ -1,0 +1,109 @@
+[
+  {
+    "id": "T1",
+    "name": "Official BasicFactory.cloneBlox + actor readback",
+    "status": "PASS",
+    "txHashes": [
+      "0x8b30efc8b36347c8513d331c0f44d8e86e068d78c553b8706d4cb68da8e67ad5"
+    ],
+    "details": {
+      "accountAddress": "0xa27Ef255c5E9b50F8a9eE0b24580a8A90983AFCB",
+      "gasUsed": "16152485",
+      "blockNumber": "67366491",
+      "owner": "0xe84AC0843dE8799198dB599099688f2c6154c1D2",
+      "broadcasters": [
+        "0x6E2eA6E341A0734B3547C909BBD840203e2B3DB1"
+      ],
+      "recovery": "0x4b79Abd702f3e0940400E534C49f61Ef1449d986",
+      "timeLockPeriodSec": "86400",
+      "protocolVersion": "1.1.0"
+    }
+  },
+  {
+    "id": "T2",
+    "name": "GuardedProbe deployed, P/H/B configured & verified, P request + H sign + B submit succeeds",
+    "status": "PASS",
+    "txHashes": [
+      "0x93cb268aa45b574f1d514fc4275322880ff8638857193c35e305dee9f4325176",
+      "0x2338641a8461082532bafab06ac6c0da2cef30aadb1a70f879bbc86425a3ed32",
+      "0x0d81bcb1c173c564b9e79777b8eb5235c0134c4d2396806e525ddbc9a5dca53e",
+      "0xcf3b44f7e5fa27554691c7b6c3f1acd30cbd17dc2d47b7e5736ba85b800f1790",
+      "0x859d88fb7616879141a61185b5c15e39a3d8d4f303adb7cfa04577ceb73fb459"
+    ],
+    "details": {
+      "probeAddress": "0x2ae49560779ba72e238f5d898e9cdce3a8cecb5f",
+      "txId": "3",
+      "probeVal": "0x0db3bb021ca74759cb81fdd4bd8cace251da7ea8b506340452938a5c3b9e430c",
+      "recordStatus": "COMPLETED",
+      "verifiedAtBlock": "67366535"
+    }
+  },
+  {
+    "id": "T3",
+    "name": "P cannot approve own request; B and wrong signer (O) rejected",
+    "status": "PASS",
+    "txHashes": [
+      "0x06c9f74918a6ab155a9371c021416c14254931df341a0d9759d707cc0f6d13e7"
+    ],
+    "details": {
+      "pendingTxId": "4",
+      "proposerApproveError": "SignerNotAuthorized: SignerNotAuthorized(0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2)",
+      "broadcasterApproveError": "SignerNotAuthorized: SignerNotAuthorized(0x6E2eA6E341A0734B3547C909BBD840203e2B3DB1)",
+      "ownerApproveRecordError": "SignerNotAuthorized: SignerNotAuthorized(0xe84AC0843dE8799198dB599099688f2c6154c1D2)"
+    }
+  },
+  {
+    "id": "T4",
+    "name": "Fast path, unwhitelisted target, and invalid broadcaster rejected",
+    "status": "PASS",
+    "txHashes": [],
+    "details": {
+      "fastPathErr": "NoPermission: NoPermission(0x6E2eA6E341A0734B3547C909BBD840203e2B3DB1)",
+      "wrongTargetErr": "TargetNotWhitelisted: TargetNotWhitelisted(0xe84AC0843dE8799198dB599099688f2c6154c1D2, 0xb5c645bd)",
+      "invalidBroadcasterErr": "NoPermission: NoPermission(0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2)"
+    }
+  },
+  {
+    "id": "T5",
+    "name": "Valid H approval of reverting GuardedProbe.reject() -> outer success, inner FAILED, nonce consumed",
+    "status": "PASS",
+    "txHashes": [
+      "0x9e2c2b3b264ccfadec497ca63aa831040700eebed333a887f3bfedf79a36d278",
+      "0x0099aa82422a7514205a945f6f093f5a90864bb174c62e56a0d328fc40d92709"
+    ],
+    "details": {
+      "txId": "5",
+      "outerStatus": "success",
+      "recordStatus": "FAILED",
+      "innerFailure": "IntentionalProbeRevert",
+      "hNonceBefore": "1",
+      "hNonceAfter": "2"
+    }
+  },
+  {
+    "id": "T6",
+    "name": "Mutated calldata, replay, and mined invalid-signature revert rejected",
+    "status": "PASS",
+    "txHashes": [
+      "0xa696828b65ec45709136b307123fb99df48152cbeb0a94fd984c3f27f510a848"
+    ],
+    "details": {
+      "mutatedErr": "MetaTxRecordMismatchStoredTx: MetaTxRecordMismatchStoredTx(4)",
+      "replayErr": "TransactionStatusMismatch: TransactionStatusMismatch(1, 5)",
+      "minedRevertHash": "0xa696828b65ec45709136b307123fb99df48152cbeb0a94fd984c3f27f510a848",
+      "minedRevertStatus": "reverted"
+    }
+  },
+  {
+    "id": "T7",
+    "name": "Authorized O governed adminAction() succeeds; unauthorized P/B rejected",
+    "status": "PASS",
+    "txHashes": [
+      "0xc91e2effd8213a76d723c7224770a65bf670173bea1670b4b593f9e250b948ad"
+    ],
+    "details": {
+      "unauthorizedAdminErr": "SignerNotAuthorized: SignerNotAuthorized(0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2)",
+      "adminFlag": true
+    }
+  }
+]

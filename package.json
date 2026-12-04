@@ -1,0 +1,30 @@
+{
+  "name": "writarc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "test:contracts": "forge test --root contracts -vvv",
+    "test:compiler": "pnpm --filter @gwc/compiler test",
+    "policy:compile": "pnpm --filter @gwc/compiler exec tsx src/cli.ts compile",
+    "policy:explain": "pnpm --filter @gwc/compiler exec tsx src/cli.ts explain",
+    "sponsor:probe": "tsx scripts/sponsor-probe.ts",
+    "stage1:e2e": "tsx scripts/stage1-e2e.ts",
+    "stage2:e2e": "tsx scripts/stage2-e2e.ts",
+    "stage3:e2e": "tsx scripts/stage3-e2e.ts",
+    "db:migrate": "pnpm --filter @gwc/database exec prisma migrate deploy",
+    "dev:api": "pnpm --filter @gwc/api dev",
+    "dev:web": "pnpm --filter @gwc/web dev"
+  },
+  "devDependencies": {
+    "@bloxchain/contracts": "2.0.0",
+    "@bloxchain/sdk": "2.0.2",
+    "@openzeppelin/contracts": "5.6.1",
+    "@types/node": "^22.10.0",
+    "dotenv": "^16.4.7",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "viem": "^2.23.0"
+  }
+}
