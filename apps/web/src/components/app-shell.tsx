@@ -1,5 +1,6 @@
 'use client';
 
+import { ConnectButton } from '@rainbow-me/rainbowkit';
 import {
   Bot,
   CheckCircle2,
@@ -8,11 +9,11 @@ import {
   GitBranch,
   KeyRound,
   LayoutDashboard,
+  LogOut,
   Mail,
   Moon,
   ShieldCheck,
   Sun,
-  Wallet,
   Workflow,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
@@ -276,6 +277,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span>{me ? `SIWE: ${shortHex(me.user.walletAddress)}` : 'SIWE Login'}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            {me && (
+              <SidebarMenuItem>
+                <SidebarMenuButton onClick={handleLogout} tooltip="Sign Out Session">
+                  <LogOut className="h-4 w-4 text-destructive" />
+                  <span className="text-destructive">Sign Out Session</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
@@ -312,22 +321,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Breadcrumb>
           </div>
 
-          <div className="flex items-center gap-2">
-            {mounted && isConnected && chainId !== 84532 ? (
-              <Button
-                variant="destructive"
-                size="sm"
-                className="h-8 text-xs"
-                onClick={() => switchChain?.({ chainId: baseSepolia.id })}
-              >
-                Wrong Network ({chainId}) — Switch to Base Sepolia
-              </Button>
-            ) : (
-              <Badge variant="outline" className="hidden md:inline-flex font-mono text-[11px]">
-                Base Sepolia (84532)
-              </Badge>
-            )}
-
+          <div className="flex items-center gap-2 shrink-0">
             <Button
               variant="ghost"
               size="icon"
@@ -339,48 +333,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
             </Button>
 
-            {mounted && isConnected ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="outline" size="sm" className="h-8 font-mono text-xs gap-1.5">
-                      <Wallet className="h-3.5 w-3.5" />
-                      <span>{shortHex(address ?? '')}</span>
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel className="font-mono text-xs">{address}</DropdownMenuLabel>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={async () => {
-                      if (address) {
-                        await navigator.clipboard.writeText(address);
-                        toast.success('Wallet address copied');
-                      }
-                    }}
-                  >
-                    Copy Address
-                  </DropdownMenuItem>
-                  <DropdownMenuItem render={<Link href="/login" />}>SIWE Session</DropdownMenuItem>
-                  {me && (
-                    <DropdownMenuItem onClick={handleLogout}>
-                      Sign Out Session
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="text-destructive" onClick={() => disconnect()}>
-                    Disconnect Wallet
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : (
-              <Button size="sm" className="h-8 text-xs gap-1.5" onClick={handleConnectWallet}>
-                <Wallet className="h-3.5 w-3.5" />
-                <span>Connect Wallet</span>
-              </Button>
+            {mounted && (
+              <ConnectButton
+                chainStatus="icon"
+                showBalance={false}
+                accountStatus={{ smallScreen: 'avatar', largeScreen: 'address' }}
+              />
             )}
           </div>
         </header>

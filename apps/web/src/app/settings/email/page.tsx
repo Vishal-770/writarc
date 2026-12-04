@@ -112,7 +112,7 @@ export default function EmailSettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Email Notifications"
-        description="Nodemailer Gmail SMTP client (App Password or OAuth2) with verified recipient codes and outbox deduplication."
+        description="Gmail SMTP (Google App Password only) with 6-digit recipient verification and outbox deduplication."
         actions={
           <Button disabled={!workspaceId || busy} onClick={handleTest} size="sm">
             {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-1.5 h-3.5 w-3.5" />}

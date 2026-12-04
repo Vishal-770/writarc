@@ -15,50 +15,33 @@ export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
   isGmailEnabled(): boolean {
-    return process.env.GMAIL_ENABLED === 'true' && Boolean(process.env.GMAIL_USER);
+    return (
+      process.env.GMAIL_ENABLED === 'true' &&
+      Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
+    );
   }
 
   getGmailStatus() {
-    const mode = process.env.GMAIL_AUTH_MODE ?? 'app_password';
-    const configured =
-      mode === 'oauth2'
-        ? Boolean(
-            process.env.GMAIL_USER &&
-              process.env.GMAIL_OAUTH_CLIENT_ID &&
-              process.env.GMAIL_OAUTH_CLIENT_SECRET &&
-              process.env.GMAIL_OAUTH_REFRESH_TOKEN
-          )
-        : Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+    const configured = Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
     return {
       enabled: process.env.GMAIL_ENABLED === 'true',
       configured,
-      authMode: mode,
+      authMode: 'smtp_app_password',
       sender: process.env.GMAIL_USER ?? null,
     };
   }
 
   private createTransport() {
     const user = process.env.GMAIL_USER;
-    const mode = process.env.GMAIL_AUTH_MODE ?? 'app_password';
-    if (!user) throw new Error('GMAIL_USER not configured');
-    if (mode === 'oauth2') {
-      return nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-          type: 'OAuth2',
-          user,
-          clientId: process.env.GMAIL_OAUTH_CLIENT_ID,
-          clientSecret: process.env.GMAIL_OAUTH_CLIENT_SECRET,
-          refreshToken: process.env.GMAIL_OAUTH_REFRESH_TOKEN,
-        },
-      });
+    const pass = process.env.GMAIL_APP_PASSWORD;
+    if (!user || !pass) {
+      throw new Error('GMAIL_USER and GMAIL_APP_PASSWORD are required for Gmail SMTP');
     }
     return nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user,
-        pass: process.env.GMAIL_APP_PASSWORD,
-      },
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user, pass },
     });
   }
 

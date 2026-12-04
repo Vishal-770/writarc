@@ -1,10 +1,11 @@
 'use client';
 
+import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { AlertCircle, KeyRound, Loader2, ShieldAlert, Wallet } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { useAccount, useChainId, useConnect, useSignMessage, useSwitchChain } from 'wagmi';
+import { useAccount, useChainId, useSignMessage, useSwitchChain } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -16,12 +17,16 @@ export default function LoginPage() {
   const router = useRouter();
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
-  const { connect, connectors } = useConnect();
   const { switchChain } = useSwitchChain();
   const { signMessageAsync } = useSignMessage();
+  const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   async function handleSiwe() {
     if (!address) return;
@@ -53,12 +58,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center">
+    <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-4">
       <Card className="w-full">
         <CardHeader className="space-y-1">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-lg">
-              <KeyRound className="h-4 w-4 text-muted-foreground" />
+              <KeyRound className="h-4 w-4 text-primary" />
               Sign-In With Ethereum
             </CardTitle>
             <Badge variant="outline" className="font-mono text-[11px]">
@@ -66,20 +71,24 @@ export default function LoginPage() {
             </Badge>
           </div>
           <CardDescription>
-            Creates an HttpOnly local session only. It grants no on-chain spending authority.
+            Connect your wallet with RainbowKit and sign a one-time SIWE message. Grants local session access only.
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-4">
-          {!isConnected && (
+          <div className="flex justify-center py-1">
+            {mounted && <ConnectButton showBalance={false} />}
+          </div>
+
+          {mounted && !isConnected && (
             <Alert>
               <Wallet className="h-4 w-4" />
-              <AlertTitle>Wallet Disconnected</AlertTitle>
-              <AlertDescription>Connect an injected browser wallet on Base Sepolia (84532) to continue.</AlertDescription>
+              <AlertTitle>Wallet Required</AlertTitle>
+              <AlertDescription>Use RainbowKit above to connect on Base Sepolia (84532).</AlertDescription>
             </Alert>
           )}
 
-          {isConnected && chainId !== 84532 && (
+          {mounted && isConnected && chainId !== 84532 && (
             <Alert variant="destructive">
               <ShieldAlert className="h-4 w-4" />
               <AlertTitle>Wrong Network ({chainId})</AlertTitle>
@@ -92,7 +101,7 @@ export default function LoginPage() {
             </Alert>
           )}
 
-          {isConnected && chainId === 84532 && (
+          {mounted && isConnected && chainId === 84532 && (
             <div className="rounded-md border bg-muted/40 p-3 font-mono text-xs">
               <div className="text-muted-foreground">Connected Wallet</div>
               <div className="mt-1 break-all text-foreground">{address}</div>
@@ -115,30 +124,14 @@ export default function LoginPage() {
         </CardContent>
 
         <CardFooter>
-          {!isConnected ? (
-            <Button
-              className="w-full"
-              onClick={() => {
-                if (typeof window !== 'undefined' && !(window as any).ethereum) {
-                  toast.error('No injected wallet detected. Install MetaMask or Rabby.');
-                  return;
-                }
-                if (connectors[0]) connect({ connector: connectors[0] });
-              }}
-            >
-              <Wallet className="mr-2 h-4 w-4" />
-              Connect Browser Wallet
-            </Button>
-          ) : (
-            <Button
-              className="w-full"
-              disabled={chainId !== 84532 || loading}
-              onClick={handleSiwe}
-            >
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Sign SIWE Message
-            </Button>
-          )}
+          <Button
+            className="w-full"
+            disabled={!mounted || !isConnected || chainId !== 84532 || loading}
+            onClick={handleSiwe}
+          >
+            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Sign SIWE Message
+          </Button>
         </CardFooter>
       </Card>
     </div>
