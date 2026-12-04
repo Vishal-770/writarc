@@ -31,7 +31,7 @@ export function setActiveWorkspaceId(id: string): void {
   }
 }
 
-export async function apiFetch<T = any>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T = any>(path: string, init?: RequestInit, _retried = false): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {
     'content-type': 'application/json',
@@ -48,7 +48,23 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit): Promi
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (
+      res.status === 403 &&
+      !_retried &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+      (data?.error?.code === 'E_CSRF' || String(data?.error?.message ?? '').toLowerCase().includes('csrf'))
+    ) {
+      const meRes = await fetch('/api/v1/me', { credentials: 'include' });
+      const meData = await meRes.json().catch(() => ({}));
+      if (meRes.ok && meData?.csrfToken) {
+        setCsrfToken(meData.csrfToken);
+        return apiFetch<T>(path, init, true);
+      }
+    }
     throw new Error(data?.error?.message ?? `HTTP ${res.status}`);
+  }
+  if (path === '/me' && data?.csrfToken) {
+    setCsrfToken(data.csrfToken);
   }
   return data as T;
 }
