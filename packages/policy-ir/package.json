@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "ajv": "8.20.0",
     "viem": "^2.23.0",
     "zod": "^3.24.0"
   },

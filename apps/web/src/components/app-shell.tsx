@@ -4,6 +4,7 @@ import {
   Bot,
   CheckCircle2,
   ChevronDown,
+  FileCode2,
   GitBranch,
   KeyRound,
   LayoutDashboard,
@@ -61,6 +62,7 @@ import { apiFetch, getActiveWorkspaceId, setActiveWorkspaceId, setCsrfToken } fr
 const NAV_ITEMS = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },
   { href: '/accounts', label: 'Accounts', icon: ShieldCheck },
+  { href: '/contracts', label: 'Contracts', icon: FileCode2 },
   { href: '/agents', label: 'Agents & MPC', icon: Bot },
   { href: '/approvals', label: 'Approvals', icon: CheckCircle2 },
   { href: '/settings/email', label: 'Email Settings', icon: Mail },
@@ -143,6 +145,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (connectors[0]) {
       connect({ connector: connectors[0] });
     }
+  }
+
+  if (pathname.startsWith('/studio/')) {
+    return <>{children}</>;
   }
 
   return (
@@ -369,8 +375,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 md:p-6">
-          <div className="mx-auto w-full max-w-7xl">{children}</div>
+        <main className={pathname.startsWith('/studio/') ? 'flex-1 min-h-0 p-0 overflow-hidden' : 'flex-1 p-4 md:p-6'}>
+          <div className={pathname.startsWith('/studio/') ? 'h-full w-full' : 'mx-auto w-full max-w-7xl'}>
+            {children}
+          </div>
         </main>
       </SidebarInset>
     </SidebarProvider>

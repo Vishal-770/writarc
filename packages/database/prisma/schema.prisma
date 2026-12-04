@@ -34,7 +34,11 @@ model Workspace {
   runs            Run[]
   auditEvents     AuditEvent[]
   emailRecipients EmailRecipient[]
-  outboxEntries   Outbox[]
+  outboxEntries       Outbox[]
+  activations         Activation[]
+  invocations         Invocation[]
+  contractConnections ContractConnection[]
+  apiConnections      ApiConnection[]
 
   @@map("workspaces")
 }
@@ -245,22 +249,29 @@ model Workflow {
 }
 
 model Version {
-  id              String       @id @default(uuid()) @db.Uuid
-  workflowId      String       @map("workflow_id") @db.Uuid
-  versionNo       Int          @map("version_no")
-  compilerVersion String       @map("compiler_version")
-  schemaVersion   Int          @map("schema_version")
-  source          Json
-  normalizedIr    Json         @map("normalized_ir")
-  executionPlan   Json         @map("execution_plan")
-  policy          Json
-  policyAbiHex    String       @map("policy_abi_hex")
-  policyHash      String       @map("policy_hash")
-  semanticHash    String       @map("semantic_hash")
-  manifest        Json
-  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  workflow        Workflow     @relation(fields: [workflowId], references: [id])
-  deployments     Deployment[]
+  id                String             @id @default(uuid()) @db.Uuid
+  workflowId        String             @map("workflow_id") @db.Uuid
+  versionNo         Int                @map("version_no")
+  compilerVersion   String             @map("compiler_version")
+  schemaVersion     Int                @map("schema_version")
+  source            Json
+  normalizedIr      Json               @map("normalized_ir")
+  executionPlan     Json               @map("execution_plan")
+  policy            Json?
+  policyAbiHex      String?            @map("policy_abi_hex")
+  policyHash        String?            @map("policy_hash")
+  semanticHash      String             @map("semantic_hash")
+  graphHash         String?            @map("graph_hash")
+  planHash          String?            @map("plan_hash")
+  protectedProfile  String             @default("FINANCIAL_V1") @map("protected_profile")
+  frozenRefs        Json?              @map("frozen_refs")
+  manifest          Json?
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  workflow          Workflow           @relation(fields: [workflowId], references: [id])
+  deployments       Deployment[]
+  activations       Activation[]
+  compilerArtifacts CompilerArtifact[]
+  runs              Run[]
 
   @@unique([workflowId, versionNo])
   @@map("versions")
@@ -289,6 +300,7 @@ model Deployment {
   steps              DeploymentStep[]
   bindings           AgentBinding[]
   run                Run?
+  activations        Activation[]
 
   @@unique([chainId, vaultAddress])
   @@map("deployments")
@@ -329,24 +341,35 @@ model AgentBinding {
 }
 
 model Run {
-  id             String      @id @default(uuid()) @db.Uuid
-  deploymentId   String      @unique @map("deployment_id") @db.Uuid
-  workspaceId    String      @map("workspace_id") @db.Uuid
-  chainRunId     String      @map("chain_run_id")
-  callerAgentId  String      @map("caller_agent_id") @db.Uuid
+  id             String       @id @default(uuid()) @db.Uuid
+  deploymentId   String?      @unique @map("deployment_id") @db.Uuid
+  versionId      String?      @map("version_id") @db.Uuid
+  activationId   String?      @map("activation_id") @db.Uuid
+  workspaceId    String       @map("workspace_id") @db.Uuid
+  chainRunId     String?      @map("chain_run_id")
+  callerAgentId  String?      @map("caller_agent_id") @db.Uuid
+  mode           String       @default("LIVE")
+  triggerKind    String?      @map("trigger_kind")
+  initiatedBy    String?      @map("initiated_by")
   input          Json
-  inputHash      String      @map("input_hash")
-  invocationHash String      @map("invocation_hash")
-  idempotencyKey String      @map("idempotency_key")
-  status         String      @default("ACTIVE")
-  revision       Int         @default(1)
-  expiresAt      DateTime    @map("expires_at") @db.Timestamptz(6)
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deployment     Deployment  @relation(fields: [deploymentId], references: [id])
-  workspace      Workspace   @relation(fields: [workspaceId], references: [id])
+  inputHash      String       @map("input_hash")
+  invocationHash String       @map("invocation_hash")
+  idempotencyKey String       @map("idempotency_key")
+  status         String       @default("ACTIVE")
+  output         Json?
+  error          Json?
+  revision       Int          @default(1)
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deployment     Deployment?  @relation(fields: [deploymentId], references: [id])
+  version        Version?     @relation(fields: [versionId], references: [id])
+  activation     Activation?  @relation(fields: [activationId], references: [id])
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id])
   actionRuns     ActionRun[]
   nodeRuns       NodeRun[]
+  edgeStates     EdgeState[]
+  invocations    Invocation[]
 
   @@unique([callerAgentId, deploymentId, idempotencyKey])
   @@map("runs")
@@ -374,22 +397,25 @@ model ActionRun {
 }
 
 model NodeRun {
-  id          String      @id @default(uuid()) @db.Uuid
-  actionRunId String?     @map("action_run_id") @db.Uuid
-  runId       String      @map("run_id") @db.Uuid
-  nodeId      String      @map("node_id")
-  kind        String
-  status      String      @default("PENDING")
-  inputRef    Json?       @map("input_ref")
-  outputRef   Json?       @map("output_ref")
-  attempts    Int         @default(0)
-  errorCode   String?     @map("error_code")
-  startedAt   DateTime?   @map("started_at") @db.Timestamptz(6)
-  endedAt     DateTime?   @map("ended_at") @db.Timestamptz(6)
-  revision    Int         @default(1)
-  run         Run         @relation(fields: [runId], references: [id])
-  actionRun   ActionRun?  @relation(fields: [actionRunId], references: [id])
-  agentTasks  AgentTask[]
+  id           String        @id @default(uuid()) @db.Uuid
+  actionRunId  String?       @map("action_run_id") @db.Uuid
+  runId        String        @map("run_id") @db.Uuid
+  nodeId       String        @map("node_id")
+  kind         String
+  kindVersion  Int           @default(1) @map("kind_version")
+  status       String        @default("PENDING")
+  inputRef     Json?         @map("input_ref")
+  outputRef    Json?         @map("output_ref")
+  outputPorts  Json?         @map("output_ports")
+  attempts     Int           @default(0)
+  errorCode    String?       @map("error_code")
+  startedAt    DateTime?     @map("started_at") @db.Timestamptz(6)
+  endedAt      DateTime?     @map("ended_at") @db.Timestamptz(6)
+  revision     Int           @default(1)
+  run          Run           @relation(fields: [runId], references: [id])
+  actionRun    ActionRun?    @relation(fields: [actionRunId], references: [id])
+  agentTasks   AgentTask[]
+  nodeAttempts NodeAttempt[]
 
   @@unique([runId, nodeId])
   @@map("node_runs")
@@ -702,4 +728,176 @@ model Outbox {
 
   @@index([workspaceId, status])
   @@map("outbox")
+}
+
+model CompilerArtifact {
+  id              String   @id @default(uuid()) @db.Uuid
+  versionId       String   @map("version_id") @db.Uuid
+  artifactType    String   @map("artifact_type")
+  content         Json
+  contentHash     String   @map("content_hash")
+  compilerVersion String   @map("compiler_version")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  version         Version  @relation(fields: [versionId], references: [id])
+
+  @@unique([versionId, artifactType])
+  @@map("compiler_artifacts")
+}
+
+model Activation {
+  id            String       @id @default(uuid()) @db.Uuid
+  workspaceId   String       @map("workspace_id") @db.Uuid
+  versionId     String       @map("version_id") @db.Uuid
+  triggerKind   String       @map("trigger_kind")
+  triggerConfig Json         @map("trigger_config")
+  deploymentId  String?      @map("deployment_id") @db.Uuid
+  enabled       Boolean      @default(true)
+  revision      Int          @default(1)
+  startBlock    BigInt?      @map("start_block")
+  cursorBlock   BigInt?      @map("cursor_block")
+  cursorHash    String?      @map("cursor_hash")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id])
+  version       Version      @relation(fields: [versionId], references: [id])
+  deployment    Deployment?  @relation(fields: [deploymentId], references: [id])
+  runs          Run[]
+  invocations   Invocation[]
+
+  @@index([workspaceId, enabled])
+  @@map("activations")
+}
+
+model Invocation {
+  id             String     @id @default(uuid()) @db.Uuid
+  workspaceId    String     @map("workspace_id") @db.Uuid
+  activationId   String     @map("activation_id") @db.Uuid
+  callerIdentity String     @map("caller_identity")
+  idempotencyKey String     @map("idempotency_key")
+  inputHash      String     @map("input_hash")
+  runId          String     @map("run_id") @db.Uuid
+  mode           String     @default("LIVE")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace      Workspace  @relation(fields: [workspaceId], references: [id])
+  activation     Activation @relation(fields: [activationId], references: [id])
+  run            Run        @relation(fields: [runId], references: [id])
+
+  @@unique([activationId, callerIdentity, idempotencyKey])
+  @@map("invocations")
+}
+
+model NodeAttempt {
+  id           String    @id @default(uuid()) @db.Uuid
+  nodeRunId    String    @map("node_run_id") @db.Uuid
+  attemptNo    Int       @map("attempt_no")
+  fence        BigInt    @default(0)
+  inputHash    String?   @map("input_hash")
+  outputHash   String?   @map("output_hash")
+  inputData    Json?     @map("input_data")
+  outputData   Json?     @map("output_data")
+  status       String
+  errorCode    String?   @map("error_code")
+  errorMessage String?   @map("error_message")
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(6)
+  nodeRun      NodeRun   @relation(fields: [nodeRunId], references: [id])
+
+  @@unique([nodeRunId, attemptNo])
+  @@map("node_attempts")
+}
+
+model EdgeState {
+  id         String   @id @default(uuid()) @db.Uuid
+  runId      String   @map("run_id") @db.Uuid
+  edgeId     String   @map("edge_id")
+  fromNodeId String   @map("from_node_id")
+  fromPort   String   @map("from_port")
+  toNodeId   String   @map("to_node_id")
+  toPort     String   @map("to_port")
+  state      String   @default("UNKNOWN")
+  payload    Json?
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  run        Run      @relation(fields: [runId], references: [id])
+
+  @@unique([runId, edgeId])
+  @@map("edge_states")
+}
+
+model ContractConnection {
+  id                String             @id @default(uuid()) @db.Uuid
+  workspaceId       String             @map("workspace_id") @db.Uuid
+  name              String
+  description       String             @default("")
+  currentRevisionId String?            @map("current_revision_id") @db.Uuid
+  archivedAt        DateTime?          @map("archived_at") @db.Timestamptz(6)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id])
+  revisions         ContractRevision[]
+
+  @@map("contract_connections")
+}
+
+model ContractRevision {
+  id                String             @id @default(uuid()) @db.Uuid
+  connectionId      String             @map("connection_id") @db.Uuid
+  revision          Int
+  chainId           Int                @default(84532) @map("chain_id")
+  address           String
+  abi               Json
+  abiHash           String             @map("abi_hash")
+  observedCodeHash  String             @map("observed_code_hash")
+  observedBlock     BigInt             @map("observed_block")
+  source            String             @default("user-json")
+  functions         Json
+  events            Json
+  verification      String             @default("CODE_PRESENT")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  connection        ContractConnection @relation(fields: [connectionId], references: [id])
+
+  @@unique([connectionId, revision])
+  @@map("contract_revisions")
+}
+
+model ApiConnection {
+  id                   String    @id @default(uuid()) @db.Uuid
+  workspaceId          String    @map("workspace_id") @db.Uuid
+  name                 String
+  origin               String
+  authType             String    @default("NONE") @map("auth_type")
+  credentialCiphertext String?   @map("credential_ciphertext")
+  revokedAt            DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace            Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@map("api_connections")
+}
+
+model EventCheckpoint {
+  id           String   @id @default(uuid()) @db.Uuid
+  activationId String   @map("activation_id") @db.Uuid
+  blockNumber  BigInt   @map("block_number")
+  blockHash    String   @map("block_hash")
+  recordedAt   DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@unique([activationId, blockNumber])
+  @@map("event_checkpoints")
+}
+
+model EventInbox {
+  id           String   @id @default(uuid()) @db.Uuid
+  activationId String   @map("activation_id") @db.Uuid
+  chainId      Int      @map("chain_id")
+  txHash       String   @map("tx_hash")
+  logIndex     Int      @map("log_index")
+  blockNumber  BigInt   @map("block_number")
+  blockHash    String   @map("block_hash")
+  decoded      Json
+  status       String   @default("PROCESSED")
+  runId        String?  @map("run_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([activationId, chainId, txHash, logIndex])
+  @@map("event_inbox")
 }

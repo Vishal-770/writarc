@@ -1,0 +1,253 @@
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { stableStringify } from '@gwc/compiler';
+import { type CompiledGraphPlan } from '@gwc/policy-ir';
+import { decodeEventLog, keccak256, stringToHex, toEventSignature, type Address } from 'viem';
+import { ChainService } from '../chain/chain.service.js';
+import { PrismaService } from '../prisma.service.js';
+
+function jsonSafe(obj: unknown): any {
+  return JSON.parse(JSON.stringify(obj, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
+}
+
+@Injectable()
+export class EventsService implements OnModuleInit, OnModuleDestroy {
+  private timer: NodeJS.Timeout | null = null;
+  private busy = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly chain: ChainService
+  ) {}
+
+  onModuleInit() {
+    this.timer = setInterval(() => {
+      void this.pollAll().catch(() => undefined);
+    }, 10_000);
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async pollAll() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const activations = await this.prisma.activation.findMany({
+        where: { enabled: true, triggerKind: 'trigger.blockchainEvent' },
+        include: { version: true },
+      });
+      if (activations.length === 0) return;
+
+      const chainId = await this.chain.publicClient.getChainId();
+      if (chainId !== 84532) return;
+
+      for (const act of activations) {
+        await this.pollActivation(act).catch(() => undefined);
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async pollActivation(act: any): Promise<{ processedLogs: number; runsCreated: number; fromBlock?: string; toBlock?: string }> {
+    const plan = act.version.executionPlan as unknown as CompiledGraphPlan;
+    const trigNode = plan.nodes.find((n) => n.id === plan.triggerNodeId);
+    if (!trigNode) return { processedLogs: 0, runsCreated: 0 };
+
+    const cfg = trigNode.config as Record<string, any>;
+    const rev = await this.prisma.contractRevision.findUnique({
+      where: { id: String(cfg.contractRevisionId ?? '') },
+    });
+    if (!rev || rev.chainId !== 84532) return { processedLogs: 0, runsCreated: 0 };
+
+    const abiItem = (rev.abi as any[]).find(
+      (i) => i.type === 'event' && !i.anonymous && toEventSignature(i) === cfg.eventSignature
+    );
+    if (!abiItem) return { processedLogs: 0, runsCreated: 0 };
+
+    const confirmations = BigInt(Math.max(1, Number(cfg.confirmations ?? 3)));
+    const latest = await this.chain.publicClient.getBlockNumber();
+    if (latest <= confirmations) return { processedLogs: 0, runsCreated: 0 };
+    const safeHead = latest - confirmations;
+
+    let fromBlock: bigint;
+    if (act.cursorBlock !== null && act.cursorBlock !== undefined) {
+      const cursorBlk = BigInt(act.cursorBlock);
+      const blk = await this.chain.publicClient.getBlock({ blockNumber: cursorBlk });
+      if (act.cursorHash && blk.hash !== act.cursorHash) {
+        // Reorg detected: rewind to latest matching checkpoint
+        const checkpoints = await this.prisma.eventCheckpoint.findMany({
+          where: { activationId: act.id },
+          orderBy: { blockNumber: 'desc' },
+          take: 10,
+        });
+        let rewindBlock = cursorBlk > 10n ? cursorBlk - 10n : 0n;
+        for (const cp of checkpoints) {
+          const cpBlk = await this.chain.publicClient.getBlock({ blockNumber: cp.blockNumber });
+          if (cpBlk.hash === cp.blockHash) {
+            rewindBlock = cp.blockNumber;
+            break;
+          }
+        }
+        await this.prisma.eventInbox.updateMany({
+          where: { activationId: act.id, blockNumber: { gt: rewindBlock } },
+          data: { status: 'ORPHANED' },
+        });
+        fromBlock = rewindBlock + 1n;
+      } else {
+        fromBlock = cursorBlk + 1n;
+      }
+    } else {
+      fromBlock = cfg.startBlock ? BigInt(cfg.startBlock) : safeHead;
+    }
+
+    if (fromBlock > safeHead) return { processedLogs: 0, runsCreated: 0 };
+    const toBlock = fromBlock + 99n < safeHead ? fromBlock + 99n : safeHead;
+
+    const logs = await this.chain.publicClient.getLogs({
+      address: rev.address as Address,
+      event: abiItem,
+      fromBlock,
+      toBlock,
+    });
+
+    const sortedLogs = [...logs].sort((a, b) => {
+      const bnDiff = Number((a.blockNumber ?? 0n) - (b.blockNumber ?? 0n));
+      if (bnDiff !== 0) return bnDiff;
+      const txDiff = (a.transactionIndex ?? 0) - (b.transactionIndex ?? 0);
+      if (txDiff !== 0) return txDiff;
+      return (a.logIndex ?? 0) - (b.logIndex ?? 0);
+    });
+
+    let runsCreated = 0;
+    for (const log of sortedLogs) {
+      if (!log.transactionHash || log.logIndex === undefined || log.blockNumber === undefined || !log.blockHash) {
+        continue;
+      }
+      const existing = await this.prisma.eventInbox.findUnique({
+        where: {
+          activationId_chainId_txHash_logIndex: {
+            activationId: act.id,
+            chainId: 84532,
+            txHash: log.transactionHash,
+            logIndex: log.logIndex,
+          },
+        },
+      });
+      if (existing) continue;
+
+      const dec = decodeEventLog({
+        abi: [abiItem],
+        data: log.data,
+        topics: log.topics,
+      }) as unknown as { args: unknown };
+
+      const payload = jsonSafe({
+        args: dec.args,
+        eventSignature: cfg.eventSignature,
+        emitter: rev.address,
+        chainId: 84532,
+        blockNumber: log.blockNumber.toString(),
+        blockHash: log.blockHash,
+        transactionHash: log.transactionHash,
+        transactionIndex: log.transactionIndex ?? 0,
+        logIndex: log.logIndex,
+        removed: false,
+      });
+      const inputHash = keccak256(stringToHex(stableStringify(payload)));
+      const idempotencyKey = `event:${log.transactionHash}:${log.logIndex}`;
+
+      await this.prisma.$transaction(async (tx) => {
+        const run = await tx.run.create({
+          data: {
+            workspaceId: act.workspaceId,
+            versionId: act.versionId,
+            activationId: act.id,
+            mode: 'LIVE',
+            triggerKind: 'trigger.blockchainEvent',
+            initiatedBy: `event:${rev.address}`,
+            input: payload,
+            inputHash,
+            invocationHash: inputHash,
+            idempotencyKey,
+            status: 'QUEUED',
+            expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+          },
+        });
+        await tx.eventInbox.create({
+          data: {
+            activationId: act.id,
+            chainId: 84532,
+            txHash: log.transactionHash!,
+            logIndex: log.logIndex!,
+            blockNumber: log.blockNumber!,
+            blockHash: log.blockHash!,
+            decoded: payload,
+            status: 'PROCESSED',
+            runId: run.id,
+          },
+        });
+
+        let triggerNodeRunId: string | null = null;
+        for (const node of plan.nodes) {
+          const isTrigger = node.id === plan.triggerNodeId;
+          const nr = await tx.nodeRun.create({
+            data: {
+              runId: run.id,
+              nodeId: node.id,
+              kind: node.kind,
+              kindVersion: node.version,
+              status: isTrigger ? 'READY' : 'PENDING',
+            },
+          });
+          if (isTrigger) triggerNodeRunId = nr.id;
+        }
+        for (const edge of plan.edges) {
+          await tx.edgeState.create({
+            data: {
+              runId: run.id,
+              edgeId: edge.id,
+              fromNodeId: edge.from,
+              fromPort: edge.fromPort,
+              toNodeId: edge.to,
+              toPort: edge.toPort,
+              state: 'UNKNOWN',
+            },
+          });
+        }
+        if (triggerNodeRunId) {
+          await tx.job.create({
+            data: {
+              kind: 'EXECUTE_V3_NODE',
+              resourceId: triggerNodeRunId,
+              dedupeKey: `v3:${run.id}:${plan.triggerNodeId}:1`,
+              state: 'READY',
+            },
+          });
+        }
+      });
+      runsCreated += 1;
+    }
+
+    const toBlkInfo = await this.chain.publicClient.getBlock({ blockNumber: toBlock });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.activation.update({
+        where: { id: act.id },
+        data: { cursorBlock: toBlock, cursorHash: toBlkInfo.hash },
+      });
+      await tx.eventCheckpoint.upsert({
+        where: { activationId_blockNumber: { activationId: act.id, blockNumber: toBlock } },
+        create: { activationId: act.id, blockNumber: toBlock, blockHash: toBlkInfo.hash },
+        update: { blockHash: toBlkInfo.hash },
+      });
+    });
+
+    return {
+      processedLogs: sortedLogs.length,
+      runsCreated,
+      fromBlock: fromBlock.toString(),
+      toBlock: toBlock.toString(),
+    };
+  }
+}

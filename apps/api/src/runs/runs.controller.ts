@@ -34,6 +34,8 @@ import {
   INTENT_EIP712_TYPES,
   RISK_APPROVAL_EIP712_TYPES,
 } from '@gwc/policy-ir';
+import { stableStringify } from '@gwc/compiler';
+import { validateRestrictedSchema, type CompiledGraphPlan, type Json } from '@gwc/policy-ir';
 import { decryptEnvelope, encryptEnvelope } from '@gwc/runtime';
 import { AgentTokenGuard, SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
@@ -64,6 +66,12 @@ const invokeSchema = z.object({
   nonce: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
   deadline: z.string().regex(/^[0-9]+$/),
   signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+});
+
+const invokeActivationSchema = z.object({
+  input: z.record(z.unknown()).default({}),
+  idempotencyKey: z.string().min(1).max(128),
+  mode: z.enum(['LIVE', 'TEST']).default('LIVE'),
 });
 
 @Controller()
@@ -208,11 +216,326 @@ export class RunsController {
     };
   }
 
+  @Post('activations/:id/agent-invoke')
+  @HttpCode(202)
+  @UseGuards(AgentTokenGuard)
+  async agentInvokeActivation(@Param('id') activationId: string, @Body() body: unknown, @Req() req: any) {
+    if (!req.agentScopes.includes('workflow:invoke')) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Missing workflow:invoke scope' });
+    }
+    const parsed = invokeActivationSchema.parse(body);
+    const activation = await this.prisma.activation.findUnique({
+      where: { id: activationId },
+      include: { version: { include: { workflow: true } } },
+    });
+    if (!activation || activation.workspaceId !== req.agent.workspaceId) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Activation not found' });
+    }
+    if (!activation.enabled) {
+      throw new BadRequestException({ code: 'ACTIVATION_DISABLED', message: 'Activation is disabled' });
+    }
+    if (activation.version.protectedProfile !== 'NONE') {
+      throw new BadRequestException({
+        code: 'E_PROTECTED_PATH_REQUIRED',
+        message: 'Protected workflows require signed proposer proof and deployment path',
+      });
+    }
+
+    const plan = activation.version.executionPlan as unknown as CompiledGraphPlan;
+    const trig = plan.nodes.find((n) => n.id === plan.triggerNodeId);
+    const allowedAgents: string[] = (trig?.config as any)?.allowedAgentIds ?? [];
+    if (allowedAgents.length > 0 && !allowedAgents.includes(req.agent.id)) {
+      throw new ForbiddenException({ code: 'AGENT_SCOPE_DENIED', message: 'Agent not allowed on this trigger' });
+    }
+
+    const callerIdentity = `agent:${req.agent.id}`;
+    const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
+
+    const existingInv = await this.prisma.invocation.findUnique({
+      where: {
+        activationId_callerIdentity_idempotencyKey: {
+          activationId,
+          callerIdentity,
+          idempotencyKey: parsed.idempotencyKey,
+        },
+      },
+      include: { run: true },
+    });
+    if (existingInv) {
+      if (existingInv.inputHash === inputHash) {
+        return jsonSafe({
+          ok: true,
+          runId: existingInv.runId,
+          status: existingInv.run.status,
+          accepted: true,
+          deduplicated: true,
+        });
+      }
+      throw new ConflictException({
+        code: 'IDP_CONFLICT',
+        message: 'Idempotency key already used with different input',
+      });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const run = await tx.run.create({
+        data: {
+          workspaceId: activation.workspaceId,
+          versionId: activation.versionId,
+          activationId: activation.id,
+          callerAgentId: req.agent.id,
+          mode: 'LIVE',
+          triggerKind: plan.triggerKind,
+          initiatedBy: `agent:${req.agent.id}`,
+          input: jsonSafe(parsed.input),
+          inputHash,
+          invocationHash: inputHash,
+          idempotencyKey: parsed.idempotencyKey,
+          status: 'QUEUED',
+          expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+        },
+      });
+      await tx.invocation.create({
+        data: {
+          workspaceId: activation.workspaceId,
+          activationId: activation.id,
+          callerIdentity,
+          idempotencyKey: parsed.idempotencyKey,
+          inputHash,
+          runId: run.id,
+          mode: 'LIVE',
+        },
+      });
+      let triggerNodeRunId: string | null = null;
+      for (const node of plan.nodes) {
+        const isTrigger = node.id === plan.triggerNodeId;
+        const nr = await tx.nodeRun.create({
+          data: {
+            runId: run.id,
+            nodeId: node.id,
+            kind: node.kind,
+            kindVersion: node.version,
+            status: isTrigger ? 'READY' : 'PENDING',
+          },
+        });
+        if (isTrigger) triggerNodeRunId = nr.id;
+      }
+      for (const edge of plan.edges) {
+        await tx.edgeState.create({
+          data: {
+            runId: run.id,
+            edgeId: edge.id,
+            fromNodeId: edge.from,
+            fromPort: edge.fromPort,
+            toNodeId: edge.to,
+            toPort: edge.toPort,
+            state: 'UNKNOWN',
+          },
+        });
+      }
+      if (triggerNodeRunId) {
+        await tx.job.create({
+          data: {
+            kind: 'EXECUTE_V3_NODE',
+            resourceId: triggerNodeRunId,
+            dedupeKey: `v3:${run.id}:${plan.triggerNodeId}:1`,
+            state: 'READY',
+          },
+        });
+      }
+      return run;
+    });
+
+    return jsonSafe({
+      ok: true,
+      runId: created.id,
+      status: created.status,
+      accepted: true,
+    });
+  }
+
+  @Post('activations/:id/invoke')
+  @HttpCode(202)
+  @UseGuards(SessionGuard)
+  async invokeActivation(@Param('id') activationId: string, @Body() body: unknown, @Req() req: any) {
+    const parsed = invokeActivationSchema.parse(body);
+    const activation = await this.prisma.activation.findUnique({
+      where: { id: activationId },
+      include: { version: { include: { workflow: true } } },
+    });
+    if (!activation) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Activation not found' });
+    }
+    const member = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId: activation.workspaceId, userId: req.user.id } },
+    });
+    if (!member || member.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Activation not found' });
+    }
+    if (!activation.enabled && parsed.mode === 'LIVE') {
+      throw new BadRequestException({ code: 'ACTIVATION_DISABLED', message: 'Activation is disabled' });
+    }
+    if (activation.version.protectedProfile !== 'NONE') {
+      throw new BadRequestException({
+        code: 'E_PROTECTED_PATH_REQUIRED',
+        message: 'Protected workflows require signed proposer proof and deployment path',
+      });
+    }
+
+    const plan = activation.version.executionPlan as unknown as CompiledGraphPlan;
+    const callerIdentity = `user:${req.user.id}`;
+    const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
+
+    const existingInv = await this.prisma.invocation.findUnique({
+      where: {
+        activationId_callerIdentity_idempotencyKey: {
+          activationId,
+          callerIdentity,
+          idempotencyKey: parsed.idempotencyKey,
+        },
+      },
+      include: { run: true },
+    });
+    if (existingInv) {
+      if (existingInv.inputHash === inputHash) {
+        return jsonSafe({
+          ok: true,
+          runId: existingInv.runId,
+          status: existingInv.run.status,
+          accepted: true,
+          deduplicated: true,
+        });
+      }
+      throw new ConflictException({
+        code: 'IDP_CONFLICT',
+        message: 'Idempotency key already used with different input',
+      });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const run = await tx.run.create({
+        data: {
+          workspaceId: activation.workspaceId,
+          versionId: activation.versionId,
+          activationId: activation.id,
+          mode: parsed.mode,
+          triggerKind: plan.triggerKind,
+          initiatedBy: req.user.walletAddress,
+          input: jsonSafe(parsed.input),
+          inputHash,
+          invocationHash: inputHash,
+          idempotencyKey: parsed.idempotencyKey,
+          status: 'QUEUED',
+          expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+        },
+      });
+
+      await tx.invocation.create({
+        data: {
+          workspaceId: activation.workspaceId,
+          activationId: activation.id,
+          callerIdentity,
+          idempotencyKey: parsed.idempotencyKey,
+          inputHash,
+          runId: run.id,
+          mode: parsed.mode,
+        },
+      });
+
+      let triggerNodeRunId: string | null = null;
+      for (const node of plan.nodes) {
+        const isTrigger = node.id === plan.triggerNodeId;
+        const nr = await tx.nodeRun.create({
+          data: {
+            runId: run.id,
+            nodeId: node.id,
+            kind: node.kind,
+            kindVersion: node.version,
+            status: isTrigger ? 'READY' : 'PENDING',
+          },
+        });
+        if (isTrigger) triggerNodeRunId = nr.id;
+      }
+
+      for (const edge of plan.edges) {
+        await tx.edgeState.create({
+          data: {
+            runId: run.id,
+            edgeId: edge.id,
+            fromNodeId: edge.from,
+            fromPort: edge.fromPort,
+            toNodeId: edge.to,
+            toPort: edge.toPort,
+            state: 'UNKNOWN',
+          },
+        });
+      }
+
+      if (triggerNodeRunId) {
+        await tx.job.create({
+          data: {
+            kind: 'EXECUTE_V3_NODE',
+            resourceId: triggerNodeRunId,
+            dedupeKey: `v3:${run.id}:${plan.triggerNodeId}:1`,
+            state: 'READY',
+          },
+        });
+      }
+
+      return run;
+    });
+
+    return jsonSafe({
+      ok: true,
+      runId: created.id,
+      status: created.status,
+      accepted: true,
+    });
+  }
+
+  @Get('runs')
+  @UseGuards(SessionGuard)
+  async listRuns(
+    @Query('workspaceId') workspaceId: string,
+    @Query('workflowId') workflowId: string | undefined,
+    @Query('status') status: string | undefined,
+    @Req() req: any
+  ) {
+    const member = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: req.user.id } },
+    });
+    if (!member || member.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workspace not found' });
+    }
+    const runs = await this.prisma.run.findMany({
+      where: {
+        workspaceId,
+        ...(status ? { status } : {}),
+        ...(workflowId
+          ? {
+              OR: [
+                { version: { workflowId } },
+                { deployment: { version: { workflowId } } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        version: { include: { workflow: { select: { id: true, name: true, slug: true } } } },
+        deployment: { include: { version: { include: { workflow: { select: { id: true, name: true, slug: true } } } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return jsonSafe({ runs });
+  }
+
   @Get('runs/:id')
   async getRun(@Param('id') id: string, @Req() req: any) {
     const run = await this.prisma.run.findUnique({
       where: { id },
       include: {
+        version: { include: { workflow: true } },
         deployment: { include: { version: { include: { workflow: true } }, account: true } },
         actionRuns: {
           orderBy: { actionIndex: 'asc' },
@@ -221,7 +544,10 @@ export class RunsController {
             nativeOperations: { include: { txAttempts: true } },
           },
         },
-        nodeRuns: true,
+        nodeRuns: {
+          include: { nodeAttempts: { orderBy: { attemptNo: 'asc' } } },
+        },
+        edgeStates: true,
       },
     });
     if (!run) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
@@ -266,16 +592,58 @@ export class RunsController {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: `Missing scope ${completeScope}` });
     }
 
-    const env = getEnv();
-    const ar = task.nodeRun.actionRun!;
-    const dep = ar.run.deployment;
-    const vaultAddr = dep.vaultAddress as Address;
-    const intentRec = ar.intents[0];
-
     if (task.kind === 'CONNECTION_TEST') {
       await this.prisma.agentTask.update({ where: { id }, data: { status: 'COMPLETED' } });
       return { ok: true };
     }
+
+    if (task.kind === 'EXECUTE_AGENT_TASK' || task.kind === 'PROPOSE_ACTION') {
+      const taskInput = (task.input as Record<string, any>) ?? {};
+      const maxBytes = Number(taskInput.maxOutputBytes ?? 16384);
+      const serialized = JSON.stringify(body.result ?? {});
+      if (Buffer.byteLength(serialized, 'utf8') > maxBytes) {
+        throw new BadRequestException({
+          code: 'OUTPUT_TOO_LARGE',
+          message: `Task output exceeds maxOutputBytes (${maxBytes})`,
+        });
+      }
+      if (taskInput.outputSchema) {
+        const schemaCheck = validateRestrictedSchema(taskInput.outputSchema as Json, body.result);
+        if (!schemaCheck.ok) {
+          throw new BadRequestException({
+            code: 'OUTPUT_SCHEMA_MISMATCH',
+            message: schemaCheck.errors.join('; '),
+          });
+        }
+      }
+      if (task.kind === 'PROPOSE_ACTION') {
+        const proposed = BigInt(String(body.result?.amountBaseUnits ?? '0'));
+        const maxCap = BigInt(String(taskInput.maxAmountBaseUnits ?? '0'));
+        if (proposed <= 0n || proposed > maxCap) {
+          throw new BadRequestException({
+            code: 'PROPOSAL_CAP_EXCEEDED',
+            message: `Proposed amount ${proposed} exceeds maxAmountBaseUnits ${maxCap}`,
+          });
+        }
+      }
+      const resultHash = keccak256(stringToHex(stableStringify(body.result ?? {})));
+      await this.prisma.agentTask.update({
+        where: { id },
+        data: {
+          status: 'COMPLETED',
+          resultHash,
+          resultRef: jsonSafe(body.result),
+        },
+      });
+      await this.runs.completeV3AgentTask(task.nodeRunId, body.result as Json);
+      return { ok: true, status: 'COMPLETED', resultHash };
+    }
+
+    const env = getEnv();
+    const ar = task.nodeRun.actionRun!;
+    const dep = ar.run.deployment!;
+    const vaultAddr = dep.vaultAddress as Address;
+    const intentRec = ar.intents[0];
 
     if (task.kind === 'SIGN_INTENT') {
       const sig = body.result.signature as Hex;
@@ -541,7 +909,10 @@ export class RunsController {
     @Body() body: { generation: number; attemptToken: string; failureCode: string; message: string },
     @Req() req: any
   ) {
-    const task = await this.prisma.agentTask.findUnique({ where: { id } });
+    const task = await this.prisma.agentTask.findUnique({
+      where: { id },
+      include: { nodeRun: true },
+    });
     if (!task || task.agentId !== req.agent.id || task.generation !== body.generation) {
       throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Stale lease' });
     }
@@ -549,6 +920,18 @@ export class RunsController {
       where: { id },
       data: { status: 'FAILED', failureCode: body.failureCode },
     });
+    if (task.kind === 'EXECUTE_AGENT_TASK' || task.kind === 'PROPOSE_ACTION') {
+      await this.runs.failV3Node(
+        task.nodeRunId,
+        task.nodeRun.runId,
+        task.nodeRun.nodeId,
+        task.nodeRun.attempts || 1,
+        0n,
+        task.input,
+        body.failureCode,
+        body.message
+      );
+    }
     return { ok: true };
   }
 
@@ -632,7 +1015,7 @@ export class RunsController {
     }
 
     if (approval.kind === 'NATIVE') {
-      const dep = approval.intent.actionRun.run.deployment;
+      const dep = approval.intent.actionRun.run.deployment!;
       const nativeOp = approval.intent.actionRun.nativeOperations[0];
       const prep = await buildApproval(
         this.chain.publicClient,
@@ -696,7 +1079,7 @@ export class RunsController {
 
     const env = getEnv();
     const ar = approval.intent.actionRun;
-    const dep = ar.run.deployment;
+    const dep = ar.run.deployment!;
     const sig = body.signature as Hex;
 
     if (approval.kind === 'APPLICATION') {

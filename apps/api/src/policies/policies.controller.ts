@@ -9,6 +9,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -49,7 +50,8 @@ import {
   verifyConfiguration,
   type PermissionManifest,
 } from '@gwc/bloxchain-adapter';
-import { compile } from '@gwc/compiler';
+import { compile, compileGraph, stableStringify } from '@gwc/compiler';
+import { NODE_DEFINITIONS, type CompiledGraphPlan } from '@gwc/policy-ir';
 import { SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
 import { ChainService } from '../chain/chain.service.js';
@@ -85,9 +87,20 @@ const updateDraftSchema = z.object({
 
 const publishSchema = z.object({
   expectedRevision: z.number().int().positive(),
-  accountId: z.string().uuid(),
-  proposerAgentId: z.string().uuid(),
-  riskAgentId: z.string().uuid(),
+  accountId: z.string().uuid().optional(),
+  proposerAgentId: z.string().uuid().optional(),
+  riskAgentId: z.string().uuid().optional(),
+});
+
+const createActivationSchema = z.object({
+  versionId: z.string().uuid(),
+  triggerConfig: z.record(z.unknown()).default({}),
+  deploymentId: z.string().uuid().optional(),
+  enabled: z.boolean().default(true),
+});
+
+const toggleActivationSchema = z.object({
+  enabled: z.boolean(),
 });
 
 @Controller()
@@ -109,6 +122,11 @@ export class PoliciesController {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Owner role required' });
     }
     return m;
+  }
+
+  @Get('node-registry')
+  getNodeRegistry() {
+    return { nodes: NODE_DEFINITIONS };
   }
 
   @Get('workflows')
@@ -187,6 +205,9 @@ export class PoliciesController {
     const wf = await this.prisma.workflow.findUnique({ where: { id } });
     if (!wf) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workflow not found' });
     await this.assertMember(wf.workspaceId, req.user.id);
+    if ((wf.draftSource as any)?.schemaVersion === 3) {
+      return jsonSafe(compileGraph(wf.draftSource));
+    }
     const result = compile(wf.draftSource);
     return jsonSafe(result);
   }
@@ -205,12 +226,174 @@ export class PoliciesController {
       throw new ConflictException({ code: 'E_REVISION_CONFLICT', message: 'Draft changed; recompile first' });
     }
 
+    const nextVersionNo = (wf.versions[0]?.versionNo ?? 0) + 1;
+
+    // V3 Graph Publish Path
+    if ((wf.draftSource as any)?.schemaVersion === 3) {
+      const compiledV3 = compileGraph(wf.draftSource);
+      if (!compiledV3.ok) {
+        throw new BadRequestException({
+          code: 'E_COMPILE_FAILED',
+          message: 'V3 workflow compilation failed',
+          details: compiledV3.diagnostics,
+        });
+      }
+      const v3 = compiledV3.value;
+      if (v3.protectedProfile === 'CUSTOM_GATE') {
+        throw new BadRequestException({
+          code: 'E_UNSUPPORTED_PROFILE',
+          message: 'CUSTOM_GATE profile requires Stage E',
+        });
+      }
+
+      if (v3.protectedProfile === 'NONE') {
+        const version = await this.prisma.$transaction(async (tx) => {
+          const ver = await tx.version.create({
+            data: {
+              workflowId: wf.id,
+              versionNo: nextVersionNo,
+              compilerVersion: v3.compilerVersion,
+              schemaVersion: 3,
+              source: jsonSafe(wf.draftSource),
+              normalizedIr: jsonSafe(v3.normalizedGraph),
+              executionPlan: jsonSafe(v3.executionPlan),
+              semanticHash: v3.graphHash,
+              graphHash: v3.graphHash,
+              planHash: v3.planHash,
+              protectedProfile: v3.protectedProfile,
+            },
+          });
+          const artifactEntries: Array<{ type: string; content: unknown }> = [
+            { type: 'normalized-graph.json', content: jsonSafe(v3.normalizedGraph) },
+            { type: 'execution-plan.json', content: jsonSafe(v3.executionPlan) },
+            { type: 'graph-hash.txt', content: { graphHash: v3.graphHash } },
+            { type: 'plan-hash.txt', content: { planHash: v3.planHash } },
+            { type: 'explain.md', content: { markdown: v3.explainReport } },
+          ];
+          for (const art of artifactEntries) {
+            await tx.compilerArtifact.create({
+              data: {
+                versionId: ver.id,
+                artifactType: art.type,
+                content: art.content as any,
+                contentHash: keccak256(toBytes(stableStringify(art.content))),
+                compilerVersion: v3.compilerVersion,
+              },
+            });
+          }
+          return ver;
+        });
+
+        return jsonSafe({ version, deployment: null });
+      }
+
+      // FINANCIAL_V1 V3 Graph Publish Path
+      if (!parsed.accountId || !parsed.proposerAgentId || !parsed.riskAgentId) {
+        throw new BadRequestException({
+          code: 'E_ACTOR_REQUIRED',
+          message: 'accountId, proposerAgentId, and riskAgentId are required for FINANCIAL_V1 workflows',
+        });
+      }
+
+      const [account, proposerAgent, riskAgent] = await Promise.all([
+        this.prisma.account.findUnique({ where: { id: parsed.accountId } }),
+        this.prisma.agent.findUnique({ where: { id: parsed.proposerAgentId }, include: { profiles: { orderBy: { version: 'desc' }, take: 1 } } }),
+        this.prisma.agent.findUnique({ where: { id: parsed.riskAgentId }, include: { profiles: { orderBy: { version: 'desc' }, take: 1 } } }),
+      ]);
+
+      if (!account || account.workspaceId !== wf.workspaceId) {
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Account not found in workspace' });
+      }
+      if (!proposerAgent || proposerAgent.workspaceId !== wf.workspaceId || proposerAgent.role !== 'PROPOSER') {
+        throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Invalid proposer agent' });
+      }
+      if ((v3.financialPolicy as any)?.signerScheme === 1) {
+        const verifiedSigner = await this.prisma.signerProfile.findFirst({
+          where: {
+            agentId: proposerAgent.id,
+            status: 'VERIFIED',
+            publicAddress: String((v3.normalizedGraph.financial as any)?.proposer ?? '').toLowerCase(),
+          },
+        });
+        if (!verifiedSigner) {
+          throw new BadRequestException({
+            code: 'E_MPC_UNVERIFIED',
+            message: 'MPC policy requires a VERIFIED SignerProfile matching the proposer threshold address',
+          });
+        }
+      }
+      if (!riskAgent || riskAgent.workspaceId !== wf.workspaceId || riskAgent.role !== 'RISK_REVIEWER') {
+        throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Invalid risk agent' });
+      }
+
+      const createdFin = await this.prisma.$transaction(async (tx) => {
+        const ver = await tx.version.create({
+          data: {
+            workflowId: wf.id,
+            versionNo: nextVersionNo,
+            compilerVersion: v3.compilerVersion,
+            schemaVersion: 3,
+            source: jsonSafe(wf.draftSource),
+            normalizedIr: jsonSafe(v3.normalizedGraph),
+            executionPlan: jsonSafe(v3.executionPlan),
+            policy: jsonSafe(v3.financialPolicy),
+            policyAbiHex: v3.financialPolicyAbiHex,
+            policyHash: v3.financialPolicyHash,
+            semanticHash: v3.graphHash,
+            graphHash: v3.graphHash,
+            planHash: v3.planHash,
+            protectedProfile: 'FINANCIAL_V1',
+            manifest: jsonSafe(v3.financialManifest),
+          },
+        });
+        const deployment = await tx.deployment.create({
+          data: {
+            workspaceId: wf.workspaceId,
+            versionId: ver.id,
+            accountId: account.id,
+            chainId: 84532,
+            policyHash: v3.financialPolicyHash!,
+            state: 'PUBLISHED',
+          },
+        });
+        await tx.agentBinding.createMany({
+          data: [
+            {
+              deploymentId: deployment.id,
+              role: 'PROPOSER',
+              agentId: proposerAgent.id,
+              profileId: proposerAgent.activeProfileId ?? proposerAgent.profiles[0].id,
+              signerAddress: proposerAgent.intentAddress,
+              nativeAddress: proposerAgent.nativeAddress,
+            },
+            {
+              deploymentId: deployment.id,
+              role: 'RISK_REVIEWER',
+              agentId: riskAgent.id,
+              profileId: riskAgent.activeProfileId ?? riskAgent.profiles[0].id,
+              signerAddress: riskAgent.intentAddress,
+              nativeAddress: riskAgent.nativeAddress,
+            },
+          ],
+        });
+        return { version: ver, deployment };
+      });
+      return jsonSafe(createdFin);
+    }
+
     const compiled = compile(wf.draftSource);
     if (!compiled.ok) {
       throw new BadRequestException({
         code: 'E_COMPILE_FAILED',
         message: 'Policy compilation failed',
         details: compiled.diagnostics,
+      });
+    }
+
+    if (!parsed.accountId || !parsed.proposerAgentId || !parsed.riskAgentId) {
+      throw new BadRequestException({
+        code: 'E_ACTOR_REQUIRED',
+        message: 'accountId, proposerAgentId, and riskAgentId are required for protected policies',
       });
     }
 
@@ -245,7 +428,6 @@ export class PoliciesController {
       throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Invalid risk agent' });
     }
 
-    const nextVersionNo = (wf.versions[0]?.versionNo ?? 0) + 1;
     const v = compiled.value;
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -954,5 +1136,76 @@ export class PoliciesController {
     await this.assertMember(dep.workspaceId, req.user.id, true);
     const txHash = await this.executeOwnerVaultAdmin(dep, body.signedMetaTx);
     return { ok: true, txHash };
+  }
+
+  @Get('versions/:id/artifacts')
+  async getVersionArtifacts(@Param('id') versionId: string, @Req() req: any) {
+    const version = await this.prisma.version.findUnique({
+      where: { id: versionId },
+      include: { workflow: true, compilerArtifacts: true },
+    });
+    if (!version) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Version not found' });
+    await this.assertMember(version.workflow.workspaceId, req.user.id);
+    return jsonSafe({ versionId: version.id, artifacts: version.compilerArtifacts });
+  }
+
+  @Get('activations')
+  async listActivations(@Query('workspaceId') workspaceId: string, @Query('workflowId') workflowId: string | undefined, @Req() req: any) {
+    await this.assertMember(workspaceId, req.user.id);
+    const activations = await this.prisma.activation.findMany({
+      where: {
+        workspaceId,
+        ...(workflowId ? { version: { workflowId } } : {}),
+      },
+      include: {
+        version: { include: { workflow: { select: { id: true, name: true, slug: true } } } },
+        runs: { orderBy: { createdAt: 'desc' }, take: 5, select: { id: true, status: true, mode: true, createdAt: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return jsonSafe({ activations });
+  }
+
+  @Post('activations')
+  async createActivation(@Body() body: unknown, @Req() req: any) {
+    const parsed = createActivationSchema.parse(body);
+    const version = await this.prisma.version.findUnique({
+      where: { id: parsed.versionId },
+      include: { workflow: true },
+    });
+    if (!version) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Version not found' });
+    await this.assertMember(version.workflow.workspaceId, req.user.id, true);
+
+    if (version.protectedProfile !== 'NONE' && !parsed.deploymentId) {
+      throw new BadRequestException({ code: 'E_DEPLOYMENT_REQUIRED', message: 'Protected workflow activation requires a verified deployment' });
+    }
+
+    const plan = version.executionPlan as unknown as CompiledGraphPlan;
+    const triggerKind = version.schemaVersion === 3 ? plan.triggerKind : 'trigger.agent';
+
+    const activation = await this.prisma.activation.create({
+      data: {
+        workspaceId: version.workflow.workspaceId,
+        versionId: version.id,
+        triggerKind,
+        triggerConfig: jsonSafe(parsed.triggerConfig),
+        deploymentId: parsed.deploymentId ?? null,
+        enabled: parsed.enabled,
+      },
+    });
+    return jsonSafe({ activation });
+  }
+
+  @Patch('activations/:id')
+  async toggleActivation(@Param('id') id: string, @Body() body: unknown, @Req() req: any) {
+    const parsed = toggleActivationSchema.parse(body);
+    const act = await this.prisma.activation.findUnique({ where: { id } });
+    if (!act) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Activation not found' });
+    await this.assertMember(act.workspaceId, req.user.id, true);
+    const activation = await this.prisma.activation.update({
+      where: { id },
+      data: { enabled: parsed.enabled, revision: { increment: 1 } },
+    });
+    return jsonSafe({ activation });
   }
 }

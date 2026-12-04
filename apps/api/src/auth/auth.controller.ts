@@ -40,11 +40,19 @@ export class AuthController {
       parsed.message
     );
     const env = getEnv();
+    const secure = env.NODE_ENV === 'production' && env.APP_ORIGIN.startsWith('https://');
     res.cookie(SESSION_COOKIE_NAME, result.sessionToken, {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
-      secure: env.NODE_ENV === 'production' && env.APP_ORIGIN.startsWith('https://'),
+      secure,
+      maxAge: env.SESSION_TTL_SECONDS * 1000,
+    });
+    res.cookie('gwc_csrf', result.csrfToken, {
+      httpOnly: false,
+      sameSite: 'lax',
+      path: '/',
+      secure,
       maxAge: env.SESSION_TTL_SECONDS * 1000,
     });
     return {
@@ -59,6 +67,7 @@ export class AuthController {
   async logout(@Req() req: any, @Res({ passthrough: true }) res: Response) {
     await this.auth.revokeSession(req.session.id);
     res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    res.clearCookie('gwc_csrf', { path: '/' });
     return { ok: true };
   }
 

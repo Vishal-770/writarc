@@ -5,6 +5,9 @@ import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
 import { AgentTokenGuard, SessionGuard } from './auth/guards.js';
 import { ChainService } from './chain/chain.service.js';
+import { ConnectionsController } from './connections/connections.controller.js';
+import { ContractsController } from './contracts/contracts.controller.js';
+import { EventsService } from './events/events.service.js';
 import { HealthController } from './health.controller.js';
 import { NotificationsController } from './notifications/notifications.controller.js';
 import { NotificationsService } from './notifications/notifications.service.js';
@@ -26,6 +29,8 @@ import { WorkspacesController } from './workspaces/workspaces.controller.js';
     PoliciesController,
     RunsController,
     NotificationsController,
+    ContractsController,
+    ConnectionsController,
   ],
   providers: [
     PrismaService,
@@ -35,6 +40,7 @@ import { WorkspacesController } from './workspaces/workspaces.controller.js';
     AgentTokenGuard,
     RunsService,
     NotificationsService,
+    EventsService,
   ],
 })
 export class AppModule {}

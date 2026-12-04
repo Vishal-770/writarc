@@ -32,9 +32,14 @@ export default function RunDetailPage() {
 
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(), 3000);
+    const t = setInterval(() => {
+      if (run && ['COMPLETED', 'FAILED', 'CANCELLED', 'STOPPED', 'SETTLED', 'REVOKED'].includes(run.status)) {
+        return;
+      }
+      void load();
+    }, 2000);
     return () => clearInterval(t);
-  }, [id]);
+  }, [id, run?.status]);
 
   if (loading) return <PageSkeleton />;
   if (!run) {
@@ -48,10 +53,11 @@ export default function RunDetailPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Execution Explorer — ${run.deployment?.version?.workflow?.name ?? shortHex(run.id)}`}
-        description={`Run ${run.id} · Policy ${shortHex(run.deployment?.policyHash ?? '')}`}
+        title={`Execution Explorer — ${run.version?.workflow?.name ?? run.deployment?.version?.workflow?.name ?? shortHex(run.id)}`}
+        description={`Run ${run.id} · ${run.version ? `V3 ${run.mode ?? 'LIVE'} (${run.triggerKind ?? 'manual'})` : `Policy ${shortHex(run.deployment?.policyHash ?? '')}`}`}
         actions={
           <>
+            <Badge variant="outline" className="font-mono text-xs">{run.mode ?? 'LIVE'}</Badge>
             <StatusBadge status={run.status} />
             <Button variant="outline" size="sm" onClick={load}>
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
@@ -60,6 +66,76 @@ export default function RunDetailPage() {
           </>
         }
       />
+
+      {run.version && (run.actionRuns?.length ?? 0) === 0 && (
+        <div className="space-y-4">
+          {run.output && (
+            <div className="rounded-lg border p-4 space-y-2">
+              <div className="text-xs font-semibold">Run Output</div>
+              <pre className="rounded bg-muted p-2.5 font-mono text-xs overflow-x-auto">
+                {JSON.stringify(run.output, null, 2)}
+              </pre>
+            </div>
+          )}
+          {run.error && (
+            <Alert variant="destructive">
+              <AlertDescription className="font-mono text-xs">
+                {JSON.stringify(run.error)}
+              </AlertDescription>
+            </Alert>
+          )}
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Node</TableHead>
+                  <TableHead>Kind</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Attempts</TableHead>
+                  <TableHead>Output</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(run.nodeRuns ?? []).map((nr: any) => (
+                  <TableRow key={nr.id}>
+                    <TableCell className="font-mono text-xs">{nr.nodeId}</TableCell>
+                    <TableCell className="font-mono text-xs">{nr.kind}</TableCell>
+                    <TableCell><StatusBadge status={nr.status} /></TableCell>
+                    <TableCell className="font-mono text-xs">{nr.attempts}</TableCell>
+                    <TableCell className="font-mono text-[11px] max-w-md truncate">
+                      {nr.outputRef ? JSON.stringify(nr.outputRef) : nr.errorCode ?? '—'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          {(run.edgeStates ?? []).length > 0 && (
+            <div className="rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Edge</TableHead>
+                    <TableHead>From → To</TableHead>
+                    <TableHead>State</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {run.edgeStates.map((es: any) => (
+                    <TableRow key={es.id}>
+                      <TableCell className="font-mono text-xs">{es.edgeId}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {es.fromNodeId}.{es.fromPort} → {es.toNodeId}.{es.toPort}
+                      </TableCell>
+                      <TableCell><StatusBadge status={es.state} /></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="space-y-6">
         {run.actionRuns.map((ar: any) => {

@@ -33,6 +33,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { CopyButton, PageHeader, PageSkeleton, shortHex } from '@/components/shared';
+import { V3Studio } from '@/components/studio/v3-studio';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -445,6 +446,16 @@ export default function StudioPage() {
       n.title.toLowerCase().includes(nodeSearch.toLowerCase()) ||
       n.category.toLowerCase().includes(nodeSearch.toLowerCase())
   );
+
+  if (workflow?.draftSource?.schemaVersion === 3) {
+    return (
+      <V3Studio
+        workflowId={id}
+        initialWorkflow={workflow}
+        onReload={load}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">

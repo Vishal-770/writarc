@@ -1,11 +1,22 @@
 export function getCsrfToken(): string {
   if (typeof window === 'undefined') return '';
-  return window.sessionStorage.getItem('gwc_csrf') ?? '';
+  const fromStorage =
+    window.sessionStorage.getItem('gwc_csrf') ||
+    window.localStorage.getItem('gwc_csrf');
+  if (fromStorage) return fromStorage;
+  const match = document.cookie.match(/(?:^|;\s*)gwc_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
 }
 
 export function setCsrfToken(token: string): void {
   if (typeof window !== 'undefined') {
-    window.sessionStorage.setItem('gwc_csrf', token);
+    if (token) {
+      window.sessionStorage.setItem('gwc_csrf', token);
+      window.localStorage.setItem('gwc_csrf', token);
+    } else {
+      window.sessionStorage.removeItem('gwc_csrf');
+      window.localStorage.removeItem('gwc_csrf');
+    }
   }
 }
 

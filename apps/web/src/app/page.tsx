@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { apiFetch, getActiveWorkspaceId, setActiveWorkspaceId } from '@/lib/api';
 
@@ -39,6 +40,7 @@ export default function HomePage() {
   const [workflows, setWorkflows] = useState<any[]>([]);
   const [wsName, setWsName] = useState('');
   const [wfName, setWfName] = useState('');
+  const [wfTemplate, setWfTemplate] = useState<'v3-blank' | 'v3-starter' | 'v1-financial'>('v3-starter');
   const [approverAddr, setApproverAddr] = useState('');
   const [wsDialogOpen, setWsDialogOpen] = useState(false);
   const [wfDialogOpen, setWfDialogOpen] = useState(false);
@@ -95,7 +97,88 @@ export default function HomePage() {
     if (!wsId) return;
     setSubmitting(true);
     try {
-      const sample = {
+      const name = wfName.trim() || (wfTemplate === 'v1-financial' ? 'Governed Payout' : 'V3 Workflow');
+      const v3Blank = {
+        schemaVersion: 3,
+        name,
+        nodes: [],
+        edges: [],
+      };
+      const v3Starter = {
+        schemaVersion: 3,
+        name,
+        nodes: [
+          {
+            id: 'start',
+            kind: 'trigger.manual',
+            version: 1,
+            label: 'Manual Trigger',
+            config: {
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  message: { type: 'string', minLength: 1, maxLength: 200 },
+                  amount: { type: 'string', pattern: '^[0-9]+(\\.[0-9]+)?$' },
+                },
+                required: ['message', 'amount'],
+                additionalProperties: false,
+              },
+              helpText: 'Provide message and decimal amount (6 decimals).',
+              defaultInput: { message: 'Invoice #101', amount: '12.50' },
+            },
+            bindings: {},
+            settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+          },
+          {
+            id: 'transform',
+            kind: 'data.set',
+            version: 1,
+            label: 'Edit Fields',
+            config: {
+              fields: [
+                {
+                  targetKey: 'summary',
+                  type: 'string',
+                  valueBinding: { kind: 'ref', nodeId: 'start', port: 'out', path: ['input', 'message'] },
+                },
+                {
+                  targetKey: 'amountBaseUnits',
+                  type: 'decimal',
+                  decimals: 6,
+                  valueBinding: { kind: 'ref', nodeId: 'start', port: 'out', path: ['input', 'amount'] },
+                },
+              ],
+            },
+            bindings: {},
+            settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+          },
+          {
+            id: 'output',
+            kind: 'data.output',
+            version: 1,
+            label: 'Output',
+            config: {
+              fields: [
+                {
+                  targetKey: 'summary',
+                  valueBinding: { kind: 'ref', nodeId: 'transform', port: 'out', path: ['summary'] },
+                },
+                {
+                  targetKey: 'amountBaseUnits',
+                  valueBinding: { kind: 'ref', nodeId: 'transform', port: 'out', path: ['amountBaseUnits'] },
+                },
+              ],
+            },
+            bindings: {},
+            settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+          },
+        ],
+        edges: [
+          { id: 'e_start_transform', from: 'start', fromPort: 'out', to: 'transform', toPort: 'in' },
+          { id: 'e_transform_output', from: 'transform', fromPort: 'out', to: 'output', toPort: 'in' },
+        ],
+      };
+      const v1Sample = {
         schemaVersion: 1,
         chainId: 84532,
         account: '0x0000000000000000000000000000000000000001',
@@ -113,9 +196,10 @@ export default function HomePage() {
           { id: 'B', recipient: '0x4444444444444444444444444444444444444444', maxAmount: '50000000', requires: ['A'] },
         ],
       };
+      const source = wfTemplate === 'v3-blank' ? v3Blank : wfTemplate === 'v3-starter' ? v3Starter : v1Sample;
       const created = await apiFetch('/workflows', {
         method: 'POST',
-        body: JSON.stringify({ workspaceId: wsId, name: wfName.trim() || 'Governed Payout', source: sample }),
+        body: JSON.stringify({ workspaceId: wsId, name, source }),
       });
       setWfName('');
       setWfDialogOpen(false);
@@ -256,8 +340,21 @@ export default function HomePage() {
                         required
                         value={wfName}
                         onChange={(e) => setWfName(e.target.value)}
-                        placeholder="Sequential Payout"
+                        placeholder="Invoice Extraction or Sequential Payout"
                       />
+                      <div className="pt-2 space-y-2">
+                        <Label>Starting Template</Label>
+                        <Select value={wfTemplate} onValueChange={(v) => v && setWfTemplate(v as any)}>
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="v3-starter">V3 Starter: Manual → Edit Fields → Output</SelectItem>
+                            <SelectItem value="v3-blank">V3 Blank Canvas (Add nodes in Studio)</SelectItem>
+                            <SelectItem value="v1-financial">Legacy v1 Financial Policy (Sequential Payout)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
                     <DialogFooter>
                       <Button type="submit" disabled={submitting}>

@@ -44,15 +44,27 @@ export async function startMcpServer(profileName: string): Promise<void> {
   if (hasScope('workflow:invoke')) {
     server.tool(
       'invoke_workflow',
-      'Invoke a published workflow deployment with base-unit action amounts',
+      'Invoke a published v1 deployment (with deploymentId+amounts) or v3 activation (with activationId+input)',
       {
-        deploymentId: z.string().uuid(),
-        amounts: z.record(z.string()),
+        deploymentId: z.string().uuid().optional(),
+        activationId: z.string().uuid().optional(),
+        amounts: z.record(z.string()).optional(),
+        input: z.record(z.unknown()).optional(),
         idempotencyKey: z.string().optional(),
       },
-      async ({ deploymentId, amounts, idempotencyKey }) => {
-        const res = await invokeWorkflowWithSigner(client, profile, secrets, deploymentId, amounts, idempotencyKey);
-        return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      async ({ deploymentId, activationId, amounts, input, idempotencyKey }) => {
+        if (activationId) {
+          const res = await client.invokeActivation(activationId, {
+            input: input ?? {},
+            idempotencyKey: idempotencyKey ?? `mcp-${Date.now()}`,
+          });
+          return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+        }
+        if (deploymentId && amounts) {
+          const res = await invokeWorkflowWithSigner(client, profile, secrets, deploymentId, amounts, idempotencyKey);
+          return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+        }
+        throw new Error('Provide either activationId (+ input) or deploymentId (+ amounts)');
       }
     );
   }
@@ -127,6 +139,27 @@ export async function startMcpServer(profileName: string): Promise<void> {
       async ({ taskId }) => {
         const env = await client.claimTask(taskId);
         const res = await executeClaimedTask(client, profile, secrets, env);
+        return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      }
+    );
+  }
+
+  if (hasScope('task:complete/EXECUTE_AGENT_TASK') || hasScope('task:complete/PROPOSE_ACTION')) {
+    server.tool(
+      'complete_agent_task',
+      'Claim and complete a general EXECUTE_AGENT_TASK or PROPOSE_ACTION task with schema-valid JSON output',
+      {
+        taskId: z.string().uuid(),
+        output: z.record(z.unknown()),
+      },
+      async ({ taskId, output }) => {
+        const env = await client.claimTask(taskId);
+        const res = await client.completeTask(taskId, {
+          generation: env.leaseGeneration,
+          attemptToken: env.attemptToken,
+          inputHash: env.inputHash,
+          result: output,
+        });
         return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
       }
     );

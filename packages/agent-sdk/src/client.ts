@@ -91,6 +91,16 @@ export class GovernanceClient {
     return this.request<any>('POST', `/deployments/${encodeURIComponent(deploymentId)}/invoke`, payload);
   }
 
+  invokeActivation(
+    activationId: string,
+    payload: {
+      input: Record<string, unknown>;
+      idempotencyKey: string;
+    }
+  ) {
+    return this.request<any>('POST', `/activations/${encodeURIComponent(activationId)}/agent-invoke`, payload);
+  }
+
   getRun(runId: string) {
     return this.request<any>('GET', `/runs/${encodeURIComponent(runId)}`);
   }

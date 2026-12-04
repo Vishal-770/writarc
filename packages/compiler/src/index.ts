@@ -70,3 +70,4 @@ export * from './normalize.js';
 export * from './encode.js';
 export * from './plan.js';
 export * from './explain.js';
+export * from './v3.js';

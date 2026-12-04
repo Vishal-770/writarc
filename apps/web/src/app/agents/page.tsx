@@ -168,6 +168,7 @@ export default function AgentsPage() {
                         <SelectContent>
                           <SelectItem value="PROPOSER">PROPOSER (P)</SelectItem>
                           <SelectItem value="RISK_REVIEWER">RISK_REVIEWER (R)</SelectItem>
+                          <SelectItem value="TASK_EXECUTOR">TASK_EXECUTOR (Ordinary BYOA)</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>

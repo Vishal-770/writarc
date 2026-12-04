@@ -30,6 +30,10 @@ const PRESET_SCOPES: Record<string, string[]> = {
     'task:complete/SIGN_INTENT',
     'task:claim/CREATE_NATIVE_REQUEST',
     'task:complete/CREATE_NATIVE_REQUEST',
+    'task:claim/EXECUTE_AGENT_TASK',
+    'task:complete/EXECUTE_AGENT_TASK',
+    'task:claim/PROPOSE_ACTION',
+    'task:complete/PROPOSE_ACTION',
     'task:claim/CONNECTION_TEST',
     'task:complete/CONNECTION_TEST',
   ],
@@ -40,13 +44,22 @@ const PRESET_SCOPES: Record<string, string[]> = {
     'task:claim/CONNECTION_TEST',
     'task:complete/CONNECTION_TEST',
   ],
+  TASK_EXECUTOR: [
+    'workflow:read',
+    'workflow:invoke',
+    'run:read:assigned',
+    'task:claim/EXECUTE_AGENT_TASK',
+    'task:complete/EXECUTE_AGENT_TASK',
+    'task:claim/CONNECTION_TEST',
+    'task:complete/CONNECTION_TEST',
+  ],
 };
 
 const createAgentSchema = z.object({
   workspaceId: z.string().uuid(),
   name: z.string().min(1).max(80),
   provider: z.enum(['CODEX', 'CLAUDE_CODE', 'ANTIGRAVITY', 'CUSTOM']),
-  role: z.enum(['PROPOSER', 'RISK_REVIEWER']),
+  role: z.enum(['PROPOSER', 'RISK_REVIEWER', 'TASK_EXECUTOR']),
   intentAddress: z.string().refine((v) => isAddress(v)),
   nativeAddress: z.string().refine((v) => isAddress(v)).optional(),
   instructions: z.string().max(2000).default('Follow policy constraints strictly.'),
@@ -575,25 +588,63 @@ export class AgentsController {
   @Get('agent/workflows')
   @UseGuards(AgentTokenGuard)
   async agentWorkflows(@Req() req: any) {
-    const bindings = await this.prisma.agentBinding.findMany({
-      where: { agentId: req.agent.id },
-      include: {
-        deployment: {
-          include: { version: { include: { workflow: true } }, account: true },
+    const [bindings, activations] = await Promise.all([
+      this.prisma.agentBinding.findMany({
+        where: { agentId: req.agent.id },
+        include: {
+          deployment: {
+            include: { version: { include: { workflow: true } }, account: true },
+          },
         },
-      },
-    });
+      }),
+      this.prisma.activation.findMany({
+        where: {
+          workspaceId: req.agent.workspaceId,
+          enabled: true,
+          triggerKind: 'trigger.agent',
+        },
+        include: {
+          version: { include: { workflow: true } },
+        },
+      }),
+    ]);
+
+    const v1Workflows = bindings
+      .filter((b) => b.deployment.state === 'ACTIVE')
+      .map((b) => ({
+        kind: 'v1_deployment',
+        deploymentId: b.deploymentId,
+        workflowName: b.deployment.version.workflow.name,
+        policyHash: b.deployment.policyHash,
+        vaultAddress: b.deployment.vaultAddress,
+        account: b.deployment.account.address,
+        chainId: b.deployment.chainId,
+      }));
+
+    const v3Activations = activations
+      .filter((a) => {
+        const plan = a.version.executionPlan as any;
+        const trig = (plan?.nodes ?? []).find((n: any) => n.id === plan?.triggerNodeId);
+        const allowed: string[] = trig?.config?.allowedAgentIds ?? [];
+        return allowed.length === 0 || allowed.includes(req.agent.id);
+      })
+      .map((a) => {
+        const plan = a.version.executionPlan as any;
+        const trig = (plan?.nodes ?? []).find((n: any) => n.id === plan?.triggerNodeId);
+        return {
+          kind: 'v3_activation',
+          activationId: a.id,
+          workflowId: a.version.workflowId,
+          workflowName: a.version.workflow.name,
+          versionNo: a.version.versionNo,
+          graphHash: a.version.graphHash,
+          protectedProfile: a.version.protectedProfile,
+          inputSchema: trig?.config?.inputSchema ?? {},
+        };
+      });
+
     return {
-      workflows: bindings
-        .filter((b) => b.deployment.state === 'ACTIVE')
-        .map((b) => ({
-          deploymentId: b.deploymentId,
-          workflowName: b.deployment.version.workflow.name,
-          policyHash: b.deployment.policyHash,
-          vaultAddress: b.deployment.vaultAddress,
-          account: b.deployment.account.address,
-          chainId: b.deployment.chainId,
-        })),
+      workflows: [...v1Workflows, ...v3Activations],
     };
   }
 
@@ -683,7 +734,7 @@ export class AgentsController {
       kind: task.kind,
       agentId: task.agentId,
       profileVersion: req.agentProfile.version,
-      policyHash: task.nodeRun.run.deployment.policyHash,
+      policyHash: task.nodeRun.run.deployment?.policyHash ?? '',
       inputHash: task.inputHash,
       leaseGeneration: nextGen,
       attemptToken,
