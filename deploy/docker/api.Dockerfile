@@ -9,7 +9,6 @@ COPY packages/compiler/package.json packages/compiler/
 COPY packages/bloxchain-adapter/package.json packages/bloxchain-adapter/
 COPY packages/database/package.json packages/database/
 COPY packages/runtime/package.json packages/runtime/
-COPY packages/signers/package.json packages/signers/
 COPY packages/mpc-participant/package.json packages/mpc-participant/
 COPY apps/api/package.json apps/api/
 
@@ -20,7 +19,6 @@ COPY packages/compiler packages/compiler
 COPY packages/bloxchain-adapter packages/bloxchain-adapter
 COPY packages/database packages/database
 COPY packages/runtime packages/runtime
-COPY packages/signers packages/signers
 COPY packages/mpc-participant packages/mpc-participant
 COPY apps/api apps/api
 COPY contracts/out contracts/out
@@ -47,8 +45,6 @@ COPY --from=builder /app/packages/database/prisma ./packages/database/prisma
 COPY --from=builder /app/packages/database/node_modules ./packages/database/node_modules
 COPY --from=builder /app/packages/runtime/package.json ./packages/runtime/
 COPY --from=builder /app/packages/runtime/dist ./packages/runtime/dist
-COPY --from=builder /app/packages/signers/package.json ./packages/signers/
-COPY --from=builder /app/packages/signers/dist ./packages/signers/dist
 COPY --from=builder /app/packages/mpc-participant/package.json ./packages/mpc-participant/
 COPY --from=builder /app/packages/mpc-participant/dist ./packages/mpc-participant/dist
 COPY --from=builder /app/packages/mpc-participant/node_modules ./packages/mpc-participant/node_modules
