@@ -103,7 +103,7 @@ function getCategoryStyle(category?: string) {
     case 'Trigger':
       return { border: 'border-l-warning', icon: Zap, badge: 'text-warning' };
     case 'Agent':
-      return { border: 'border-l-primary', icon: Bot, badge: 'text-primary' };
+      return { border: 'border-l-primary', icon: Bot, badge: 'text-primary-text' };
     case 'Data':
       return { border: 'border-l-information', icon: SlidersHorizontal, badge: 'text-information' };
     case 'Logic':
@@ -113,11 +113,11 @@ function getCategoryStyle(category?: string) {
     case 'Blockchain':
       return { border: 'border-l-primary', icon: FileCode2, badge: 'text-success' };
     case 'Protected':
-      return { border: 'border-l-primary', icon: Shield, badge: 'text-primary' };
+      return { border: 'border-l-primary', icon: Shield, badge: 'text-primary-text' };
     case 'Notifications':
       return { border: 'border-l-input', icon: Mail, badge: 'text-muted-foreground' };
     default:
-      return { border: 'border-l-primary', icon: WorkflowIcon, badge: 'text-primary' };
+      return { border: 'border-l-primary', icon: WorkflowIcon, badge: 'text-primary-text' };
   }
 }
 

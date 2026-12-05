@@ -335,7 +335,7 @@ export default function AgentDetailPage() {
                     {agent.bindings.map((b: any) => (
                       <div key={b.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-xs">
                         <span className="font-medium">{b.deployment.version.workflow.name}</span>
-                        <Link href={`/deployments/${b.deploymentId}`} className="font-mono text-primary hover:underline">
+                        <Link href={`/deployments/${b.deploymentId}`} className="font-mono text-primary-text hover:underline">
                           <StatusBadge status={b.deployment.state} />
                         </Link>
                       </div>

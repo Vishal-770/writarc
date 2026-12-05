@@ -48,7 +48,7 @@ function WorkflowPreview() {
   return (
     <figure className="min-w-0 overflow-hidden rounded-lg border bg-card">
       <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs">
-        <span className="flex items-center gap-2 font-medium"><Workflow className="size-4 text-primary" /> Invoice payout</span>
+        <span className="flex items-center gap-2 font-medium"><Workflow className="size-4 text-primary-text" /> Invoice payout</span>
         <span className="text-muted-foreground">Example workflow</span>
       </figcaption>
       <div className="workflow-preview grid gap-0 bg-muted/45 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)] sm:items-center sm:gap-5 sm:p-6">
@@ -60,10 +60,10 @@ function WorkflowPreview() {
           <PreviewNode icon={ShieldCheck} title="Protected payment" detail="Governed action" />
         </div>
         <div className="mt-3 rounded-md border bg-card p-3 sm:mt-0">
-          <p className="flex items-center gap-2 border-b pb-2 text-xs font-semibold"><GitBranch className="size-3.5 text-primary" /> Settlement requirements</p>
+          <p className="flex items-center gap-2 border-b pb-2 text-xs font-semibold"><GitBranch className="size-3.5 text-primary-text" /> Settlement requirements</p>
           <ol className="space-y-2 pt-3 text-xs text-muted-foreground">
             {['Proposer signature', 'Risk review', 'Human approval', 'Native request & approval', 'Settlement'].map((label) => (
-              <li key={label} className="flex items-start gap-2"><Check className="mt-0.5 size-3 shrink-0 text-primary" />{label}</li>
+              <li key={label} className="flex items-start gap-2"><Check className="mt-0.5 size-3 shrink-0 text-primary-text" />{label}</li>
             ))}
           </ol>
         </div>
@@ -100,7 +100,7 @@ export default function LandingPage() {
       <main id="main" className="mx-auto max-w-[76rem] px-4 sm:px-8">
         <section className="grid items-center gap-8 border-b py-12 sm:py-16 lg:grid-cols-[0.88fr_1.12fr] lg:gap-14 lg:py-20">
           <div>
-            <p className="mb-4 flex items-center gap-2 text-sm font-medium text-primary"><span className="size-1.5 rounded-full bg-primary" /> Governance for AI agent workflows</p>
+            <p className="mb-4 flex items-center gap-2 text-sm font-medium text-primary-text"><span className="size-1.5 rounded-full bg-primary" /> Governance for AI agent workflows</p>
             <h1 className="max-w-[16ch] text-[2.5rem] font-semibold leading-[1.07] tracking-[-0.045em] sm:text-5xl lg:text-[3.4rem]">Build agent workflows. Compile their rules on-chain.</h1>
             <p className="mt-4 max-w-md text-base leading-7 text-muted-foreground">Connect your existing agents, design workflows, and enforce rules for financial operations with programmable governance.</p>
             <div className="mt-6 flex flex-wrap gap-2">
@@ -115,7 +115,7 @@ export default function LandingPage() {
           <ol className="mt-6 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
             {steps.map(([title, detail], index) => (
               <li className="border-t pt-3" key={title}>
-                <span className="font-mono text-xs text-primary">0{index + 1}</span>
+                <span className="font-mono text-xs text-primary-text">0{index + 1}</span>
                 <h3 className="mt-2 text-sm font-semibold">{title}</h3>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">{detail}</p>
               </li>
@@ -133,11 +133,11 @@ export default function LandingPage() {
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">Bring your own agent</h2>
             <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">Build the connector from the repository, then pair a profile in Agent Hub. Run the local MCP server with that profile to connect your client.</p>
-            <a className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline" href={`${repository}/tree/main/packages/agent-connector`}>Connector source <ArrowUpRight className="size-3.5" /></a>
+            <a className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary-text hover:underline" href={`${repository}/tree/main/packages/agent-connector`}>Connector source <ArrowUpRight className="size-3.5" /></a>
           </div>
           <div className="min-w-0 overflow-hidden rounded-md border bg-card">
             <div className="flex items-center justify-between border-b px-3 py-2 text-xs text-muted-foreground"><span className="flex items-center gap-2"><FileCode2 className="size-4" /> Shell</span><CopyButton value={command} /></div>
-            <pre className="overflow-auto whitespace-pre-wrap p-4 text-xs leading-6"><code><span className="text-primary">node</span> packages/agent-connector/dist/cli.js <span className="text-primary">mcp</span>{' '}<span className="text-information">--profile</span> default</code></pre>
+            <pre className="overflow-auto whitespace-pre-wrap p-4 text-xs leading-6"><code><span className="text-primary-text">node</span> packages/agent-connector/dist/cli.js <span className="text-primary-text">mcp</span>{' '}<span className="text-information">--profile</span> default</code></pre>
           </div>
         </section>
         <section className="py-10 sm:py-13">

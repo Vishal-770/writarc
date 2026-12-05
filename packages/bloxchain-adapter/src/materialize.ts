@@ -55,8 +55,10 @@ export async function materializeConfig(
 
   const guardActions: GuardConfigAction[] = [];
   for (const fn of manifest.functions) {
-    if (!existingFunctions.has(fn.selector.toLowerCase())) {
-      existingFunctions.add(fn.selector.toLowerCase());
+    const selLower = fn.selector.toLowerCase();
+    const alreadyRegistered = existingFunctions.has(selLower);
+    if (!alreadyRegistered) {
+      existingFunctions.add(selLower);
       guardActions.push({
         actionType: GuardConfigActionType.REGISTER_FUNCTION,
         data: encodeRegisterFunction(
@@ -68,15 +70,20 @@ export async function materializeConfig(
         ),
       });
     }
-    guardActions.push({
-      actionType: GuardConfigActionType.ADD_TARGET_TO_WHITELIST,
-      data: encodeAddTargetToWhitelist(
-        publicClient,
-        deployment.guardControllerDefinitions,
-        fn.selector,
-        fn.target
-      ),
-    });
+    const existingTargets = alreadyRegistered
+      ? (await gc.getFunctionWhitelistTargets(fn.selector, readAs)).map((t) => t.toLowerCase())
+      : [];
+    if (!existingTargets.includes(fn.target.toLowerCase())) {
+      guardActions.push({
+        actionType: GuardConfigActionType.ADD_TARGET_TO_WHITELIST,
+        data: encodeAddTargetToWhitelist(
+          publicClient,
+          deployment.guardControllerDefinitions,
+          fn.selector,
+          fn.target
+        ),
+      });
+    }
   }
 
   const roleActions: RoleConfigAction[] = [];

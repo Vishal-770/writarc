@@ -17,6 +17,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'Writarc — Deterministic Policy-to-Governance Compiler',
   description: 'Build agent workflows and compile financial rules for Bloxchain on Base Sepolia.',
+  icons: { icon: '/brand/writarc-mark.png', apple: '/brand/writarc-mark.png' },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -71,7 +71,7 @@ function WorkspaceOverview({ id, name, owner }: { id: string; name: string; owne
       {data ? <>
         <div className="grid grid-cols-2 overflow-hidden rounded-md border bg-card lg:grid-cols-4">
           {metrics.map(({ icon: Icon, label, value, href }, index) => <Link key={href} href={href} className={`min-w-0 border-b p-3 hover:bg-muted sm:p-4 lg:border-b-0 ${index % 2 === 0 ? 'border-r' : ''} ${index === 1 ? 'lg:border-r' : ''}`}>
-            <span className="flex items-center gap-2 text-xs text-muted-foreground"><Icon className="size-4 shrink-0 text-primary" />{label}</span>
+            <span className="flex items-center gap-2 text-xs text-muted-foreground"><Icon className="size-4 shrink-0 text-primary-text" />{label}</span>
             <span className="mt-2 block text-xl font-semibold tabular-nums">{value ?? <span className="text-xs font-normal text-muted-foreground">Unavailable</span>}</span>
           </Link>)}
         </div>
@@ -80,12 +80,12 @@ function WorkspaceOverview({ id, name, owner }: { id: string; name: string; owne
           <h2 className="text-base font-semibold">{data.workflows === 0 ? 'Get started' : 'Quick actions'}</h2>
           <div className="grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-2">
             {quickActions.map(({ href, icon: Icon, title, detail }) => <Link className="flex items-start gap-3 bg-card p-3 hover:bg-muted sm:p-4" href={href} key={href}>
-              <Icon className="mt-0.5 size-4 shrink-0 text-primary" /><span className="flex-1"><span className="block text-sm font-medium">{title}</span><span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{detail}</span></span><ArrowRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <Icon className="mt-0.5 size-4 shrink-0 text-primary-text" /><span className="flex-1"><span className="block text-sm font-medium">{title}</span><span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{detail}</span></span><ArrowRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             </Link>)}
           </div>
         </section>}
         <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">Recent executions</h2><Link href="/runs" className="text-sm text-primary hover:underline">View all executions</Link></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">Recent executions</h2><Link href="/runs" className="text-sm text-primary-text hover:underline">View all executions</Link></div>
           {failures && failures.length > 0 && <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
             <Link className="text-destructive hover:underline" href={`/runs/${failures[0].id}`}>{failures.length} failed or expired in the recent execution history</Link>
           </div>}

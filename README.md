@@ -43,6 +43,9 @@ pnpm --filter @gwc/runtime test
 # 2-of-2 DKLs23 MPC participant processes
 pnpm --filter @gwc/mpc-participant test
 
+# Bloxchain adapter & live Base Sepolia readback tests
+pnpm --filter @gwc/bloxchain-adapter test
+
 # End-to-end local V3 stage proofs (requires local PostgreSQL + API)
 npx tsx scripts/stage-a-verify.ts
 npx tsx scripts/stage-b-verify.ts
@@ -51,6 +54,7 @@ npx tsx scripts/stage4-verify.ts
 ```
 
 ## Documentation
+- [Bloxchain Sponsor Integration & Qualification](docs/sponsor/integration.md) · [Deployments](docs/sponsor/deployments.md) · [Test Matrix](docs/sponsor/test-matrix.md) · [Qualification](docs/sponsor/qualification.md)
 - [V3 Verification Matrix (W01–W56)](docs/workflow-v3-verification.md)
 - [Verification & Stage Status](docs/status.md)
 - [Local Setup Guide](docs/local-setup.md)

@@ -85,7 +85,7 @@ function WorkspaceSidebar({ pathname }: { pathname: string }) {
                       window.location.assign('/dashboard');
                     }}>
                       <span className="truncate">{m.workspaceName}</span>
-                      {m.workspaceId === workspace?.workspaceId && <CircleCheck className="ml-auto text-primary" />}
+                      {m.workspaceId === workspace?.workspaceId && <CircleCheck className="ml-auto text-primary-text" />}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>
@@ -186,6 +186,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b bg-card px-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2">
                 <SidebarTrigger />
+                <Brand href="/dashboard" markOnly className="md:hidden" />
                 <Breadcrumb className="min-w-0">
                   <BreadcrumbList className="flex-nowrap">
                     {detail && section ? <>

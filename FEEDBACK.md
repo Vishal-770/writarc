@@ -20,4 +20,10 @@
    - All SDK write methods run `simulateContract` before `writeContract`, which catches invalid signatures (`InvalidVValue`, `InvalidSignature`) before broadcast. To submit a mined reverted transaction for negative testing, call `walletClient.writeContract` directly with an explicit `gas` limit.
 
 6. **Meta-tx approval bypasses `releaseTime` by design:**
-   - `approveTimeLockExecutionWithMetaTx` intentionally does not enforce `releaseTime` (allowing immediate approval by a separate `approver` role), whereas `approveTimeLockExecution(txId)` enforces `BeforeReleaseTime`.
+   - `approveTimeLockExecutionWithMetaTx` intentionally does not enforce `releaseTime` (allowing immediate `review-before-settle` approval by a separate `approver` role), whereas `approveTimeLockExecution(txId)` enforces `BeforeReleaseTime`.
+
+7. **Multi-deployment target whitelisting on the same `BasicAccount`:**
+   - When deploying multiple `WorkflowVault` contracts under one `BasicAccount`, `GuardController.executeGuardConfigBatch` reverts if `ADD_TARGET_TO_WHITELIST` is emitted for a `(selector, target)` pair already whitelisted. Calling `getFunctionWhitelistTargets(selector, readAs)` during planning avoids duplicate whitelist actions.
+
+## Official Sponsor Feedback Submission
+- Submit via Particle CS / Bloxchain Protocol feedback form: https://forms.gle/DKkTisEkeEeh7nay7

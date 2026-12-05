@@ -47,6 +47,7 @@ function RainbowKitThemed({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   return (
     <RainbowKitProvider
+      appInfo={{ appName: "Writarc", learnMoreUrl: "/" }}
       theme={
         resolvedTheme === 'light'
           ? lightTheme({ accentColor: 'var(--primary)', accentColorForeground: 'var(--primary-foreground)', borderRadius: 'small' })

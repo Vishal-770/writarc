@@ -69,3 +69,40 @@ export async function submitApproval(
   const res = await gc.approveTimeLockExecutionWithMetaTx(signedMetaTx, { from });
   return res.hash;
 }
+
+export async function buildCancelApproval(
+  publicClient: PublicClient,
+  chain: Chain,
+  accountAddress: Address,
+  txId: bigint,
+  signerAddress: Address,
+  ttlSeconds = 600n
+): Promise<PreparedNativeApproval> {
+  const gc = new GuardController(publicClient, undefined, accountAddress, chain, signerAddress);
+  const signer = new MetaTransactionSigner(publicClient, undefined, accountAddress, chain);
+  const deadline = await metaTxDeadlineFor(publicClient, ttlSeconds);
+  const metaParams = await gc.createMetaTxParams(
+    accountAddress,
+    GUARD_CONTROLLER_FUNCTION_SELECTORS.CANCEL_TIMELOCK_EXECUTION_META_SELECTOR,
+    TxAction.SIGN_META_CANCEL,
+    deadline,
+    0n,
+    signerAddress
+  );
+  const unsignedMetaTx = await signer.createUnsignedMetaTransactionForExisting(txId, metaParams);
+  const typedData = await signer.buildTypedData(unsignedMetaTx);
+  return { txId, unsignedMetaTx, typedData };
+}
+
+export async function submitCancelApproval(
+  publicClient: PublicClient,
+  broadcasterWallet: WalletClient,
+  chain: Chain,
+  accountAddress: Address,
+  signedMetaTx: MetaTransaction
+): Promise<Hash> {
+  const from = broadcasterWallet.account!.address;
+  const gc = new GuardController(publicClient, broadcasterWallet, accountAddress, chain, from);
+  const res = await gc.cancelTimeLockExecutionWithMetaTx(signedMetaTx, { from });
+  return res.hash;
+}

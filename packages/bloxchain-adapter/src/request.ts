@@ -68,3 +68,20 @@ export async function readRequest(
   const gc = new GuardController(publicClient, undefined, accountAddress, chain, readAs);
   return gc.getTransaction(txId, readAs);
 }
+
+export async function cancelRequest(
+  publicClient: PublicClient,
+  ownerWallet: WalletClient,
+  chain: Chain,
+  accountAddress: Address,
+  txId: bigint
+): Promise<Hash> {
+  const from = ownerWallet.account!.address;
+  const gc = new GuardController(publicClient, ownerWallet, accountAddress, chain, from);
+  const res = await gc.cancelTimeLockExecution(txId, { from });
+  const receipt = await res.wait();
+  if (receipt.status !== 'success') {
+    throw new Error(`cancelTimeLockExecution reverted: ${res.hash}`);
+  }
+  return res.hash;
+}

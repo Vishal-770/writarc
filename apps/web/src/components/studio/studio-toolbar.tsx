@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRef } from 'react';
+import { Brand } from '@/components/brand';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -27,6 +28,7 @@ export function StudioToolbar({
     <header className="z-20 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-3 py-2">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Button aria-label="Back to workflows" size="icon-sm" variant="ghost" render={<Link href="/workflows" />} nativeButton={false}><ArrowLeft /></Button>
+        <Brand href="/dashboard" markOnly />
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold" title={name}>{name}</h1>
           <p className="truncate text-xs text-muted-foreground">{dirty ? <span className="text-warning">Unsaved changes</span> : `Draft revision ${revision}`}</p>
