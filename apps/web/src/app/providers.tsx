@@ -50,14 +50,27 @@ export const wagmiConfig = createConfig({
 
 function RainbowKitThemed({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
+  const makeTheme = resolvedTheme === 'light' ? lightTheme : darkTheme;
+  const theme = makeTheme({ accentColor: 'var(--primary)', accentColorForeground: 'var(--primary-foreground)', borderRadius: 'small' });
+  Object.assign(theme.colors, {
+    modalBackground: 'var(--popover)',
+    modalText: 'var(--popover-foreground)',
+    modalTextSecondary: 'var(--muted-foreground)',
+    modalTextDim: 'var(--muted-foreground)',
+    modalBorder: 'var(--border)',
+    generalBorder: 'var(--border)',
+    menuItemBackground: 'var(--accent)',
+    profileForeground: 'var(--card)',
+    connectButtonBackground: 'var(--card)',
+    connectButtonText: 'var(--card-foreground)',
+    closeButton: 'var(--muted-foreground)',
+    closeButtonBackground: 'var(--muted)',
+    modalBackdrop: 'var(--overlay)',
+  });
   return (
     <RainbowKitProvider
       appInfo={{ appName: "Writarc", learnMoreUrl: "/" }}
-      theme={
-        resolvedTheme === 'light'
-          ? lightTheme({ accentColor: 'var(--primary)', accentColorForeground: 'var(--primary-foreground)', borderRadius: 'small' })
-          : darkTheme({ accentColor: 'var(--primary)', accentColorForeground: 'var(--primary-foreground)', borderRadius: 'small' })
-      }
+      theme={theme}
     >
       {children}
     </RainbowKitProvider>
@@ -73,7 +86,7 @@ export function Providers({ children }: { children: ReactNode }) {
           <RainbowKitThemed>
             <TooltipProvider delay={200}>
               {children}
-              <Toaster richColors position="bottom-right" />
+              <Toaster position="bottom-right" />
             </TooltipProvider>
           </RainbowKitThemed>
         </QueryClientProvider>

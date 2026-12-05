@@ -138,8 +138,8 @@ export default function LoginPage() {
             <p className="pl-6 leading-relaxed">Your signature proves you own this wallet and opens a Writarc session. It costs no gas and grants no spending permission.</p>
           </details>
         </section>
-        <div className="relative hidden min-h-[min(680px,calc(100svh-9rem))] overflow-hidden rounded-[1.1rem] bg-[oklch(.26_.025_273)] lg:block">
-          <Image src="/brand/routing-study.webp" alt="" fill priority sizes="50vw" className="object-cover object-[61%_center]" />
+        <div className="relative hidden min-h-[min(680px,calc(100svh-9rem))] overflow-hidden rounded-[1.1rem] isolate bg-secondary lg:block">
+          <Image src="/brand/routing-study.webp" alt="" fill priority sizes="50vw" className="object-cover object-[61%_center] grayscale mix-blend-luminosity" />
         </div>
       </main>
     </div>

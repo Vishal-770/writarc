@@ -109,7 +109,7 @@ function getCategoryStyle(category?: string) {
     case 'Logic':
       return { border: 'border-l-input', icon: GitBranch, badge: 'text-muted-foreground' };
     case 'External data':
-      return { border: 'border-l-cyan-500', icon: Globe, badge: 'text-cyan-500' };
+      return { border: 'border-l-information', icon: Globe, badge: 'text-information' };
     case 'Blockchain':
       return { border: 'border-l-primary', icon: FileCode2, badge: 'text-success' };
     case 'Protected':

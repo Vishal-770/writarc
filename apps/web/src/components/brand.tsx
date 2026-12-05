@@ -1,4 +1,3 @@
-import Image from 'next/image';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
@@ -16,7 +15,7 @@ export function Brand({
   return (
     <Link href={href} aria-label="Writarc" className={cn('inline-flex w-fit shrink-0 items-center gap-2.5 font-semibold tracking-tight', className)}>
       <span className={cn('grid shrink-0 place-items-center', markOnly ? 'size-6' : 'size-8')}>
-        <Image src="/brand/writarc-mark.png" alt="" width={32} height={32} unoptimized className="size-full dark:brightness-[1.85]" />
+        <span aria-hidden="true" className="size-full bg-primary mask-[url(/brand/writarc-mark.png)] mask-contain mask-center mask-no-repeat" />
       </span>
       {!markOnly && <span className={cn(compact && 'group-data-[collapsible=icon]:sr-only')}>Writarc</span>}
     </Link>
