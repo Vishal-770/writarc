@@ -295,6 +295,13 @@ export default function AgentDetailPage() {
           <AlertTitle>One-Time Pairing Code (expires {new Date(pairing.expiresAt).toLocaleTimeString()})</AlertTitle>
           <AlertDescription className="mt-2 space-y-2">
             <div>
+              <p>Install the published connector CLI once (or prefix commands with <code>npx @writarc/agent-connector@0.1.0</code>):</p>
+              <div className="mt-1 flex items-center justify-between gap-2 rounded bg-muted p-2">
+                <code className="min-w-0 break-all text-xs">npm install -g @writarc/agent-connector@0.1.0</code>
+                <CopyButton value="npm install -g @writarc/agent-connector@0.1.0" />
+              </div>
+            </div>
+            <div>
               <p>Run the pairing command on the machine that will host the connector. Use <code>--api</code> if the API is hosted elsewhere.</p>
               {pairCommand && <div className="mt-2 flex items-center justify-between gap-2 rounded bg-muted p-2"><code className="min-w-0 break-all text-xs">{pairCommand}</code><CopyButton value={pairCommand} /></div>}
             </div>
@@ -411,7 +418,9 @@ export default function AgentDetailPage() {
         </TabsContent>
 
         <TabsContent value="mcp" className="space-y-4">
-          <p className="text-sm text-muted-foreground">Interactive MCP lets a client invoke workflows and handle tasks on demand. In client settings, replace the relative connector path with its absolute path on your machine.</p>
+          <p className="text-sm text-muted-foreground">
+            Interactive MCP lets a client invoke workflows and handle tasks on demand. Ensure <code>@writarc/agent-connector@0.1.0</code> is installed globally (<code>npm install -g @writarc/agent-connector@0.1.0</code>) or use <code>npx</code>.
+          </p>
           <div className="grid gap-4 md:grid-cols-3">
             {[
               {
@@ -448,8 +457,8 @@ export default function AgentDetailPage() {
             ))}
           </div>
           <section className="space-y-2 rounded-md border bg-card p-3">
-            <h3 className="text-sm font-semibold">Automatic task runner</h3>
-            <p className="text-sm text-muted-foreground">Run the connector continuously to poll for supported assigned tasks and send heartbeats.</p>
+            <h3 className="text-sm font-semibold">Automatic task runner &amp; local policy authorization</h3>
+            <p className="text-sm text-muted-foreground">Run the connector continuously to poll for supported assigned tasks and send heartbeats. For protected financial workflows, authorize the deployment locally first (<code>writarc-connector policy authorize --profile {profileSlug} --deployment &lt;deploymentId&gt;</code>).</p>
             <div className="flex items-center justify-between gap-2 rounded bg-muted p-2"><code className="min-w-0 break-all text-xs">{runnerCommand}</code><CopyButton value={runnerCommand} /></div>
           </section>
         </TabsContent>
@@ -458,7 +467,9 @@ export default function AgentDetailPage() {
           <section className="space-y-4 rounded-md border bg-card p-4">
             <div>
               <h3 className="text-base font-semibold">Threshold signer</h3>
-              <p className="mt-1 text-sm text-muted-foreground">Two independent participants create the key. Their encrypted shares stay on the participant machines.</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Two independent participants create the key. Their encrypted shares stay on the participant machines. Install via <code>npm install -g @writarc/mpc-participant@0.1.0</code> (non-commercial SLL dependency notice applies).
+              </p>
             </div>
             {signerError && <Alert variant="destructive"><AlertDescription>{signerError}</AlertDescription></Alert>}
             <div className="space-y-2 border-t pt-3">

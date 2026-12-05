@@ -360,11 +360,15 @@ export default function WalletsPage() {
                 <DialogHeader>
                   <DialogTitle>Register Local EOA Signer</DialogTitle>
                   <DialogDescription>
-                    Enter public addresses only. Private keys remain inside your local connector keystore (`eoa-create` / `sign-proof`).
+                    Enter public addresses only. Private keys stay inside your local encrypted keystore via <code>@writarc/agent-connector@0.1.0</code>.
                   </DialogDescription>
                 </DialogHeader>
                 {!eoaChallenge ? (
                   <form onSubmit={handleCreateEoaSigner} className="space-y-3">
+                    <div className="rounded bg-muted p-2 text-[11px] font-mono space-y-1">
+                      <div>npm install -g @writarc/agent-connector@0.1.0</div>
+                      <div>writarc-connector eoa-create --profile &lt;name&gt;</div>
+                    </div>
                     <div className="space-y-1">
                       <Label htmlFor="eoa-label" className="text-xs">Label</Label>
                       <Input id="eoa-label" required value={eoaLabel} onChange={(e) => setEoaLabel(e.target.value)} placeholder="Proposer Local EOA" />
