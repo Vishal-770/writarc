@@ -1153,7 +1153,12 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     const policy = dep.version.policy as any;
-    const actionPolicy = (policy.actions as any[]).find((a) => a.id === actionId);
+    const actionHash = keccak256(toBytes(actionId)).toLowerCase();
+    const policyActions = (policy.actions as any[]) ?? [];
+    const actionIdx = policyActions.findIndex(
+      (a) => a.id === actionId || (typeof a.actionId === 'string' && a.actionId.toLowerCase() === actionHash)
+    );
+    const actionPolicy = actionIdx >= 0 ? policyActions[actionIdx] : undefined;
     if (!actionPolicy) {
       await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, 'UNKNOWN_ACTION', `Action ${actionId} missing from compiled policy`);
       return;
@@ -1185,7 +1190,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       const ar = await tx.actionRun.create({
         data: {
           runId: nr.run.id,
-          actionIndex: actionPolicy.index,
+          actionIndex: actionPolicy.index ?? actionIdx,
           actionId,
           status: 'READY',
         },

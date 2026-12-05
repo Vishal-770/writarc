@@ -7,7 +7,6 @@ import {
 import Link from 'next/link';
 import { useRef } from 'react';
 import { Brand } from '@/components/brand';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
@@ -25,7 +24,7 @@ export function StudioToolbar({
 }) {
   const file = useRef<HTMLInputElement>(null);
   return (
-    <header className="z-20 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-3 py-2">
+    <header className="z-20 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-3 py-2.5 sm:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Button aria-label="Back to workflows" size="icon-sm" variant="ghost" render={<Link href="/workflows" />} nativeButton={false}><ArrowLeft /></Button>
         <Brand href="/dashboard" markOnly />
@@ -65,7 +64,6 @@ export function StudioToolbar({
             <DropdownMenuItem onClick={onExport}><Download />Export JSON</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <ThemeToggle />
         <input ref={file} type="file" hidden accept="application/json,.json" onChange={(event) => {
           const selected = event.target.files?.[0];
           if (selected) onImport(selected);

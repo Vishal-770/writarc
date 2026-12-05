@@ -1,9 +1,8 @@
 'use client';
 
-import { ConnectButton } from '@rainbow-me/rainbowkit';
 import {
-  Activity, Bot, ChevronDown, ChevronsUpDown, CircleCheck, FileCode2, Globe, Layers, LayoutDashboard,
-  LogOut, Settings, ShieldCheck, Wallet, Workflow,
+  Activity, Bot, ChevronsUpDown, CircleCheck, FileCode2, Globe, Layers, LayoutDashboard,
+  Settings, ShieldCheck, Wallet, Workflow,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -11,7 +10,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type CSSPr
 import { toast } from 'sonner';
 import { Brand } from '@/components/brand';
 import { PageSkeleton, shortHex } from '@/components/shared';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { WalletMenu } from '@/components/wallet-menu';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -66,7 +65,7 @@ function WorkspaceSidebar({ pathname }: { pathname: string }) {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="gap-3 border-b p-2 pt-3">
+      <SidebarHeader className="gap-3 border-b p-3 pt-4">
         <div className="flex min-h-8 items-center px-1 group-data-[collapsible=icon]:px-0"><Brand href="/dashboard" compact /></div>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -75,7 +74,7 @@ function WorkspaceSidebar({ pathname }: { pathname: string }) {
                 <ChevronsUpDown />
                 <span className="truncate">{workspace?.workspaceName ?? 'No workspace yet'}</span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent className="min-w-52" align="start">
+              <DropdownMenuContent className="min-w-56" align="start">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
                   {session.memberships.map((m) => (
@@ -183,7 +182,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <WorkspaceSidebar pathname={pathname} />
           <SidebarInset className="min-w-0">
             <a href="#workspace-main" className="sr-only focus:not-sr-only">Skip to content</a>
-            <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b bg-card px-3 sm:px-5">
+            <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-3 border-b bg-card px-4 py-2 sm:px-6">
               <div className="flex min-w-0 items-center gap-2">
                 <SidebarTrigger />
                 <Brand href="/dashboard" markOnly className="md:hidden" />
@@ -192,26 +191,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                     {detail && section ? <>
                       <BreadcrumbItem className="hidden sm:inline-flex"><BreadcrumbLink render={<Link href={section.href} />}>{section.label}</BreadcrumbLink></BreadcrumbItem>
                       <BreadcrumbSeparator className="hidden sm:inline-flex" />
-                      <BreadcrumbItem><BreadcrumbPage>{detail === 'email' ? 'Email notifications' : shortHex(detail, 6, 4)}</BreadcrumbPage></BreadcrumbItem>
-                    </> : <BreadcrumbItem><BreadcrumbPage>{section?.label ?? 'Workspace'}</BreadcrumbPage></BreadcrumbItem>}
+                      <BreadcrumbItem><BreadcrumbPage className="truncate">{detail === 'email' ? 'Email notifications' : shortHex(detail, 6, 4)}</BreadcrumbPage></BreadcrumbItem>
+                    </> : <BreadcrumbItem><BreadcrumbPage className="truncate">{section?.label ?? 'Workspace'}</BreadcrumbPage></BreadcrumbItem>}
                   </BreadcrumbList>
                 </Breadcrumb>
               </div>
-              <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-                <span className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex"><span className="size-1.5 rounded-full bg-primary" />Base Sepolia</span>
-                <ThemeToggle />
-                <ConnectButton chainStatus="icon" showBalance={false} accountStatus={{ smallScreen: 'avatar', largeScreen: 'address' }} />
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Session menu" />}><ChevronDown /></DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuGroup><DropdownMenuLabel>Signed in as <span className="font-mono">{shortHex(session.user.walletAddress)}</span></DropdownMenuLabel></DropdownMenuGroup>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem disabled={signingOut} onClick={signOut}><LogOut />{signingOut ? 'Signing out…' : 'Sign out'}</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+              <WalletMenu sessionAddress={session.user.walletAddress} signingOut={signingOut} onSignOut={signOut} />
             </header>
-            <main id="workspace-main" className="mx-auto min-w-0 w-full max-w-7xl flex-1 px-4 py-5 md:px-6 md:py-7">
+            <main id="workspace-main" className="mx-auto min-w-0 w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               {children}
             </main>
           </SidebarInset>

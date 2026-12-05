@@ -1,63 +1,77 @@
-# Writarc (V3)
+<p align="center">
+  <img src="./banner.png" alt="Writarc wordmark" width="760">
+</p>
 
-Deterministic Policy-to-Governance Compiler and n8n-style BYOA Workflow Runtime for **Base Sepolia (84532)**, powered by [Bloxchain Protocol](https://github.com/PracticalParticle/Bloxchain-Protocol) (`@bloxchain/sdk`), `WorkflowVault`, isolated `WorkflowCallGate`, and 2-of-2 DKLs23 threshold ECDSA MPC (`@silencelaboratories/dkls-wasm-ll-node`).
+# Writarc
 
-## V3 Architecture
+Writarc is a visual workflow builder for AI agents. Connect your own agent, define what it can do, and use Bloxchain to enforce approvals and spending limits when a workflow moves funds. The current on-chain environment is **Base Sepolia (chain ID 84532)**.
 
-- **Infinite-Canvas V3 Studio (`apps/web`):** Next.js App Router, shadcn/ui, and a React Flow canvas with docked desktop panels and mobile sheets. See the [frontend guide](docs/frontend.md) for routes, components, and verification.
-- **V3 Graph IR & Deterministic Compiler (`packages/policy-ir`, `packages/compiler`):**
-  - Triggers: `trigger.manual`, `trigger.agent`, `trigger.blockchainEvent` (no webhook or cron triggers).
-  - Agent & Data/Logic Nodes: `agent.task`, `agent.propose`, `data.set`, `data.filter`, `data.output`, `logic.if`, `logic.switch`, `data.merge`, `flow.wait`, `flow.stop`.
-  - External & On-Chain Reads: `http.read` (HTTPS + SSRF protection), `chain.balance`, `chain.read`, `chain.simulate`, `notify.email`.
-  - Protected Governance: `chain.protectedPayment` (lowers deterministically to unchanged `WorkflowVault` v1 ABI & Bloxchain RBAC/Guard permissions) and `chain.governedCall` (`WorkflowCallGate` isolated fixed-calldata contract).
-- **BYOA Agent Hub & MCP (`packages/agent-sdk`, `packages/agent-connector`):** Scoped pairing, encrypted local EOA keystores (no `--private-key` CLI args), stdio MCP server (`invoke_workflow`, `complete_agent_task`, `sign_intent`, `complete_risk_review`, `submit_native_request`), and polling runner ([custom-agent-runner.ts](examples/custom-agent-runner.ts)).
-- **Contract Hub & Event Poller (`apps/api/src/contracts`, `apps/api/src/events`):** Base Sepolia bytecode verification, immutable ABI revisions, `eth_call` simulation, and `EventCheckpoint` reorg-safe log polling.
+An invoice workflow, for example, can ask an agent to review the invoice and propose a payment. The workflow can require a separate risk review and human approval before an on-chain vault settles the payment within the compiled policy.
 
-## Local Quickstart
+## What V3 means
+
+V3 is Writarc’s **graph-based workflow engine**. A workflow connects triggers, agent tasks, data transformations, contract reads, and protected payments on a visual canvas. The compiler validates the graph and produces a versioned execution plan. For protected payments, it also produces a policy hash and a Bloxchain permission manifest.
+
+| Workflow type | How it runs |
+| --- | --- |
+| **Ordinary workflows** | Run in the Writarc worker. Agents can process data, branch, call approved HTTPS endpoints, read contracts, and return results. These workflows need no vault deployment. |
+| **Protected payments** | Run in the same workflow engine, with a Base Sepolia deployment for settlement. Bloxchain enforces roles and guards, while `WorkflowVault` enforces the approved recipient, amount, budget, and dependencies. The proposer can use a verified 2-of-2 threshold signer. |
+
+V3 protected payment graphs compile to the existing `WorkflowVault` policy format. General contract writes through `WorkflowCallGate` are covered by contract tests and currently gated in the V3 runtime.
+
+## What you can build
+
+- **Visual workflows** with manual, agent, or blockchain event triggers, branching, data mappings, and execution history.
+- **Bring-your-own-agent integrations** through the local MCP connector or TypeScript SDK. See the [connector setup](docs/providers/README.md) and [custom agent example](examples/custom-agent-runner.ts).
+- **Contract-aware workflows** using verified Base Sepolia addresses, versioned ABIs, read calls, simulations, and event triggers.
+- **Governed payments** with separate proposer, risk reviewer, and human approver roles, plus on-chain settlement and transaction reconciliation.
+
+## Run locally
+
+You’ll need Node.js 22+, pnpm, and PostgreSQL. For Base Sepolia access and API configuration, follow the [local setup guide](docs/local-setup.md) before starting the services. Foundry is required for the Solidity tests.
 
 ```bash
 pnpm install
-set -a && source .env && set +a
+set -a
+source .env
+set +a
 pnpm db:migrate
 pnpm -r build
-
-# Start NestJS API + V3 Graph Worker (http://127.0.0.1:4000/v1)
 pnpm dev:api
+```
 
-# Start Next.js UI (http://localhost:3000)
+Start the web app in a second terminal from the repository root.
+
+```bash
 pnpm dev:web
 ```
 
-## Verification & Regression Suites
+Open [localhost:3000](http://localhost:3000), sign in with a wallet, and create a workspace. In **Workflows**, create a starter workflow, compile and publish it, then run it in **Test workflow** mode. The API listens on `127.0.0.1:4000` by default.
+
+## Repository map
+
+| Path | Purpose |
+| --- | --- |
+| [`apps/web`](apps/web) | Next.js workspace, Workflow Studio, approval centre, and execution explorer |
+| [`apps/api`](apps/api) | NestJS API, workflow worker, and event polling |
+| [`packages/compiler`](packages/compiler) and [`packages/policy-ir`](packages/policy-ir) | Workflow schemas, deterministic compilation, and policy artifacts |
+| [`packages/runtime`](packages/runtime) | Workflow node handlers and execution state |
+| [`packages/agent-connector`](packages/agent-connector) and [`packages/agent-sdk`](packages/agent-sdk) | MCP bridge, local task runner, and integration SDK |
+| [`packages/bloxchain-adapter`](packages/bloxchain-adapter) and [`contracts`](contracts) | Bloxchain integration and Writarc settlement contracts |
+
+## Verify and explore
 
 ```bash
-# Foundry smart contracts (WorkflowVault, GuardedProbe, PolicyHash, Invariant, WorkflowCallGate)
-pnpm test:contracts
-
-# Deterministic compiler (v1 + V3 graph compiler & V3->v1 policyHash parity)
+pnpm typecheck
 pnpm test:compiler
-
-# V3 runtime node handlers
-pnpm --filter @gwc/runtime test
-
-# 2-of-2 DKLs23 MPC participant processes
-pnpm --filter @gwc/mpc-participant test
-
-# Bloxchain adapter & live Base Sepolia readback tests
+pnpm test:runtime
+pnpm test:mpc
+pnpm test:contracts
 pnpm --filter @gwc/bloxchain-adapter test
-
-# End-to-end local V3 stage proofs (requires local PostgreSQL + API)
-npx tsx scripts/stage-a-verify.ts
-npx tsx scripts/stage-b-verify.ts
-npx tsx scripts/stage-c-verify.ts
-npx tsx scripts/stage4-verify.ts
 ```
 
-## Documentation
-- [Bloxchain Sponsor Integration & Qualification](docs/sponsor/integration.md) · [Deployments](docs/sponsor/deployments.md) · [Test Matrix](docs/sponsor/test-matrix.md) · [Qualification](docs/sponsor/qualification.md)
-- [V3 Verification Matrix (W01–W56)](docs/workflow-v3-verification.md)
-- [Verification & Stage Status](docs/status.md)
-- [Local Setup Guide](docs/local-setup.md)
-- [Agent Providers & MCP Connector](docs/providers/README.md)
-- [MPC License Review](docs/mpc/license-review.md)
-- [Bloxchain SDK Feedback](FEEDBACK.md)
+For API and Base Sepolia stage proofs, see the [V3 verification matrix](docs/workflow-v3-verification.md), [test matrix](docs/sponsor/test-matrix.md), and [verification status](docs/status.md).
+
+- [Frontend guide](docs/frontend.md) and [agent connector guide](docs/providers/README.md)
+- [Bloxchain integration](docs/sponsor/integration.md), [deployments](docs/sponsor/deployments.md), and [qualification](docs/sponsor/qualification.md)
+- [MPC license review](docs/mpc/license-review.md) and [Bloxchain SDK feedback](FEEDBACK.md)

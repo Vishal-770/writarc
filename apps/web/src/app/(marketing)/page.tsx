@@ -1,169 +1,121 @@
-import {
-  ArrowDown, ArrowRight, ArrowUpRight, Bot, Check, CirclePlay, FileCode2, GitBranch,
-  Menu, ShieldCheck, Workflow,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import type { Metadata } from 'next';
+import { ArrowDown, ArrowRight, ArrowUpRight } from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { Brand } from '@/components/brand';
+import { MarketingWorkflow } from '@/components/marketing-workflow';
+import { MobileSiteNav } from '@/components/mobile-site-nav';
 import { CopyButton } from '@/components/shared';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 
 const repository = 'https://github.com/Vishal-770/writarc';
 const documentation = `${repository}/blob/main/README.md`;
+const connectorCommand = 'node packages/agent-connector/dist/cli.js mcp --profile default';
+const capabilities = [
+  { title: 'Compile', description: 'Turn a workflow into an execution plan and a policy hash you can inspect.' },
+  { title: 'Approve', description: 'Separate the proposer, risk reviewer, and human approver before settlement.' },
+  { title: 'Trace', description: 'Follow each step, approval, and on-chain receipt in the execution history.' },
+];
 const nav = [
-  { label: 'Product', href: '#product' },
   { label: 'How it works', href: '#how-it-works' },
-  { label: 'Documentation', href: documentation },
+  { label: 'Developers', href: '#developers' },
   { label: 'GitHub', href: repository },
 ];
-const steps = [
-  ['Connect an agent', 'Pair an existing agent with the local MCP connector or integrate it with the agent SDK.'],
-  ['Design a workflow', 'Connect triggers, agent tasks, data transforms, and contract actions in Workflow Studio.'],
-  ['Compile the rules', 'Validate the graph and turn financial rules into Bloxchain roles, guards, and spending constraints.'],
-  ['Run and inspect', 'Test your workflow, review approvals, and trace each step through execution and settlement.'],
-];
-const capabilities = [
-  ['Agent integration', 'Pair existing agents through MCP or build a custom runner with the SDK.'],
-  ['Workflow Studio', 'Connect nodes on a canvas and inspect their inputs, outputs, and errors.'],
-  ['Deterministic compiler', 'Inspect hashes, execution plans, and the constraints generated from the same input.'],
-  ['Bloxchain governance', 'Map protected actions to native roles, guards, and approval requirements.'],
-  ['Contract integration', 'Import an ABI, test reads and events, and simulate supported contract calls.'],
-  ['Independent approvals', 'Give risk reviewers and human approvers separate responsibilities.'],
-  ['Threshold signing', 'Use the supported two-participant MPC flow for signing identities.'],
-  ['Execution monitoring', 'Follow waits, retries, failures, and on-chain settlement.'],
-];
-const command = 'node packages/agent-connector/dist/cli.js mcp --profile default';
 
-function PreviewNode({ icon: Icon, title, detail }: { icon: LucideIcon; title: string; detail: string }) {
-  return (
-    <div className="flex min-w-0 items-center gap-3 rounded-md border bg-card px-3 py-3">
-      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-accent text-accent-foreground"><Icon className="size-4" /></span>
-      <span className="min-w-0"><strong className="block text-sm font-medium">{title}</strong><span className="block text-xs text-muted-foreground">{detail}</span></span>
-    </div>
-  );
-}
-
-function WorkflowPreview() {
-  return (
-    <figure className="min-w-0 overflow-hidden rounded-lg border bg-card">
-      <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs">
-        <span className="flex items-center gap-2 font-medium"><Workflow className="size-4 text-primary-text" /> Invoice payout</span>
-        <span className="text-muted-foreground">Example workflow</span>
-      </figcaption>
-      <div className="workflow-preview grid gap-0 bg-muted/45 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)] sm:items-center sm:gap-5 sm:p-6">
-        <div className="min-w-0">
-          <PreviewNode icon={CirclePlay} title="Manual trigger" detail="Receive an invoice" />
-          <ArrowDown className="mx-auto my-1 size-4 text-muted-foreground" />
-          <PreviewNode icon={Bot} title="Review invoice" detail="Agent task" />
-          <ArrowDown className="mx-auto my-1 size-4 text-muted-foreground" />
-          <PreviewNode icon={ShieldCheck} title="Protected payment" detail="Governed action" />
-        </div>
-        <div className="mt-3 rounded-md border bg-card p-3 sm:mt-0">
-          <p className="flex items-center gap-2 border-b pb-2 text-xs font-semibold"><GitBranch className="size-3.5 text-primary-text" /> Settlement requirements</p>
-          <ol className="space-y-2 pt-3 text-xs text-muted-foreground">
-            {['Proposer signature', 'Risk review', 'Human approval', 'Native request & approval', 'Settlement'].map((label) => (
-              <li key={label} className="flex items-start gap-2"><Check className="mt-0.5 size-3 shrink-0 text-primary-text" />{label}</li>
-            ))}
-          </ol>
-        </div>
-      </div>
-      <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">Workflow Studio · Protected payment path</div>
-    </figure>
-  );
-}
+export const metadata: Metadata = {
+  other: { 'page-type': 'software', 'site-kind': 'software' },
+};
 
 export default function LandingPage() {
   return (
-    <>
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-card focus:p-3">Skip to content</a>
-      <header className="border-b bg-card">
-        <div className="mx-auto flex h-16 max-w-[76rem] items-center justify-between gap-3 px-4 sm:px-8">
-          <Brand />
-          <nav aria-label="Main navigation" className="hidden items-center gap-6 text-sm text-muted-foreground md:flex">
-            {nav.map(({ label, href }) => <a className="hover:text-foreground" key={href} href={href}>{label}</a>)}
+    <div className="marketing-page bg-background">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-card focus:p-3">Skip to content</a>
+      <header className="nav sticky top-0 z-20 border-b bg-background">
+        <div className="wrap marketing-shell flex h-16 items-center justify-between gap-4 sm:h-[4.5rem]">
+          <Brand className="nav__logo min-h-11" />
+          <nav aria-label="Main navigation" className="hidden items-center gap-8 text-sm text-muted-foreground md:flex">
+            {nav.map(({ label, href }) => <a key={href} href={href} className="transition-colors hover:text-foreground">{label}</a>)}
           </nav>
-          <div className="flex items-center gap-1 sm:gap-2">
-            <ThemeToggle />
-            <Button size="sm" render={<Link href="/dashboard" />} nativeButton={false}>Launch App <ArrowRight /></Button>
-            <details className="relative md:hidden">
-              <summary className="flex size-9 cursor-pointer list-none items-center justify-center rounded-md hover:bg-muted [&::-webkit-details-marker]:hidden">
-                <Menu className="size-4" /><span className="sr-only">Navigation menu</span>
-              </summary>
-              <nav aria-label="Mobile navigation" className="absolute right-0 top-11 z-10 grid w-48 rounded-md border bg-popover p-1 text-sm">
-                {nav.map(({ label, href }) => <a className="rounded-sm p-2.5 hover:bg-accent" key={href} href={href}>{label}</a>)}
-              </nav>
-            </details>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Button variant="outline" className="hidden sm:inline-flex" render={<Link href="/dashboard" />} nativeButton={false}>Open workspace <ArrowUpRight /></Button>
+            <MobileSiteNav links={nav} />
           </div>
         </div>
       </header>
-      <main id="main" className="mx-auto max-w-[76rem] px-4 sm:px-8">
-        <section className="grid items-center gap-8 border-b py-12 sm:py-16 lg:grid-cols-[0.88fr_1.12fr] lg:gap-14 lg:py-20">
-          <div>
-            <p className="mb-4 flex items-center gap-2 text-sm font-medium text-primary-text"><span className="size-1.5 rounded-full bg-primary" /> Governance for AI agent workflows</p>
-            <h1 className="max-w-[16ch] text-[2.5rem] font-semibold leading-[1.07] tracking-[-0.045em] sm:text-5xl lg:text-[3.4rem]">Build agent workflows. Compile their rules on-chain.</h1>
-            <p className="mt-4 max-w-md text-base leading-7 text-muted-foreground">Connect your existing agents, design workflows, and enforce rules for financial operations with programmable governance.</p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              <Button render={<Link href="/dashboard" />} nativeButton={false}>Launch App <ArrowRight /></Button>
-              <Button variant="outline" render={<a href={documentation} />} nativeButton={false}>View documentation <ArrowUpRight /></Button>
+
+      <main id="main-content">
+        <section className="wrap hero marketing-shell marketing-hero grid items-center gap-8 pb-10 pt-10 sm:py-12 lg:grid-cols-[0.83fr_1fr] lg:gap-11 lg:py-12 xl:gap-18" data-enter>
+          <div className="hero__text marketing-entrance">
+            <p className="mb-5 flex items-center gap-2.5 text-xs font-medium text-primary-text sm:mb-7">
+              <span className="size-1.5 rounded-full bg-primary" />Agent workflow governance on Base Sepolia
+            </p>
+            <h1 className="text-[clamp(2.9rem,5.05vw,5rem)] font-semibold leading-[1.02] tracking-[-0.067em]">
+              Build workflows. <span className="block text-primary-text">Govern payments.</span>
+            </h1>
+            <p className="hero__lead mt-6 max-w-[38ch] text-base leading-relaxed text-muted-foreground sm:mt-7 sm:text-lg">
+              Connect your agents, build visual workflows, and put payments behind on-chain approvals and spending limits.
+            </p>
+            <div className="btn-row mt-7 flex flex-wrap items-center gap-x-5 gap-y-3 sm:mt-9">
+              <Button size="lg" render={<Link href="/dashboard" />} nativeButton={false}>Open workspace <ArrowUpRight /></Button>
+              <a href="#how-it-works" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium underline-offset-4 hover:underline">See how it works <ArrowDown className="size-4 text-primary-text" /></a>
             </div>
           </div>
-          <WorkflowPreview />
+          <div className="hero__art marketing-art marketing-entrance relative isolate overflow-hidden rounded-[1.1rem] bg-[oklch(.26_.025_273)]">
+            <Image src="/brand/routing-study.webp" alt="" fill priority sizes="(min-width: 1280px) 690px, (min-width: 1024px) 53vw, 94vw" className="object-cover" />
+          </div>
         </section>
-        <section id="how-it-works" className="scroll-mt-4 border-b py-10 sm:py-13">
-          <h2 className="text-2xl font-semibold tracking-tight">From agent task to governed execution</h2>
-          <ol className="mt-6 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-            {steps.map(([title, detail], index) => (
-              <li className="border-t pt-3" key={title}>
-                <span className="font-mono text-xs text-primary-text">0{index + 1}</span>
-                <h3 className="mt-2 text-sm font-semibold">{title}</h3>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">{detail}</p>
-              </li>
-            ))}
-          </ol>
-          <p className="mt-6 rounded-md border bg-muted/50 px-4 py-3 text-sm leading-6 text-muted-foreground">Ordinary workflows run in Writarc. Protected payments also require an on-chain deployment and the signatures and approvals defined by the policy.</p>
+
+        <section id="how-it-works" className="scroll-mt-20 border-y bg-card">
+          <div className="wrap marketing-shell marketing-section flex flex-col justify-center py-16 sm:py-24">
+            <div className="mb-8 grid items-end gap-4 lg:grid-cols-[1fr_.64fr] lg:gap-14">
+              <h2 className="max-w-[16ch] text-4xl font-semibold leading-[1.04] tracking-[-0.056em] sm:text-6xl">From invoice to approved payment.</h2>
+              <p className="max-w-[42ch] text-base leading-relaxed text-muted-foreground">
+                An agent can review an invoice. The workflow can require independent approval and enforce the payment limit at settlement.
+              </p>
+            </div>
+            <MarketingWorkflow />
+            <dl className="mt-8 grid gap-x-8 gap-y-4 sm:grid-cols-3 sm:mt-10">
+              {capabilities.map(({ title, description }) => (
+                <div className="border-t pt-3" key={title}>
+                  <dt className="text-sm font-semibold">{title}</dt>
+                  <dd className="mt-1 max-w-[35ch] text-sm leading-relaxed text-muted-foreground">{description}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         </section>
-        <section id="product" className="scroll-mt-4 border-b py-10 sm:py-13">
-          <h2 className="text-2xl font-semibold tracking-tight">Platform capabilities</h2>
-          <dl className="mt-6 grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-            {capabilities.map(([title, detail]) => <div className="border-t pt-3" key={title}><dt className="text-sm font-semibold">{title}</dt><dd className="mt-1 text-sm leading-6 text-muted-foreground">{detail}</dd></div>)}
-          </dl>
-        </section>
-        <section className="grid gap-6 border-b py-10 sm:py-13 lg:grid-cols-2 lg:items-center">
+
+        <section id="developers" className="wrap marketing-shell grid scroll-mt-20 gap-8 py-16 sm:py-24 lg:grid-cols-[.8fr_1fr] lg:items-center lg:gap-16">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight">Bring your own agent</h2>
-            <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">Build the connector from the repository, then pair a profile in Agent Hub. Run the local MCP server with that profile to connect your client.</p>
-            <a className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary-text hover:underline" href={`${repository}/tree/main/packages/agent-connector`}>Connector source <ArrowUpRight className="size-3.5" /></a>
+            <h2 className="max-w-[16ch] text-4xl font-semibold leading-[1.04] tracking-[-0.056em] sm:text-6xl">Bring the agent you already use.</h2>
+            <p className="mt-5 max-w-md leading-relaxed text-muted-foreground">
+              Pair an MCP client or connect a custom runner through the SDK. Use Studio to define which tasks it receives and which actions need approval.
+            </p>
+            <a href={documentation} className="mt-6 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-primary-text underline-offset-4 hover:underline">
+              Read the setup guide <ArrowRight className="size-4" />
+            </a>
           </div>
-          <div className="min-w-0 overflow-hidden rounded-md border bg-card">
-            <div className="flex items-center justify-between border-b px-3 py-2 text-xs text-muted-foreground"><span className="flex items-center gap-2"><FileCode2 className="size-4" /> Shell</span><CopyButton value={command} /></div>
-            <pre className="overflow-auto whitespace-pre-wrap p-4 text-xs leading-6"><code><span className="text-primary-text">node</span> packages/agent-connector/dist/cli.js <span className="text-primary-text">mcp</span>{' '}<span className="text-information">--profile</span> default</code></pre>
+          <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
+            <div className="flex items-center justify-between border-b px-4 py-2.5"><span className="text-sm font-medium">Local MCP connector</span><CopyButton value={connectorCommand} /></div>
+            <pre className="overflow-auto border-b p-4 sm:p-6"><code className="font-mono text-xs leading-loose sm:text-sm"><span className="text-primary-text">node</span> packages/agent-connector/dist/cli.js{' \\'}{'\n'}  <span className="text-primary-text">mcp</span> --profile default</code></pre>
+            <div className="grid gap-px bg-border sm:grid-cols-2">
+              <a href={`${repository}/tree/main/docs/providers`} className="flex items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted">MCP connector guide <ArrowUpRight className="size-4 text-primary-text" /></a>
+              <a href={`${repository}/blob/main/examples/custom-agent-runner.ts`} className="flex items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted">Custom runner example <ArrowUpRight className="size-4 text-primary-text" /></a>
+            </div>
           </div>
-        </section>
-        <section className="py-10 sm:py-13">
-          <h2 className="text-2xl font-semibold tracking-tight">Where enforcement happens</h2>
-          <dl className="mt-5 grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-5">
-            {[
-              ['External agents', 'Complete assigned tasks and propose actions.'],
-              ['Writarc runtime', 'Coordinates execution, dependencies, and off-chain review.'],
-              ['Bloxchain governance', 'Applies native roles, guards, and approval rules.'],
-              ['On-chain contracts', 'Enforce compiled limits and settle authorized actions.'],
-              ['MPC participants', 'Contribute to threshold signatures using distributed shares.'],
-            ].map(([title, detail]) => <div className="border-t pt-3" key={title}><dt className="text-sm font-semibold">{title}</dt><dd className="mt-1 text-sm leading-6 text-muted-foreground">{detail}</dd></div>)}
-          </dl>
         </section>
       </main>
+
       <footer className="border-t bg-card">
-        <div className="mx-auto flex max-w-[76rem] flex-wrap items-center justify-between gap-5 px-4 py-6 sm:px-8">
+        <div className="wrap marketing-shell flex flex-wrap items-center justify-between gap-6 py-7">
           <Brand />
-          <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
-            <a className="hover:text-foreground" href={documentation}>Documentation</a>
-            <a className="inline-flex items-center gap-1.5 hover:text-foreground" href={repository}>GitHub <ArrowUpRight className="size-3.5" /></a>
-            <a className="hover:text-foreground" href="https://github.com/PracticalParticle/Bloxchain-Protocol">Bloxchain Protocol</a>
-            <Link className="hover:text-foreground" href="/dashboard">Launch App</Link>
+          <nav className="flex flex-wrap items-center gap-5 text-sm text-muted-foreground" aria-label="Footer navigation">
+            <a href={documentation} className="hover:text-foreground">Documentation</a>
+            <a href={repository} className="hover:text-foreground">GitHub</a>
+            <a href="https://github.com/PracticalParticle/Bloxchain-Protocol" className="hover:text-foreground">Bloxchain</a>
           </nav>
         </div>
       </footer>
-    </>
+    </div>
   );
 }

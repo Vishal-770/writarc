@@ -1,0 +1,23 @@
+{
+  "accountAddress": "0x5680e7cbc907671d80461b6d804f0429eea155fa",
+  "part1_dualEoa": {
+    "vaultAddress": "0x6c74772ae99dd252d27ce774b3432bf1176b6bc1",
+    "vaultDeployTx": "0x5ca63899a1ff43944240b4a45d6323540adb6399d18cbc9f71834a643ae57dc2",
+    "vaultFundTx": "0x1fed5f54f198df53e9fe7b1cfd3b52954d3db79ffa40a5db8e4e42807e68ea43",
+    "txA": "0xf77e6e422fcadde12ead82b7dccd5f6cb971cc569e233913c9c961d62c7d21be",
+    "txB": "0x75186fcf104ee30416333964bfb2bc595b76e1b9d820eb16a2999a41e631c69e"
+  },
+  "part2_mpcV3": {
+    "workflowId": "bfbcc2c9-4a01-442c-a977-785f89b545a7",
+    "deploymentId": "d95db34f-3512-4ea6-875d-97ce4cea9621",
+    "mpcThresholdAddress": "0x3507c79492F3cfa97c1f6f71C9ACa400D0DCD0a6",
+    "vaultAddress": "0x23b22b94c8b0c3bb87a8978027bc6f9a63bbe078",
+    "vaultDeployTx": "0x00f9e45f2728397369766f93f6c8cf0a27325af432c0de8df0310eb1d7b9cd54",
+    "vaultFundTx": "0x65df66274175c9a0220c2270beb11b311fb750582753911a26f17c0409aeb63c",
+    "runId": "069995aa-0bf8-45ab-b615-ed3f0d4b4100",
+    "txMpc": "0x904e6259745affd746e4ea3ff73a35352e0582872106c4fb3b18a404370ddae6",
+    "output": {
+      "txMpc": "0x904e6259745affd746e4ea3ff73a35352e0582872106c4fb3b18a404370ddae6"
+    }
+  }
+}

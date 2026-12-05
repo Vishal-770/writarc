@@ -80,7 +80,6 @@
   --sidebar-accent-foreground: oklch(1.0000 0 0);
   --sidebar-border: oklch(0.3494 0.0087 276.9030);
   --sidebar-ring: oklch(0.7151 0.1523 235.2888);
-  --radius: 0.625rem;
   --primary-text: oklch(0.82 0.09 273.8504);
   --success: #79d5a1;
   --warning: #f2c47c;
@@ -161,15 +160,66 @@
 }
 
 .studio-canvas .react-flow {
-  --xy-background-color-default: var(--background);
-  --xy-edge-stroke-default: var(--muted-foreground);
-  --xy-controls-button-background-color-default: var(--card);
-  --xy-controls-button-background-color-hover-default: var(--accent);
-  --xy-controls-button-color-default: var(--foreground);
-  --xy-controls-button-border-color-default: var(--border);
-  --xy-minimap-background-color-default: var(--card);
-  --xy-minimap-mask-background-color-default: color-mix(in srgb, var(--muted) 70%, transparent);
-  --xy-minimap-node-background-color-default: var(--muted-foreground);
-  --xy-edge-label-background-color-default: var(--card);
-  --xy-edge-label-color-default: var(--foreground);
+  --xy-background-color: var(--background);
+  --xy-edge-stroke: var(--muted-foreground);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--accent-foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--muted) 70%, transparent);
+  --xy-minimap-node-background-color: var(--muted-foreground);
+  --xy-edge-label-background-color: var(--card);
+  --xy-edge-label-color: var(--foreground);
+}
+
+.marketing-shell {
+  width: min(100% - clamp(2rem, 7vw, 7rem), 82rem);
+  margin-inline: auto;
+}
+
+.marketing-hero {
+  min-height: calc(100svh - 4rem);
+}
+
+.marketing-art {
+  aspect-ratio: 4 / 3;
+}
+
+@media (min-width: 40rem) {
+  .marketing-hero {
+    min-height: calc(100svh - 4.5rem);
+  }
+}
+
+@media (min-width: 48rem) and (max-width: 63.999rem) {
+  .marketing-art {
+    aspect-ratio: 16 / 9;
+  }
+}
+
+.marketing-entrance {
+  animation: marketing-enter 540ms ease-out both;
+}
+
+.marketing-entrance:nth-child(2) {
+  animation-delay: 65ms;
+}
+
+@keyframes marketing-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (min-width: 64rem) {
+  .marketing-section {
+    min-height: calc(100svh - 4.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing-entrance {
+    animation: none;
+  }
 }

@@ -189,4 +189,113 @@ describe('V3 Runtime Node Handlers (Stage A)', () => {
     expect(stopRes.state).toBe('succeeded');
     if (stopRes.state === 'succeeded') expect(stopRes.activePorts).toEqual([]);
   });
+
+  it('executes trigger.agent and trigger.blockchainEvent with schema & event payload validation', async () => {
+    const agentTrig = getV3NodeHandler('trigger.agent', 1)!;
+    const agentOk = await agentTrig.execute(
+      { ...baseCtx, triggerInput: { invoiceId: 'INV-42', amount: '20' } },
+      {
+        inputSchema: {
+          type: 'object',
+          properties: { invoiceId: { type: 'string' }, amount: { type: 'string' } },
+          required: ['invoiceId', 'amount'],
+          additionalProperties: false,
+        },
+      }
+    );
+    expect(agentOk.state).toBe('succeeded');
+    if (agentOk.state === 'succeeded') {
+      expect((agentOk.output as any).input.invoiceId).toBe('INV-42');
+    }
+
+    const agentBad = await agentTrig.execute(
+      { ...baseCtx, triggerInput: { invoiceId: 123 } },
+      {
+        inputSchema: {
+          type: 'object',
+          properties: { invoiceId: { type: 'string' } },
+          required: ['invoiceId'],
+        },
+      }
+    );
+    expect(agentBad.state).toBe('failed');
+
+    const bcTrig = getV3NodeHandler('trigger.blockchainEvent', 1)!;
+    const bcOk = await bcTrig.execute(
+      {
+        ...baseCtx,
+        triggerInput: {
+          contractAddress: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
+          eventName: 'Transfer',
+          blockNumber: 123456,
+          txHash: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          args: { value: '1000000' },
+        },
+      },
+      {}
+    );
+    expect(bcOk.state).toBe('succeeded');
+    if (bcOk.state === 'succeeded') {
+      expect((bcOk.output as any).eventName).toBe('Transfer');
+    }
+  });
+
+  it('covers logic.if false branch, logic.switch default branch, data.merge all-branches, and flow.stop workflow scope', async () => {
+    const ifH = getV3NodeHandler('logic.if', 1)!;
+    const ifFalse = await ifH.execute(baseCtx, {
+      left: { kind: 'literal', value: '50' },
+      op: 'gt',
+      right: { kind: 'literal', value: '100' },
+      valueType: 'uint',
+    });
+    expect(ifFalse.state).toBe('succeeded');
+    if (ifFalse.state === 'succeeded') expect(ifFalse.activePorts).toEqual(['false']);
+
+    const switchH = getV3NodeHandler('logic.switch', 1)!;
+    const swDefault = await switchH.execute(baseCtx, {
+      valueBinding: { kind: 'literal', value: 'unknown-case' },
+      cases: [{ id: 'c1', label: 'Escalate', value: 'escalate' }],
+    });
+    expect(swDefault.state).toBe('succeeded');
+    if (swDefault.state === 'succeeded') expect(swDefault.activePorts).toEqual(['default']);
+
+    const mergeH = getV3NodeHandler('data.merge', 1)!;
+    const mAll = await mergeH.execute(
+      {
+        ...baseCtx,
+        incomingPorts: {
+          in_1: { state: 'ACTIVE', payload: { a: 1 } },
+          in_2: { state: 'ACTIVE', payload: { b: 2 } },
+        },
+      },
+      { mode: 'all-branches' }
+    );
+    expect(mAll.state).toBe('succeeded');
+    if (mAll.state === 'succeeded') {
+      expect(mAll.output).toEqual({ inputs: { in_1: { a: 1 }, in_2: { b: 2 } } });
+    }
+
+    const mFail = await mergeH.execute(
+      {
+        ...baseCtx,
+        incomingPorts: {
+          in_1: { state: 'INACTIVE', payload: null },
+          in_2: { state: 'INACTIVE', payload: null },
+        },
+      },
+      { mode: 'selected-branch' }
+    );
+    expect(mFail.state).toBe('failed');
+
+    const stopH = getV3NodeHandler('flow.stop', 1)!;
+    const stopRun = await stopH.execute(baseCtx, { scope: 'run', result: 'stopped', reason: 'early-exit' });
+    expect(stopRun.state).toBe('succeeded');
+    if (stopRun.state === 'succeeded') {
+      expect((stopRun.output as any).stopped).toBe(true);
+      expect((stopRun.output as any).scope).toBe('run');
+    }
+    const stopFail = await stopH.execute(baseCtx, { scope: 'run', result: 'failed', reason: 'abort-run' });
+    expect(stopFail.state).toBe('failed');
+    if (stopFail.state === 'failed') expect(stopFail.code).toBe('FLOW_STOP_FAILED');
+  });
 });

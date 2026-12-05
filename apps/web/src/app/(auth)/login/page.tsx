@@ -1,7 +1,9 @@
 'use client';
 
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { ArrowRight, Loader2, Wallet } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Loader2, ShieldCheck, Wallet } from 'lucide-react';
+import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -9,7 +11,6 @@ import { BaseError, UserRejectedRequestError } from 'viem';
 import { useAccount, useSignMessage, useSwitchChain } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
 import { Brand } from '@/components/brand';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { apiFetch, setCsrfToken } from '@/lib/api';
@@ -78,40 +79,54 @@ export default function LoginPage() {
   }
 
   return (
-    <>
-      <header className="border-b bg-card">
-        <div className="mx-auto flex h-16 max-w-[76rem] items-center justify-between px-4 sm:px-8"><Brand /><ThemeToggle /></div>
+    <div className="flex min-h-svh flex-col">
+      <header className="border-b bg-background">
+        <div className="marketing-shell flex h-16 items-center justify-between gap-4 sm:h-[4.5rem]">
+          <Brand />
+          <Link href="/" className="inline-flex min-h-10 items-center gap-2 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground">
+            <ArrowLeft className="size-4" />Back to site
+          </Link>
+        </div>
       </header>
-      <main className="mx-auto flex w-full max-w-md flex-col px-4 py-12 sm:py-20">
-        <div className="rounded-lg border bg-card p-5 sm:p-7">
-          <span className="grid size-10 place-items-center rounded-md bg-accent text-accent-foreground"><Wallet className="size-5" /></span>
-          <h1 className="mt-4 text-2xl font-semibold tracking-tight">Sign in to Writarc</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">Connect your wallet and sign a one-time message to access your workspace. Signing in costs no gas.</p>
-          <div className="mt-5 flex justify-between gap-3 border-y py-3 text-sm">
-            <span className="text-muted-foreground">Supported network</span>
-            <span className="font-medium">Base Sepolia <span className="font-mono text-xs text-muted-foreground">84532</span></span>
-          </div>
-          <div className="mt-4 grid gap-3">
+
+      <main className="marketing-shell grid flex-1 items-center gap-10 py-12 sm:py-16 lg:grid-cols-[.75fr_1fr] lg:gap-16 lg:py-9 xl:gap-24">
+        <section aria-labelledby="login-heading" className="mx-auto w-full max-w-md py-3 sm:py-8 lg:mx-0">
+          <h1 id="login-heading" className="max-w-[12ch] text-[clamp(2.85rem,5vw,4.5rem)] font-semibold leading-[1.01] tracking-[-0.068em]">Sign in to Writarc.</h1>
+          <p className="mt-5 max-w-[34ch] text-base leading-relaxed text-muted-foreground">
+            Connect your wallet and sign a message to unlock your workspace.
+          </p>
+
+          <div className="mt-8 grid gap-3 sm:mt-10">
             <ConnectButton.Custom>
               {({ openConnectModal, openAccountModal }) => !mounted || !isConnected
-                ? <Button size="lg" disabled={!mounted} onClick={openConnectModal}><Wallet /> Connect wallet</Button>
-                : <Button variant="outline" className="min-w-0 justify-start" onClick={openAccountModal}><Wallet /><span className="truncate font-mono text-xs">{address}</span></Button>}
+                ? <Button size="lg" disabled={!mounted} onClick={openConnectModal} className="w-full justify-between">
+                    <span className="flex items-center gap-2"><Wallet />Connect wallet</span><ArrowRight />
+                  </Button>
+                : <Button variant="outline" size="lg" className="w-full min-w-0 justify-start" onClick={openAccountModal}>
+                    <Wallet /><span className="truncate font-mono text-xs">{address}</span>
+                  </Button>}
             </ConnectButton.Custom>
             {mounted && wrongNetwork && (
               <Alert><AlertTitle>Switch networks</AlertTitle><AlertDescription>Your wallet is connected to a different network.</AlertDescription></Alert>
             )}
             {mounted && isConnected && (
-              <Button size="lg" disabled={Boolean(phase)} onClick={wrongNetwork ? switchNetwork : signIn}>
-                {phase && <Loader2 className="animate-spin" />}
+              <Button size="lg" className="justify-between" disabled={Boolean(phase)} onClick={wrongNetwork ? switchNetwork : signIn}>
                 {wrongNetwork ? 'Switch to Base Sepolia' : 'Sign in with Ethereum'}
-                {!phase && <ArrowRight />}
+                {phase ? <Loader2 className="animate-spin" /> : <ArrowRight />}
               </Button>
             )}
             {phase && <p className="text-sm text-muted-foreground" role="status">{phase}</p>}
             {error && <Alert variant="destructive" role="alert"><AlertTitle>Sign-in needs attention</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
           </div>
+          <p className="mt-5 flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary-text" />
+            Signing in proves wallet ownership and costs no gas.
+          </p>
+        </section>
+        <div className="relative hidden min-h-[min(680px,calc(100svh-9rem))] overflow-hidden rounded-[1.1rem] bg-[oklch(.26_.025_273)] lg:block">
+          <Image src="/brand/routing-study.webp" alt="" fill priority sizes="50vw" className="object-cover object-[61%_center]" />
         </div>
       </main>
-    </>
+    </div>
   );
 }

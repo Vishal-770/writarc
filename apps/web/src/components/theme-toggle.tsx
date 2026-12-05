@@ -1,15 +1,24 @@
 'use client';
 
-import { Moon, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
+const options = [
+  { label: 'System', value: 'system' },
+  { label: 'Light', value: 'light' },
+  { label: 'Dark', value: 'dark' },
+];
 
 export function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
   return (
-    <Button variant="ghost" size="icon" aria-label="Toggle theme" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
-      <Moon className="dark:hidden" />
-      <Sun className="hidden dark:block" />
-    </Button>
+    <Select items={options} value={mounted ? theme ?? 'system' : 'system'} disabled={!mounted} onValueChange={(value) => value && setTheme(value)}>
+      <SelectTrigger aria-label="Color theme" className="w-32"><SelectValue /></SelectTrigger>
+      <SelectContent>{options.map(({ label, value }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+    </Select>
   );
 }
