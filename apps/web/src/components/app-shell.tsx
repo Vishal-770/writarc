@@ -2,234 +2,112 @@
 
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import {
-  Activity,
-  Bot,
-  CheckCircle2,
-  ChevronDown,
-  FileCode2,
-  GitBranch,
-  Globe,
-  KeyRound,
-  Layers,
-  LayoutDashboard,
-  LogOut,
-  Mail,
-  Moon,
-  ShieldCheck,
-  Sun,
-  Wallet,
-  Workflow,
+  Activity, Bot, ChevronDown, ChevronsUpDown, CircleCheck, FileCode2, Globe, Layers, LayoutDashboard,
+  LogOut, Settings, ShieldCheck, Wallet, Workflow,
 } from 'lucide-react';
-import { useTheme } from 'next-themes';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { useAccount, useChainId, useConnect, useDisconnect, useSwitchChain } from 'wagmi';
-import { baseSepolia } from 'wagmi/chains';
-import { shortHex } from '@/components/shared';
-import { Badge } from '@/components/ui/badge';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
+import { Brand } from '@/components/brand';
+import { PageSkeleton, shortHex } from '@/components/shared';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Separator } from '@/components/ui/separator';
+  Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
+  SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
 } from '@/components/ui/sidebar';
-import { apiFetch, getActiveWorkspaceId, setActiveWorkspaceId, setCsrfToken } from '@/lib/api';
+import { apiFetch, ApiError, getActiveWorkspaceId, setActiveWorkspaceId, setCsrfToken } from '@/lib/api';
 
-const NAV_ITEMS = [
-  { href: '/', label: 'Overview', icon: LayoutDashboard },
-  { href: '/runs', label: 'Executions', icon: Activity },
-  { href: '/accounts', label: 'Accounts', icon: ShieldCheck },
-  { href: '/wallets', label: 'Wallets & Signers', icon: Wallet },
-  { href: '/contracts', label: 'Contracts', icon: FileCode2 },
-  { href: '/connections', label: 'Connections', icon: Globe },
-  { href: '/agents', label: 'Agents & MPC', icon: Bot },
-  { href: '/deployments', label: 'Deployments', icon: Layers },
-  { href: '/approvals', label: 'Approvals', icon: CheckCircle2 },
-  { href: '/settings/email', label: 'Email Settings', icon: Mail },
+const groups = [
+  { title: 'Workspace', items: [
+    { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+    { href: '/workflows', label: 'Workflows', icon: Workflow },
+    { href: '/runs', label: 'Executions', icon: Activity },
+  ] },
+  { title: 'Resources', items: [
+    { href: '/agents', label: 'Agents', icon: Bot },
+    { href: '/wallets', label: 'Wallets & Signers', icon: Wallet },
+    { href: '/contracts', label: 'Contracts', icon: FileCode2 },
+    { href: '/connections', label: 'Connections', icon: Globe },
+  ] },
+  { title: 'Governance', items: [
+    { href: '/accounts', label: 'Accounts', icon: ShieldCheck },
+    { href: '/deployments', label: 'Deployments', icon: Layers },
+    { href: '/approvals', label: 'Approvals', icon: CircleCheck },
+  ] },
+  { title: 'Preferences', items: [{ href: '/settings', label: 'Settings', icon: Settings }] },
 ];
+const navigation = groups.flatMap((group) => group.items);
 
-export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  const router = useRouter();
-  const { theme, setTheme } = useTheme();
-  const { address, isConnected } = useAccount();
-  const chainId = useChainId();
-  const { connect, connectors } = useConnect();
-  const { disconnect } = useDisconnect();
-  const { switchChain } = useSwitchChain();
+type Membership = { workspaceId: string; workspaceName: string; role: string };
+type Session = { user: { walletAddress: string }; memberships: Membership[] };
+const WorkspaceContext = createContext<{
+  session: Session; workspace?: Membership; refreshSession: () => Promise<void>;
+} | null>(null);
 
-  const [me, setMe] = useState<any>(null);
-  const [wsId, setWsId] = useState('');
-  const [latestWorkflowId, setLatestWorkflowId] = useState<string | null>(null);
-  const [latestDeploymentId, setLatestDeploymentId] = useState<string | null>(null);
-  const [latestRunId, setLatestRunId] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+export function useWorkspace() {
+  const context = useContext(WorkspaceContext);
+  if (!context) throw new Error('Workspace provider is missing');
+  return context;
+}
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    const saved = getActiveWorkspaceId();
-    if (saved) setWsId(saved);
-    apiFetch('/me')
-      .then((d) => {
-        setMe(d);
-        const active = saved || d.memberships?.[0]?.workspaceId || '';
-        if (active) {
-          setWsId(active);
-          setActiveWorkspaceId(active);
-          return apiFetch(`/workflows?workspaceId=${active}`).then((wfs) => {
-            const first = wfs.workflows?.[0];
-            if (first) {
-              setLatestWorkflowId(first.id);
-              const dep = first.versions?.[0]?.deployments?.[0];
-              if (dep) {
-                setLatestDeploymentId(dep.id);
-                if (dep.run?.id) setLatestRunId(dep.run.id);
-              }
-            }
-          });
-        }
-      })
-      .catch(() => {
-        setMe(null);
-      });
-  }, [pathname]);
-
-  const activeWorkspace = me?.memberships?.find((m: any) => m.workspaceId === wsId);
-
-  const segments = pathname.split('/').filter(Boolean);
-  const pageTitleMap: Record<string, string> = {
-    accounts: 'Accounts',
-    agents: 'Agents & MPC',
-    studio: 'Policy Studio',
-    deployments: 'Deployments',
-    approvals: 'Approval Centre',
-    runs: 'Execution Explorer',
-    settings: 'Settings',
-    email: 'Email Notifications',
-    login: 'SIWE Authentication',
-  };
-
-  async function handleLogout() {
-    try {
-      await apiFetch('/auth/logout', { method: 'POST', body: '{}' });
-    } catch {}
-    setCsrfToken('');
-    setMe(null);
-    toast.success('Signed out of local session');
-    router.push('/login');
-  }
-
-  function handleConnectWallet() {
-    if (typeof window !== 'undefined' && !(window as any).ethereum) {
-      toast.error('No injected browser wallet found. Install MetaMask or Rabby.');
-      return;
-    }
-    if (connectors[0]) {
-      connect({ connector: connectors[0] });
-    }
-  }
-
-  if (pathname.startsWith('/studio/')) {
-    return <>{children}</>;
-  }
+function WorkspaceSidebar({ pathname }: { pathname: string }) {
+  const { session, workspace } = useWorkspace();
+  const { setOpenMobile } = useSidebar();
 
   return (
-    <SidebarProvider>
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="border-b px-3 py-2.5">
-          <div className="flex items-center gap-2 px-1 py-1">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground font-mono text-xs font-bold">
-              W
-            </div>
-            <div className="flex flex-col overflow-hidden group-data-[collapsible=icon]:hidden">
-              <span className="truncate text-sm font-semibold tracking-tight">Writarc</span>
-              <span className="truncate font-mono text-[10px] text-muted-foreground">Bloxchain // Base Sepolia</span>
-            </div>
-          </div>
-
-          {me?.memberships?.length > 0 && (
-            <div className="mt-1 group-data-[collapsible=icon]:hidden">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<Button variant="outline" size="sm" className="w-full justify-between font-normal text-xs" />}
-                >
-                  <span className="truncate">
-                    {activeWorkspace ? `${activeWorkspace.workspaceName} (${activeWorkspace.role})` : 'Select workspace'}
-                  </span>
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-56" align="start">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel className="text-xs">Workspaces</DropdownMenuLabel>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  {me.memberships.map((m: any) => (
-                    <DropdownMenuItem
-                      key={m.workspaceId}
-                      onClick={() => {
-                        setActiveWorkspaceId(m.workspaceId);
-                        setWsId(m.workspaceId);
-                        toast.success(`Switched workspace to ${m.workspaceName}`);
-                        window.location.reload();
-                      }}
-                    >
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="gap-3 border-b p-2 pt-3">
+        <div className="flex min-h-8 items-center px-1 group-data-[collapsible=icon]:px-0"><Brand href="/dashboard" compact /></div>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<SidebarMenuButton tooltip="Switch workspace" aria-label="Switch workspace" />}>
+                <ChevronsUpDown />
+                <span className="truncate">{workspace?.workspaceName ?? 'No workspace yet'}</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="min-w-52" align="start">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+                  {session.memberships.map((m) => (
+                    <DropdownMenuItem key={m.workspaceId} onClick={() => {
+                      if (m.workspaceId === workspace?.workspaceId) return;
+                      setActiveWorkspaceId(m.workspaceId);
+                      window.location.assign('/dashboard');
+                    }}>
                       <span className="truncate">{m.workspaceName}</span>
-                      <Badge variant="secondary" className="ml-auto font-mono text-[10px]">
-                        {m.role}
-                      </Badge>
+                      {m.workspaceId === workspace?.workspaceId && <CircleCheck className="ml-auto text-primary" />}
                     </DropdownMenuItem>
                   ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          )}
-        </SidebarHeader>
-
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>Platform</SidebarGroupLabel>
+                </DropdownMenuGroup>
+                {session.memberships.length > 0 && <DropdownMenuSeparator />}
+                <DropdownMenuItem render={<Link href="/settings" />} onClick={() => setOpenMobile(false)}>Manage workspaces</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        {groups.map((group) => (
+          <SidebarGroup key={group.title} className="py-1">
+            <SidebarGroupLabel className="text-xs text-muted-foreground">{group.title}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {NAV_ITEMS.map((item) => {
-                  const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
+                {group.items.map((item) => {
+                  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
                   return (
                     <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton render={<Link href={item.href} />} isActive={active} tooltip={item.label}>
-                        <item.icon className="h-4 w-4" />
-                        <span>{item.label}</span>
+                      <SidebarMenuButton render={<Link href={item.href} aria-current={active ? 'page' : undefined} />} isActive={active} tooltip={item.label} onClick={() => setOpenMobile(false)}>
+                        <item.icon /><span>{item.label}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   );
@@ -237,126 +115,107 @@ export function AppShell({ children }: { children: ReactNode }) {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+        ))}
+      </SidebarContent>
+    </Sidebar>
+  );
+}
 
-          <SidebarGroup>
-            <SidebarGroupLabel>Governance Pipeline</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href={latestWorkflowId ? `/studio/${latestWorkflowId}` : '/'} />}
-                    isActive={pathname.startsWith('/studio')}
-                    tooltip="Policy Studio"
-                  >
-                    <Workflow className="h-4 w-4" />
-                    <span>Policy Studio</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href={latestDeploymentId ? `/deployments/${latestDeploymentId}` : '/deployments'} />}
-                    isActive={pathname.startsWith('/deployments')}
-                    tooltip="Deployments"
-                  >
-                    <GitBranch className="h-4 w-4" />
-                    <span>Deployments</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href={latestRunId ? `/runs/${latestRunId}` : '/runs'} />}
-                    isActive={pathname.startsWith('/runs')}
-                    tooltip="Execution Explorer"
-                  >
-                    <LayoutDashboard className="h-4 w-4" />
-                    <span>Execution Explorer</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarContent>
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [session, setSession] = useState<Session>();
+  const [workspace, setWorkspace] = useState<Membership>();
+  const [error, setError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
 
-        <SidebarFooter className="border-t p-2">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton render={<Link href="/login" />} isActive={pathname === '/login'} tooltip="SIWE Session">
-                <KeyRound className="h-4 w-4" />
-                <span>{me ? `SIWE: ${shortHex(me.user.walletAddress)}` : 'SIWE Login'}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            {me && (
-              <SidebarMenuItem>
-                <SidebarMenuButton onClick={handleLogout} tooltip="Sign Out Session">
-                  <LogOut className="h-4 w-4 text-destructive" />
-                  <span className="text-destructive">Sign Out Session</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-          </SidebarMenu>
-        </SidebarFooter>
-      </Sidebar>
+  const refreshSession = useCallback(async () => {
+    setError('');
+    try {
+      const next = await apiFetch<Session>('/me');
+      const saved = getActiveWorkspaceId();
+      const active = next.memberships.find((m) => m.workspaceId === saved) ?? next.memberships[0];
+      setActiveWorkspaceId(active?.workspaceId ?? '');
+      setWorkspace(active);
+      setSession(next);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Unable to load your workspace.');
+      }
+    }
+  }, [router]);
 
-      <SidebarInset className="min-w-0 overflow-x-hidden">
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-          <div className="flex items-center gap-2 min-w-0">
-            <SidebarTrigger className="-ml-1 shrink-0" />
-            <Separator orientation="vertical" className="mr-2 h-4 shrink-0" />
-            <Breadcrumb className="hidden lg:block min-w-0">
-              <BreadcrumbList className="flex-nowrap">
-                <BreadcrumbItem>
-                  <BreadcrumbLink render={<Link href="/" />}>Writarc</BreadcrumbLink>
-                </BreadcrumbItem>
-                {segments.map((seg, i) => {
-                  const rawHref = '/' + segments.slice(0, i + 1).join('/');
-                  const href = rawHref === '/settings' ? '/settings/email' : rawHref;
-                  const isLast = i === segments.length - 1;
-                  const label = pageTitleMap[seg] ?? shortHex(seg, 6, 4);
-                  return (
-                    <span key={rawHref} className="inline-flex items-center gap-1.5">
-                      <BreadcrumbSeparator />
-                      <BreadcrumbItem>
-                        {isLast ? (
-                          <BreadcrumbPage>{label}</BreadcrumbPage>
-                        ) : (
-                          <BreadcrumbLink render={<Link href={href} />}>{label}</BreadcrumbLink>
-                        )}
-                      </BreadcrumbItem>
-                    </span>
-                  );
-                })}
-              </BreadcrumbList>
-            </Breadcrumb>
-          </div>
+  useEffect(() => { void refreshSession(); }, [refreshSession]);
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label="Toggle theme"
-            >
-              <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-            </Button>
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await apiFetch('/auth/logout', { method: 'POST', body: '{}' });
+      setCsrfToken('');
+      setActiveWorkspaceId('');
+      setSession(undefined);
+      router.replace('/login');
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Unable to sign out.');
+      setSigningOut(false);
+    }
+  }
 
-            {mounted && (
-              <ConnectButton
-                chainStatus="icon"
-                showBalance={false}
-                accountStatus={{ smallScreen: 'avatar', largeScreen: 'address' }}
-              />
-            )}
-          </div>
-        </header>
+  if (!session) {
+    return <main className="mx-auto max-w-3xl space-y-4 px-4 py-8">
+      <Brand />
+      {error ? <Alert variant="destructive"><AlertTitle>Unable to load the application</AlertTitle><AlertDescription>
+        {error}<Button size="sm" variant="outline" onClick={refreshSession}>Try again</Button>
+      </AlertDescription></Alert> : <div role="status" aria-label="Loading workspace"><PageSkeleton /></div>}
+    </main>;
+  }
 
-        <main className={pathname.startsWith('/studio/') ? 'flex-1 min-h-0 p-0 overflow-hidden' : 'flex-1 p-4 md:p-6'}>
-          <div className={pathname.startsWith('/studio/') ? 'h-full w-full' : 'mx-auto w-full max-w-7xl'}>
-            {children}
-          </div>
-        </main>
-      </SidebarInset>
-    </SidebarProvider>
+  const section = navigation.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+  const detail = section && pathname.slice(section.href.length + 1);
+
+  return (
+    <WorkspaceContext.Provider value={{ session, workspace, refreshSession }}>
+      {pathname.startsWith('/studio/') ? children : (
+        <SidebarProvider style={{ "--sidebar-width": "13.75rem" } as CSSProperties}>
+          <WorkspaceSidebar pathname={pathname} />
+          <SidebarInset className="min-w-0">
+            <a href="#workspace-main" className="sr-only focus:not-sr-only">Skip to content</a>
+            <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b bg-card px-3 sm:px-5">
+              <div className="flex min-w-0 items-center gap-2">
+                <SidebarTrigger />
+                <Breadcrumb className="min-w-0">
+                  <BreadcrumbList className="flex-nowrap">
+                    {detail && section ? <>
+                      <BreadcrumbItem className="hidden sm:inline-flex"><BreadcrumbLink render={<Link href={section.href} />}>{section.label}</BreadcrumbLink></BreadcrumbItem>
+                      <BreadcrumbSeparator className="hidden sm:inline-flex" />
+                      <BreadcrumbItem><BreadcrumbPage>{detail === 'email' ? 'Email notifications' : shortHex(detail, 6, 4)}</BreadcrumbPage></BreadcrumbItem>
+                    </> : <BreadcrumbItem><BreadcrumbPage>{section?.label ?? 'Workspace'}</BreadcrumbPage></BreadcrumbItem>}
+                  </BreadcrumbList>
+                </Breadcrumb>
+              </div>
+              <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                <span className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex"><span className="size-1.5 rounded-full bg-primary" />Base Sepolia</span>
+                <ThemeToggle />
+                <ConnectButton chainStatus="icon" showBalance={false} accountStatus={{ smallScreen: 'avatar', largeScreen: 'address' }} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Session menu" />}><ChevronDown /></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuGroup><DropdownMenuLabel>Signed in as <span className="font-mono">{shortHex(session.user.walletAddress)}</span></DropdownMenuLabel></DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem disabled={signingOut} onClick={signOut}><LogOut />{signingOut ? 'Signing out…' : 'Sign out'}</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </header>
+            <main id="workspace-main" className="mx-auto min-w-0 w-full max-w-7xl flex-1 px-4 py-5 md:px-6 md:py-7">
+              {children}
+            </main>
+          </SidebarInset>
+        </SidebarProvider>
+      )}
+    </WorkspaceContext.Provider>
   );
 }

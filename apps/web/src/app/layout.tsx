@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import type { ReactNode } from 'react';
-import { AppShell } from '@/components/app-shell';
 import './globals.css';
 import { Providers } from './providers';
 
@@ -17,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: 'Writarc — Deterministic Policy-to-Governance Compiler',
-  description: 'Deterministic Policy-to-Governance Compiler for Bloxchain Protocol on Base Sepolia',
+  description: 'Build agent workflows and compile financial rules for Bloxchain on Base Sepolia.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -25,7 +24,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <Providers>
-          <AppShell>{children}</AppShell>
+          {children}
         </Providers>
       </body>
     </html>

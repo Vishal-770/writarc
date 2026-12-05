@@ -4,7 +4,7 @@ Deterministic Policy-to-Governance Compiler and n8n-style BYOA Workflow Runtime 
 
 ## V3 Architecture
 
-- **Infinite-Canvas V3 Studio (`apps/web`):** Next.js App Router + shadcn/ui + React Flow infinite canvas with floating controls and slide-over `Sheet` panels for Node Library, Node Inspector, Compiler Artifacts, and Execution Timeline.
+- **Infinite-Canvas V3 Studio (`apps/web`):** Next.js App Router, shadcn/ui, and a React Flow canvas with docked desktop panels and mobile sheets. See the [frontend guide](docs/frontend.md) for routes, components, and verification.
 - **V3 Graph IR & Deterministic Compiler (`packages/policy-ir`, `packages/compiler`):**
   - Triggers: `trigger.manual`, `trigger.agent`, `trigger.blockchainEvent` (no webhook or cron triggers).
   - Agent & Data/Logic Nodes: `agent.task`, `agent.propose`, `data.set`, `data.filter`, `data.output`, `logic.if`, `logic.switch`, `data.merge`, `flow.wait`, `flow.stop`.

@@ -1,3 +1,10 @@
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export function getCsrfToken(): string {
   if (typeof window === 'undefined') return '';
   const fromStorage =
@@ -61,7 +68,7 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit, _retri
         return apiFetch<T>(path, init, true);
       }
     }
-    throw new Error(data?.error?.message ?? `HTTP ${res.status}`);
+    throw new ApiError(data?.error?.message ?? `HTTP ${res.status}`, res.status);
   }
   if (path === '/me' && data?.csrfToken) {
     setCsrfToken(data.csrfToken);

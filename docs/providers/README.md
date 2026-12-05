@@ -12,29 +12,38 @@ The `@gwc/agent-connector` package exposes a local **MCP stdio server** (`packag
 
 ## Pairing an Agent Profile
 
-1. Create an agent in the Agent Hub (`/agents`) and generate a one-time pairing code.
-2. Pair the local connector:
+1. Create an agent in Agent Hub (`/agents`) and generate a one-time pairing code.
+2. Build the connector and pair the local profile. Use the profile name shown in Agent Hub. The connector prompts for the signer key on the local machine. For unattended provisioning, the CLI also accepts a local `--key-file`.
 
 ```bash
+pnpm --filter @gwc/agent-connector build
 node packages/agent-connector/dist/cli.js pair \
   --api http://127.0.0.1:4000 \
-  --code <PAIRING_CODE> \
-  --private-key <AGENT_SIGNER_PRIVATE_KEY> \
+  --code '<PAIRING_CODE>' \
   --profile default
 ```
+
+3. Confirm the pairing in Agent Hub. Redeem the handle printed by the running connector.
+
+```bash
+node packages/agent-connector/dist/cli.js redeem \
+  --profile default --handle '<REDEMPTION_HANDLE>'
+```
+
+4. Configure the interactive MCP client below, or run `node packages/agent-connector/dist/cli.js runner --profile default` to poll for assigned tasks.
 
 ## Client Configuration Snippets
 
 ### Claude Code
 ```bash
-claude mcp add gwc-agent -- node "/home/vishal/Projects/Agentic Markets/packages/agent-connector/dist/cli.js" mcp --profile default
+claude mcp add gwc-agent -- node "/absolute/path/to/writarc/packages/agent-connector/dist/cli.js" mcp --profile default
 ```
 
 ### Codex CLI (`~/.codex/config.toml`)
 ```toml
 [mcp_servers.gwc_agent]
 command = "node"
-args = ["/home/vishal/Projects/Agentic Markets/packages/agent-connector/dist/cli.js", "mcp", "--profile", "default"]
+args = ["/absolute/path/to/writarc/packages/agent-connector/dist/cli.js", "mcp", "--profile", "default"]
 ```
 
 ### Antigravity (`mcp_config.json`)
@@ -43,7 +52,7 @@ args = ["/home/vishal/Projects/Agentic Markets/packages/agent-connector/dist/cli
   "mcpServers": {
     "gwc-agent": {
       "command": "node",
-      "args": ["/home/vishal/Projects/Agentic Markets/packages/agent-connector/dist/cli.js", "mcp", "--profile", "default"]
+      "args": ["/absolute/path/to/writarc/packages/agent-connector/dist/cli.js", "mcp", "--profile", "default"]
     }
   }
 }

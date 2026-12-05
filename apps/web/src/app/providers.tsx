@@ -49,8 +49,8 @@ function RainbowKitThemed({ children }: { children: ReactNode }) {
     <RainbowKitProvider
       theme={
         resolvedTheme === 'light'
-          ? lightTheme({ accentColor: '#5b5bd6', borderRadius: 'medium' })
-          : darkTheme({ accentColor: '#5b5bd6', borderRadius: 'medium' })
+          ? lightTheme({ accentColor: 'var(--primary)', accentColorForeground: 'var(--primary-foreground)', borderRadius: 'small' })
+          : darkTheme({ accentColor: 'var(--primary)', accentColorForeground: 'var(--primary-foreground)', borderRadius: 'small' })
       }
     >
       {children}
@@ -61,7 +61,7 @@ function RainbowKitThemed({ children }: { children: ReactNode }) {
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient());
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <WagmiProvider config={wagmiConfig}>
         <QueryClientProvider client={queryClient}>
           <RainbowKitThemed>

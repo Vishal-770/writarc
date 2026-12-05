@@ -24,18 +24,23 @@ export function CopyButton({ value, label = 'Copied to clipboard' }: { value: st
             type="button"
             variant="ghost"
             size="icon"
-            className="h-6 w-6 text-muted-foreground hover:text-foreground"
+            aria-label={copied ? "Copied" : "Copy to clipboard"}
+            className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
             onClick={async (e) => {
               e.stopPropagation();
-              await navigator.clipboard.writeText(value);
-              setCopied(true);
-              toast.success(label);
-              setTimeout(() => setCopied(false), 1500);
+              try {
+                await navigator.clipboard.writeText(value);
+                setCopied(true);
+                toast.success(label);
+                setTimeout(() => setCopied(false), 1500);
+              } catch {
+                toast.error('Clipboard access is unavailable.');
+              }
             }}
           />
         }
       >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
       </TooltipTrigger>
       <TooltipContent>Copy</TooltipContent>
     </Tooltip>
@@ -70,27 +75,20 @@ export function ExplorerLink({
 
 export function StatusBadge({ status }: { status: string }) {
   const upper = String(status || 'UNKNOWN').toUpperCase();
-  if (
-    ['ACTIVE', 'VERIFIED', 'READY', 'SETTLED', 'COMPLETED', 'SIGNED', 'SENT', 'ONLINE', 'DONE'].includes(upper)
-  ) {
-    return (
-      <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 font-mono text-[11px] text-emerald-500">
-        {upper}
-      </Badge>
-    );
-  }
-  if (
-    ['FAILED', 'REVOKED', 'DENIED', 'EXPIRED', 'ABORTED', 'OFFLINE', 'ERROR', 'DRIFTED'].includes(upper)
-  ) {
-    return (
-      <Badge variant="destructive" className="font-mono text-[11px]">
-        {upper}
-      </Badge>
-    );
-  }
+  const tone = ['ACTIVE', 'VERIFIED', 'READY', 'SETTLED', 'COMPLETED', 'SIGNED', 'SENT', 'ONLINE', 'DONE', 'SUCCEEDED'].includes(upper)
+    ? 'border-success/35 bg-success/10 text-success'
+    : ['FAILED', 'REVOKED', 'DENIED', 'DECLINED', 'EXPIRED', 'ABORTED', 'ERROR', 'DRIFTED'].includes(upper)
+      ? 'border-destructive/35 bg-destructive/10 text-destructive'
+      : ['WAITING', 'PENDING', 'PREPARED', 'OFFLINE'].includes(upper)
+        ? 'border-warning/35 bg-warning/10 text-warning'
+        : ['RUNNING', 'QUEUED', 'SUBMITTED'].includes(upper)
+          ? 'border-information/35 bg-information/10 text-information'
+          : 'border-border bg-muted text-muted-foreground';
+  const words = upper.toLowerCase().replace(/[_-]/g, ' ');
   return (
-    <Badge variant="secondary" className="font-mono text-[11px]">
-      {upper}
+    <Badge variant="outline" className={tone}>
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      {words[0].toUpperCase() + words.slice(1)}
     </Badge>
   );
 }
@@ -106,9 +104,9 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      <div className="min-w-0 space-y-1">
+        <h1 className="break-words text-2xl font-semibold tracking-tight">{title}</h1>
+        {description && <p className="wrap-anywhere text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -127,7 +125,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-12 px-4 text-center">
+    <div className="flex flex-col items-center justify-center rounded-md border border-dashed bg-card py-10 px-4 text-center">
       <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md border bg-muted/50">
         <Icon className="h-5 w-5 text-muted-foreground" />
       </div>
@@ -143,7 +141,7 @@ export function PageSkeleton() {
     <div className="space-y-4">
       <div className="space-y-2 border-b pb-4">
         <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-4 w-80" />
+        <Skeleton className="h-4 w-full max-w-80" />
       </div>
       <div className="space-y-2">
         <Skeleton className="h-10 w-full" />
