@@ -1,15 +1,25 @@
 'use client';
 
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { ArrowRight, Loader2, RefreshCw, RotateCcw, Ban } from 'lucide-react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { ExecutionPayload, ExecutionTimeline } from '@/components/execution-timeline';
 import { dateTime } from '@/lib/workspace-resources';
 import { CopyButton, ExplorerLink, PageHeader, PageSkeleton, shortHex, StatusBadge } from '@/components/shared';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -26,6 +36,9 @@ export default function RunDetailPage() {
   const [run, setRun] = useState<any>(null);
   const [err, setErr] = useState('');
   const [graphOpen, setGraphOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [retryingNode, setRetryingNode] = useState<string | null>(null);
 
   async function load() {
     try {
@@ -36,6 +49,36 @@ export default function RunDetailPage() {
       setErr(e.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleCancelRun() {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      const res = await apiFetch<{ warning?: string | null }>(`/runs/${id}/cancel`, { method: 'POST', body: '{}' });
+      setCancelOpen(false);
+      if (res.warning) toast.warning(res.warning);
+      else toast.success('Runtime execution cancelled');
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Unable to cancel execution');
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  async function handleRetryNode(nodeId: string) {
+    if (retryingNode) return;
+    setRetryingNode(nodeId);
+    try {
+      await apiFetch(`/runs/${id}/retry`, { method: 'POST', body: JSON.stringify({ nodeId }) });
+      toast.success(`Retrying node ${nodeId}`);
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message ?? `Unable to retry ${nodeId}`);
+    } finally {
+      setRetryingNode(null);
     }
   }
 
@@ -72,6 +115,12 @@ export default function RunDetailPage() {
           <>
             <Badge variant="outline" className="font-mono text-xs">{run.mode ?? 'LIVE'}</Badge>
             <StatusBadge status={run.status} />
+            {!terminal && (
+              <Button variant="destructive" size="sm" onClick={() => setCancelOpen(true)} disabled={cancelling}>
+                <Ban className="mr-1.5 h-3.5 w-3.5" />
+                Cancel Run
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={load}>
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
               Refresh
@@ -98,6 +147,53 @@ export default function RunDetailPage() {
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Node timeline</h2>
         <ExecutionTimeline nodes={run.nodeRuns ?? []} />
+        {(run.nodeRuns ?? []).some((nr: any) => nr.status === 'FAILED' && nr.kind !== 'chain.protectedPayment') && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3">
+            <span className="text-xs text-muted-foreground">Eligible failed nodes:</span>
+            {(run.nodeRuns ?? [])
+              .filter((nr: any) => nr.status === 'FAILED' && nr.kind !== 'chain.protectedPayment')
+              .map((nr: any) => (
+                <Button
+                  key={nr.id}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleRetryNode(nr.nodeId)}
+                  disabled={retryingNode === nr.nodeId}
+                >
+                  {retryingNode === nr.nodeId ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-1.5 h-3.5 w-3.5" />}
+                  Retry {nr.nodeId}
+                </Button>
+              ))}
+          </div>
+        )}
+        {(run.nodeRuns ?? []).some((nr: any) => (nr.agentTasks?.length ?? 0) > 0) && (
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Node</TableHead>
+                  <TableHead>Agent Task</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Attempts</TableHead>
+                  <TableHead>Failure</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(run.nodeRuns ?? []).flatMap((nr: any) =>
+                  (nr.agentTasks ?? []).map((t: any) => (
+                    <TableRow key={t.id}>
+                      <TableCell className="font-mono text-xs">{nr.nodeId}</TableCell>
+                      <TableCell className="font-mono text-xs">{t.kind} ({shortHex(t.id)})</TableCell>
+                      <TableCell><StatusBadge status={t.status} /></TableCell>
+                      <TableCell className="font-mono text-xs">{t.generation}</TableCell>
+                      <TableCell className="font-mono text-xs text-destructive">{t.failureCode ?? '—'}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        )}
       </section>
       {run.version && (run.actionRuns?.length ?? 0) === 0 && (
         <div className="space-y-4">
@@ -182,6 +278,14 @@ export default function RunDetailPage() {
                       Risk Review: <strong>{it.riskReview.decision}</strong> — {it.riskReview.rationale}
                     </div>
                   )}
+                  {it.signingSessions?.map((ss: any) => (
+                    <div key={ss.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+                      <span className="font-mono">
+                        MPC Signing Session {shortHex(ss.id)} · Attempt {ss.attemptNo} (Epoch {ss.keyEpoch}) · <StatusBadge status={ss.status} />
+                      </span>
+                      <span className="text-muted-foreground">Deadline {dateTime.format(new Date(ss.deadline))}</span>
+                    </div>
+                  ))}
                   {it.approvals?.map((ap: any) => (
                     <div key={ap.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
                       <span className="font-mono">
@@ -227,6 +331,24 @@ export default function RunDetailPage() {
           );
         })}
       </div>
+
+      <AlertDialog open={cancelOpen} onOpenChange={(open) => { if (!open && !cancelling) setCancelOpen(false); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel runtime execution?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This cancels pending off-chain nodes and tasks for run {shortHex(run.id)}. Already-submitted on-chain Bloxchain operations cannot be cancelled off-chain and must be cancelled via native governance if still pending.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={cancelling}>Keep running</AlertDialogCancel>
+            <Button variant="destructive" onClick={handleCancelRun} disabled={cancelling}>
+              {cancelling && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              Cancel execution
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

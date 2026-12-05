@@ -3,16 +3,28 @@ services:
     image: postgres:18
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-governance_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-writarc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_DB: ${POSTGRES_DB:-governance_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-writarc}
     volumes:
       - pg_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-governance_dev} -d ${POSTGRES_DB:-governance_dev}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-writarc} -d ${POSTGRES_DB:-writarc}"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/api.Dockerfile
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-writarc}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-writarc}
+    entrypoint: ["/usr/local/bin/api-entrypoint.sh"]
 
   api:
     build:
@@ -22,24 +34,46 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       NODE_ENV: ${NODE_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-log}
       API_HOST: 0.0.0.0
       API_PORT: 4000
-      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-governance_dev}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-governance_dev}
-      CHAIN_ID: 84532
+      APP_ORIGIN: ${APP_ORIGIN:?APP_ORIGIN is required}
+      CORS_ORIGINS: ${CORS_ORIGINS:-${APP_ORIGIN}}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      WEB_BASE_URL: ${WEB_BASE_URL:-${APP_ORIGIN}}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-writarc}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-writarc}
+      CHAIN_ID: ${CHAIN_ID:-84532}
       ALCHEMY_RPC_URL: ${ALCHEMY_RPC_URL:?ALCHEMY_RPC_URL is required}
       CHAIN_CONFIRMATIONS: ${CHAIN_CONFIRMATIONS:-3}
+      TEST_TOKEN_ADDRESS: ${TEST_TOKEN_ADDRESS:-0x693e2b15488998243ad64255cba0e1f58bd7786c}
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
+      AUTH_CHALLENGE_TTL_SECONDS: ${AUTH_CHALLENGE_TTL_SECONDS:-300}
+      WALLET_CHALLENGE_TTL_SECONDS: ${WALLET_CHALLENGE_TTL_SECONDS:-600}
+      AGENT_PAIRING_TTL_SECONDS: ${AGENT_PAIRING_TTL_SECONDS:-600}
+      AGENT_CREDENTIAL_TTL_SECONDS: ${AGENT_CREDENTIAL_TTL_SECONDS:-2592000}
+      TASK_LEASE_TTL_SECONDS: ${TASK_LEASE_TTL_SECONDS:-60}
+      MPC_CEREMONY_TTL_SECONDS: ${MPC_CEREMONY_TTL_SECONDS:-900}
+      RUNS_POLL_INTERVAL_MS: ${RUNS_POLL_INTERVAL_MS:-1500}
+      RUNS_WORKER_CONCURRENCY: ${RUNS_WORKER_CONCURRENCY:-4}
+      EVENTS_POLL_INTERVAL_MS: ${EVENTS_POLL_INTERVAL_MS:-10000}
+      EVENTS_BATCH_BLOCKS: ${EVENTS_BATCH_BLOCKS:-100}
+      AGENT_INVOKE_RATE_LIMIT_PER_MIN: ${AGENT_INVOKE_RATE_LIMIT_PER_MIN:-60}
       SESSION_TOKEN_PEPPER: ${SESSION_TOKEN_PEPPER:?SESSION_TOKEN_PEPPER is required}
       PAYLOAD_ENCRYPTION_KEY: ${PAYLOAD_ENCRYPTION_KEY:?PAYLOAD_ENCRYPTION_KEY is required}
       BROADCASTER_PRIVATE_KEY: ${BROADCASTER_PRIVATE_KEY:-}
       GMAIL_ENABLED: ${GMAIL_ENABLED:-false}
-      GMAIL_AUTH_MODE: ${GMAIL_AUTH_MODE:-app_password}
       GMAIL_USER: ${GMAIL_USER:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
-      WEB_BASE_URL: ${APP_ORIGIN:-http://localhost:3000}
+      GMAIL_FROM: ${GMAIL_FROM:-}
+      GMAIL_CODE_PEPPER: ${GMAIL_CODE_PEPPER:?GMAIL_CODE_PEPPER is required}
+      OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-5000}
+      OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-5}
+      OUTBOX_WORKER_CONCURRENCY: ${OUTBOX_WORKER_CONCURRENCY:-2}
+      SESSION_CLEANUP_INTERVAL_MS: ${SESSION_CLEANUP_INTERVAL_MS:-3600000}
     ports:
       - "127.0.0.1:${API_EXPOSED_PORT:-4000}:4000"
     healthcheck:

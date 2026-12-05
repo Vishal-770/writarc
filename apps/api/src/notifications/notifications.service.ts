@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import nodemailer from 'nodemailer';
 import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
@@ -12,8 +12,29 @@ export type NotificationEventType =
   | 'EMAIL_VERIFICATION';
 
 @Injectable()
-export class NotificationsService {
+export class NotificationsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(NotificationsService.name);
+  private timer: NodeJS.Timeout | null = null;
+  private activeWorkers = 0;
+  private shuttingDown = false;
+  private readonly inFlight = new Set<Promise<void>>();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleInit() {
+    const intervalMs = getEnv().OUTBOX_POLL_INTERVAL_MS;
+    this.timer = setInterval(() => {
+      void this.tickOutbox().catch(() => undefined);
+    }, intervalMs);
+  }
+
+  async onModuleDestroy() {
+    this.shuttingDown = true;
+    if (this.timer) clearInterval(this.timer);
+    if (this.inFlight.size > 0) {
+      await Promise.allSettled([...this.inFlight]);
+    }
+  }
 
   isGmailEnabled(): boolean {
     const env = getEnv();
@@ -92,13 +113,13 @@ export class NotificationsService {
     }
     if (eventType === 'EMAIL_VERIFICATION') {
       return {
-        subject: `Verify your email for Governed Workflows`,
+        subject: `Verify your email for Writarc`,
         text: `Your verification code is: ${payload.code}\nIt expires in 15 minutes.`,
       };
     }
     return {
-      subject: `Governed Workflows Test Notification`,
-      text: `This is a test notification from your local Governed Workflows instance (${new Date().toISOString()}).`,
+      subject: `Writarc Test Notification`,
+      text: `This is a test notification from your Writarc instance (${new Date().toISOString()}).`,
     };
   }
 
@@ -169,8 +190,8 @@ export class NotificationsService {
         enabled: record.enabled,
         events: record.events,
       },
-      outboxStatus: outbox?.status ?? 'PENDING',
-      ...(this.isGmailEnabled() ? {} : { localVerificationCodePreview: code }),
+      outboxStatus: outbox?.status ?? 'QUEUED',
+      ...(getEnv().NODE_ENV !== 'production' && !this.isGmailEnabled() ? { localVerificationCodePreview: code } : {}),
     };
   }
 
@@ -267,6 +288,7 @@ export class NotificationsService {
     payload: Record<string, unknown>;
     dedupeKey: string;
   }) {
+    const initialStatus = this.isGmailEnabled() ? 'QUEUED' : 'SKIPPED_DISABLED';
     let row;
     try {
       row = await this.prisma.outbox.create({
@@ -275,9 +297,12 @@ export class NotificationsService {
           recipient: params.recipient,
           eventType: params.eventType,
           subject: params.subject,
-          payload: params.payload as any,
+          payload: { ...params.payload, text: params.text } as any,
           dedupeKey: params.dedupeKey,
-          status: 'PENDING',
+          status: initialStatus,
+          ...(initialStatus === 'SKIPPED_DISABLED'
+            ? { lastError: 'GMAIL_ENABLED is not true; email persisted to outbox only' }
+            : {}),
         },
       });
     } catch (err: any) {
@@ -287,41 +312,97 @@ export class NotificationsService {
       throw err;
     }
 
-    if (!this.isGmailEnabled()) {
-      return this.prisma.outbox.update({
-        where: { id: row.id },
-        data: {
-          status: 'SKIPPED_DISABLED',
-          lastError: 'GMAIL_ENABLED is not true; email persisted to outbox only',
-        },
-      });
+    if (initialStatus === 'QUEUED') {
+      void this.tickOutbox().catch(() => undefined);
     }
+    return row;
+  }
 
-    try {
-      const transporter = this.createTransport();
-      await transporter.sendMail({
-        from: getEnv().GMAIL_FROM ?? getEnv().GMAIL_USER,
-        to: params.recipient,
-        subject: params.subject,
-        text: params.text,
-      });
-      return this.prisma.outbox.update({
-        where: { id: row.id },
-        data: {
-          status: 'SENT',
-          attemptCount: { increment: 1 },
-          sentAt: new Date(),
-        },
-      });
-    } catch (err: any) {
-      return this.prisma.outbox.update({
-        where: { id: row.id },
-        data: {
-          status: 'FAILED',
-          attemptCount: { increment: 1 },
-          lastError: err?.message ?? String(err),
-        },
-      });
+  async tickOutbox() {
+    if (this.shuttingDown || !this.isGmailEnabled()) return;
+    const maxConcurrency = getEnv().OUTBOX_WORKER_CONCURRENCY;
+    const maxAttempts = getEnv().OUTBOX_MAX_ATTEMPTS;
+
+    while (!this.shuttingDown && this.activeWorkers < maxConcurrency) {
+      const claimed = await this.prisma.$queryRaw<
+        Array<{
+          id: string;
+          recipient: string;
+          eventType: string;
+          subject: string;
+          payload: any;
+          attemptCount: number;
+        }>
+      >`
+        WITH candidate AS (
+          SELECT id FROM outbox
+          WHERE channel = 'GMAIL'
+            AND attempt_count < ${maxAttempts}
+            AND (
+              status = 'QUEUED'
+              OR (
+                status = 'FAILED'
+                AND updated_at <= now() - make_interval(secs => LEAST(300, (5 * power(2, LEAST(attempt_count, 6)))::int))
+              )
+              OR (
+                status = 'SENDING'
+                AND updated_at <= now() - interval '120 seconds'
+              )
+            )
+          ORDER BY created_at ASC
+          FOR UPDATE SKIP LOCKED
+          LIMIT 1
+        )
+        UPDATE outbox AS o
+        SET status = 'SENDING',
+            attempt_count = o.attempt_count + 1,
+            updated_at = now()
+        FROM candidate AS c
+        WHERE o.id = c.id
+        RETURNING o.id, o.recipient, o.event_type AS "eventType", o.subject, o.payload, o.attempt_count AS "attemptCount";
+      `;
+      const job = claimed[0];
+      if (!job) break;
+
+      this.activeWorkers += 1;
+      const p = (async () => {
+        try {
+          const text =
+            typeof job.payload?.text === 'string'
+              ? job.payload.text
+              : this.renderTemplate(job.eventType as NotificationEventType, job.payload ?? {}).text;
+          const transporter = this.createTransport();
+          await transporter.sendMail({
+            from: getEnv().GMAIL_FROM ?? getEnv().GMAIL_USER,
+            to: job.recipient,
+            subject: job.subject,
+            text,
+          });
+          await this.prisma.outbox.update({
+            where: { id: job.id },
+            data: { status: 'SENT', sentAt: new Date(), lastError: null },
+          });
+        } catch (err: any) {
+          const rawErr = err?.message ?? String(err);
+          const failureClass = /auth|535|credentials|invalid login/i.test(rawErr)
+            ? 'SMTP_AUTH_ERROR'
+            : /timeout|econn|enotfound|enetunreach|socket/i.test(rawErr)
+              ? 'SMTP_TRANSIENT_NETWORK'
+              : 'SMTP_DELIVERY_ERROR';
+          this.logger.warn(`Outbox ${job.id} delivery failed (${failureClass}, attempt ${job.attemptCount}/${maxAttempts})`);
+          await this.prisma.outbox.update({
+            where: { id: job.id },
+            data: {
+              status: 'FAILED',
+              lastError: `${failureClass}: ${rawErr.slice(0, 400)}`,
+            },
+          });
+        } finally {
+          this.activeWorkers = Math.max(0, this.activeWorkers - 1);
+        }
+      })();
+      this.inFlight.add(p);
+      void p.finally(() => this.inFlight.delete(p));
     }
   }
 }

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { getAddress, hashMessage, recoverMessageAddress, type Address, type Hex } from 'viem';
 import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
@@ -13,8 +13,45 @@ export function sha256Hex(raw: string): string {
 }
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit, OnModuleDestroy {
+  private cleanupTimer: NodeJS.Timeout | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleInit() {
+    const intervalMs = getEnv().SESSION_CLEANUP_INTERVAL_MS;
+    this.cleanupTimer = setInterval(() => {
+      void this.cleanupExpiredAuthRecords().catch(() => undefined);
+    }, intervalMs);
+  }
+
+  onModuleDestroy() {
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+  }
+
+  async cleanupExpiredAuthRecords(batchSize = 500) {
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const expiredSessions = await this.prisma.session.findMany({
+      where: { expiresAt: { lt: cutoff } },
+      select: { id: true },
+      take: batchSize,
+    });
+    if (expiredSessions.length > 0) {
+      await this.prisma.session.deleteMany({
+        where: { id: { in: expiredSessions.map((s) => s.id) } },
+      });
+    }
+    const expiredChallenges = await this.prisma.authChallenge.findMany({
+      where: { expiresAt: { lt: cutoff } },
+      select: { id: true },
+      take: batchSize,
+    });
+    if (expiredChallenges.length > 0) {
+      await this.prisma.authChallenge.deleteMany({
+        where: { id: { in: expiredChallenges.map((c) => c.id) } },
+      });
+    }
+  }
 
   async createChallenge(walletAddress: string, chainId: number) {
     const env = getEnv();

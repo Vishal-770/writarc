@@ -40,21 +40,51 @@ const envSchema = z
     GMAIL_APP_PASSWORD: z.string().optional(),
     GMAIL_FROM: z.string().optional(),
     GMAIL_CODE_PEPPER: z.string().min(8).default('gwc-local-email-pepper'),
+    OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).max(300000).default(5000),
+    OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+    OUTBOX_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(2),
+    SESSION_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60000).max(86400000).default(3600000),
   })
   .superRefine((val, ctx) => {
-    if (val.NODE_ENV === 'production' && val.GMAIL_ENABLED === 'true') {
+    const isDefaultPepper =
+      val.GMAIL_CODE_PEPPER === 'gwc-local-email-pepper' ||
+      val.GMAIL_CODE_PEPPER.startsWith('replace-with-');
+    if (val.GMAIL_ENABLED === 'true') {
       if (!val.GMAIL_USER || !val.GMAIL_APP_PASSWORD) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: 'GMAIL_USER and GMAIL_APP_PASSWORD are required when GMAIL_ENABLED=true in production',
+          message: 'GMAIL_USER and GMAIL_APP_PASSWORD are required when GMAIL_ENABLED=true',
           path: ['GMAIL_USER'],
         });
       }
-      if (val.GMAIL_CODE_PEPPER === 'gwc-local-email-pepper') {
+      if (isDefaultPepper || val.GMAIL_CODE_PEPPER.length < 16) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: 'GMAIL_CODE_PEPPER must be overridden in production when GMAIL_ENABLED=true',
+          message: 'GMAIL_CODE_PEPPER must be a securely generated secret (>= 16 chars) when GMAIL_ENABLED=true',
           path: ['GMAIL_CODE_PEPPER'],
+        });
+      }
+    }
+    if (val.NODE_ENV === 'production') {
+      if (isDefaultPepper) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'GMAIL_CODE_PEPPER must be overridden in production',
+          path: ['GMAIL_CODE_PEPPER'],
+        });
+      }
+      if (val.SESSION_TOKEN_PEPPER.startsWith('replace-with-')) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'SESSION_TOKEN_PEPPER must not use example placeholder in production',
+          path: ['SESSION_TOKEN_PEPPER'],
+        });
+      }
+      if (/^0+$/.test(val.PAYLOAD_ENCRYPTION_KEY)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'PAYLOAD_ENCRYPTION_KEY must not be all-zeros in production',
+          path: ['PAYLOAD_ENCRYPTION_KEY'],
         });
       }
     }

@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim AS base
+FROM node:22-bookworm-slim AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@12.14.0 --activate
 WORKDIR /app
@@ -13,6 +13,20 @@ COPY packages/policy-ir packages/policy-ir
 COPY packages/mpc-participant packages/mpc-participant
 
 RUN pnpm --filter @writarc/mpc-participant... build
+
+FROM node:22-bookworm-slim AS runner
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+
+COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages/policy-ir/package.json ./packages/policy-ir/
+COPY --from=builder /app/packages/policy-ir/dist ./packages/policy-ir/dist
+COPY --from=builder /app/packages/mpc-participant/package.json ./packages/mpc-participant/
+COPY --from=builder /app/packages/mpc-participant/NOTICE ./packages/mpc-participant/NOTICE
+COPY --from=builder /app/packages/mpc-participant/dist ./packages/mpc-participant/dist
+COPY --from=builder /app/packages/mpc-participant/node_modules ./packages/mpc-participant/node_modules
+
 RUN mkdir -p /var/lib/writarc-mpc && chown -R node:node /app /var/lib/writarc-mpc
 
 USER node

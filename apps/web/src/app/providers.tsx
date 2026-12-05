@@ -17,22 +17,27 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from 'next-themes';
 import { useState, type ReactNode } from 'react';
 import { createConfig, http, WagmiProvider } from 'wagmi';
+import { injected } from 'wagmi/connectors';
 import { baseSepolia } from 'wagmi/chains';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
-const connectors = connectorsForWallets(
-  [
-    {
-      groupName: 'Recommended',
-      wallets: [injectedWallet, metaMaskWallet, rabbyWallet, coinbaseWallet],
-    },
-  ],
-  {
-    appName: 'Writarc',
-    projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || 'writarc-local-dev',
-  }
-);
+const wcProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
+const connectors =
+  wcProjectId || process.env.NODE_ENV !== 'production'
+    ? connectorsForWallets(
+        [
+          {
+            groupName: 'Recommended',
+            wallets: [injectedWallet, metaMaskWallet, rabbyWallet, coinbaseWallet],
+          },
+        ],
+        {
+          appName: 'Writarc',
+          projectId: wcProjectId || 'writarc-local-dev',
+        }
+      )
+    : [injected()];
 
 export const wagmiConfig = createConfig({
   chains: [baseSepolia],

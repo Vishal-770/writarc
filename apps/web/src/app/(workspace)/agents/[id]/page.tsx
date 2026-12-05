@@ -52,6 +52,18 @@ export default function AgentDetailPage() {
   const [selectedSignerId, setSelectedSignerId] = useState('');
   const [peer0Id, setPeer0Id] = useState('party-0-operator');
   const [peer1Id, setPeer1Id] = useState('party-1-cosigner');
+  const [peer0Endpoint, setPeer0Endpoint] = useState(() =>
+    process.env.NEXT_PUBLIC_MPC_PEER0_URL ||
+    (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+      ? 'http://127.0.0.1:4210'
+      : '')
+  );
+  const [peer1Endpoint, setPeer1Endpoint] = useState(() =>
+    process.env.NEXT_PUBLIC_MPC_PEER1_URL ||
+    (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+      ? 'http://127.0.0.1:4211'
+      : '')
+  );
   const [mpcAddr, setMpcAddr] = useState('');
   const [mpcFingerprint, setMpcFingerprint] = useState('');
   const [mpcChallengeSig, setMpcChallengeSig] = useState('');
@@ -213,8 +225,8 @@ export default function AgentDetailPage() {
         ? `${window.location.protocol}//${window.location.hostname}:4000`
         : window.location.origin
       : '');
-  const peer0Url = process.env.NEXT_PUBLIC_MPC_PEER0_URL || 'http://127.0.0.1:4210';
-  const peer1Url = process.env.NEXT_PUBLIC_MPC_PEER1_URL || 'http://127.0.0.1:4211';
+  const peer0Url = peer0Endpoint.trim() || '<peer0-url>';
+  const peer1Url = peer1Endpoint.trim() || '<peer1-url>';
   const connectorCmd = `writarc-connector mcp --profile ${profileSlug}`;
   const isWalletless = !agent.intentAddress && !agent.nativeAddress;
   const apiFlag = apiOrigin ? ` --api ${apiOrigin}` : '';
@@ -550,7 +562,17 @@ export default function AgentDetailPage() {
                 </div>
                 <p className="text-xs text-muted-foreground">Key epoch {signerProfile.keyEpoch}{ceremony ? ` · Ceremony expires ${new Date(ceremony.expiresAt).toLocaleString()}` : ''}</p>
                 {signerProfile.status === 'KEYGEN_RUNNING' && <>
-                  <p className="text-sm text-muted-foreground">Start both participant services first. For default local ports, use this command with the corresponding HMAC secrets set in your local environment.</p>
+                  <p className="text-sm text-muted-foreground">Start both independent participant services first, then enter their reachable local or private-network URLs to generate the exact CLI command.</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-1">
+                      <Label htmlFor="peer-0-url">Participant 1 URL</Label>
+                      <Input id="peer-0-url" value={peer0Endpoint} onChange={(e) => setPeer0Endpoint(e.target.value)} placeholder="http://127.0.0.1:4210" className="font-mono text-xs" />
+                    </div>
+                    <div className="grid gap-1">
+                      <Label htmlFor="peer-1-url">Participant 2 URL</Label>
+                      <Input id="peer-1-url" value={peer1Endpoint} onChange={(e) => setPeer1Endpoint(e.target.value)} placeholder="http://127.0.0.1:4211" className="font-mono text-xs" />
+                    </div>
+                  </div>
                   <div className="flex items-center justify-between gap-2 rounded bg-muted p-2"><code className="min-w-0 break-all text-xs">{keygenCommand}</code><CopyButton value={keygenCommand} /></div>
                 </>}
                 <ul className="divide-y rounded-md border">

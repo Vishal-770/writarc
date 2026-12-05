@@ -1,6 +1,6 @@
 # Agent Client Providers & MCP Connector
 
-The `@writarc/agent-connector` package exposes a local **MCP stdio server** (`packages/agent-connector/dist/cli.js mcp`) backed by a paired local profile (`~/.config/governed-workflows/profiles/<profile>.json`).
+The `@writarc/agent-connector` package exposes a local **MCP stdio server** (`writarc-connector mcp` or `packages/agent-connector/dist/cli.js mcp`) backed by a paired local profile (`~/.config/writarc/profiles/<profile>.json`).
 
 ## Local Machine Availability (Verified)
 
@@ -41,7 +41,7 @@ claude mcp add gwc-agent -- node "/absolute/path/to/writarc/packages/agent-conne
 
 ### Codex CLI (`~/.codex/config.toml`)
 ```toml
-[mcp_servers.gwc_agent]
+[mcp_servers.writarc]
 command = "node"
 args = ["/absolute/path/to/writarc/packages/agent-connector/dist/cli.js", "mcp", "--profile", "default"]
 ```

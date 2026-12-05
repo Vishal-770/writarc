@@ -338,6 +338,17 @@ export async function executeClaimedTask(
     const timer = setTimeout(() => controller.abort(), cfg.reasoningTimeoutMs);
     try {
       let adapter = reasoningAdapter;
+      if (!adapter && (profile.provider === 'CLAUDE_CODE' || profile.provider === 'CODEX')) {
+        const hasLocalKey = Boolean(secrets.privateKey && /^0x[0-9a-fA-F]{64}$/.test(secrets.privateKey));
+        const allowUnisolated =
+          process.env.WRITARC_ALLOW_UNISOLATED_REASONING === '1' ||
+          process.argv.includes('--allow-unisolated-reasoning');
+        if (hasLocalKey && !allowUnisolated) {
+          throw new Error(
+            'REASONING_ISOLATION_REQUIRED: Refusing to spawn external AI CLI subprocess in the same OS user/process that holds a local signing key. Run AI reasoning on a separate --walletless agent/OS user, or explicitly pass --allow-unisolated-reasoning (WRITARC_ALLOW_UNISOLATED_REASONING=1) if externally sandboxed.'
+          );
+        }
+      }
       if (!adapter && profile.provider === 'CLAUDE_CODE') {
         adapter = { evaluate: runClaudeCodeReasoning };
       } else if (!adapter && profile.provider === 'CODEX') {

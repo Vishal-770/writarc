@@ -275,6 +275,7 @@ function V3StudioInner({
   const [agents, setAgents] = useState<any[]>([]);
   const [contracts, setContracts] = useState<any[]>([]);
   const [connections, setConnections] = useState<any[]>([]);
+  const [wallets, setWallets] = useState<any[]>([]);
   const [graph, setGraph] = useState<GraphV3>(() => initialWorkflow.draftSource as GraphV3);
   const [layout, setLayout] = useState<Record<string, { x: number; y: number }>>(
     () => (initialWorkflow.layout as Record<string, { x: number; y: number }>) ?? {}
@@ -335,13 +336,14 @@ function V3StudioInner({
   const loadMeta = useCallback(async () => {
     setMetaError('');
     try {
-      const [regRes, actRes, agRes, ctRes, cnRes, acctRes] = await Promise.all([
+      const [regRes, actRes, agRes, ctRes, cnRes, acctRes, walRes] = await Promise.all([
         apiFetch('/node-registry'),
         apiFetch(`/activations?workspaceId=${wf.workspaceId}&workflowId=${workflowId}`),
         apiFetch(`/agents?workspaceId=${wf.workspaceId}`),
         apiFetch(`/contracts?workspaceId=${wf.workspaceId}`),
         apiFetch(`/connections?workspaceId=${wf.workspaceId}`),
         apiFetch(`/accounts?workspaceId=${wf.workspaceId}`),
+        apiFetch(`/wallets?workspaceId=${wf.workspaceId}`).catch(() => ({ wallets: [] })),
       ]);
       setRegistry(regRes.nodes ?? []);
       setActivations(actRes.activations ?? []);
@@ -349,6 +351,7 @@ function V3StudioInner({
       setContracts(ctRes.contracts ?? []);
       setConnections(cnRes.connections ?? []);
       setAccounts(acctRes.accounts ?? []);
+      setWallets(walRes.wallets ?? []);
     } catch (cause) {
       setMetaError(cause instanceof Error ? cause.message : 'Unable to load editor resources.');
     }
@@ -1841,6 +1844,27 @@ function V3StudioInner({
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Human Approver Address (H)</Label>
+              {wallets.filter((w) => w.status === 'VERIFIED').length > 0 && (
+                <Select
+                  value={wallets.find((w) => w.address?.toLowerCase() === String(graph.financial?.humanApprover ?? '').toLowerCase())?.address ?? ''}
+                  onValueChange={(v) => {
+                    if (!v) return;
+                    updateGraph((prev) => ({
+                      ...prev,
+                      financial: { ...(prev.financial ?? {}), humanApprover: v },
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select verified workspace wallet" /></SelectTrigger>
+                  <SelectContent>
+                    {wallets.filter((w) => w.status === 'VERIFIED').map((w) => (
+                      <SelectItem key={w.id} value={w.address}>
+                        {w.label} · {w.purpose} ({shortHex(w.address)})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <Input
                 value={graph.financial?.humanApprover ?? ''}
                 onChange={(e) =>
@@ -1849,13 +1873,40 @@ function V3StudioInner({
                     financial: { ...(prev.financial ?? {}), humanApprover: e.target.value },
                   }))
                 }
-                placeholder="0x..."
+                placeholder="0x... (verified human approver)"
                 className="h-8 text-xs font-mono"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label className="text-xs">Token Address (ERC-20)</Label>
+                {contracts.some((c) => (c.revisions?.length ?? 0) > 0) && (
+                  <Select
+                    value={
+                      contracts
+                        .flatMap((c) => (c.revisions ?? []).map((r: any) => ({ ...r, contractName: c.name })))
+                        .find((r) => r.address?.toLowerCase() === String(graph.financial?.token ?? '').toLowerCase())?.address ?? ''
+                    }
+                    onValueChange={(v) => {
+                      if (!v) return;
+                      updateGraph((prev) => ({
+                        ...prev,
+                        financial: { ...(prev.financial ?? {}), token: v },
+                      }));
+                    }}
+                  >
+                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select imported contract" /></SelectTrigger>
+                    <SelectContent>
+                      {contracts.flatMap((c) =>
+                        (c.revisions ?? []).map((r: any) => (
+                          <SelectItem key={r.id} value={r.address}>
+                            {c.name} ({shortHex(r.address)})
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                )}
                 <Input
                   value={graph.financial?.token ?? ''}
                   placeholder="0x... (ERC-20 token address)"

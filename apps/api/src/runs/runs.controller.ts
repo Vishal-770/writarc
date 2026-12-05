@@ -93,10 +93,10 @@ export class RunsController {
     private readonly notifications: NotificationsService
   ) {}
 
-  private async checkAgentInvokeRateLimit(activationId: string, agentId: string) {
+  private async checkAgentInvokeRateLimit(activationId: string, agentId: string, db: any = this.prisma) {
     const limit = getEnv().AGENT_INVOKE_RATE_LIMIT_PER_MIN;
     const cutoff = new Date(Date.now() - 60_000);
-    const recentCount = await this.prisma.run.count({
+    const recentCount = await db.run.count({
       where: {
         activationId,
         callerAgentId: agentId,
@@ -342,8 +342,6 @@ export class RunsController {
         message: 'Agent is not explicitly listed in trigger.agent allowedAgentIds',
       });
     }
-    await this.checkAgentInvokeRateLimit(activationId, req.agent.id);
-
     const callerIdentity = `agent:${req.agent.id}`;
     const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
 
@@ -438,6 +436,8 @@ export class RunsController {
     }
 
     const created = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`agent-invoke:${activationId}:${req.agent.id}`}))`;
+      await this.checkAgentInvokeRateLimit(activationId, req.agent.id, tx);
       const run = await tx.run.create({
         data: {
           workspaceId: activation.workspaceId,
@@ -807,18 +807,67 @@ export class RunsController {
         actionRuns: {
           orderBy: { actionIndex: 'asc' },
           include: {
-            intents: { include: { riskReview: true, approvals: true } },
+            intents: {
+              include: {
+                riskReview: true,
+                approvals: true,
+              },
+            },
             nativeOperations: { include: { txAttempts: true } },
           },
         },
         nodeRuns: {
-          include: { nodeAttempts: { orderBy: { attemptNo: 'asc' } } },
+          include: {
+            nodeAttempts: { orderBy: { attemptNo: 'asc' } },
+            agentTasks: {
+              select: {
+                id: true,
+                kind: true,
+                status: true,
+                failureCode: true,
+                generation: true,
+                deadline: true,
+                agentId: true,
+                createdAt: true,
+                updatedAt: true,
+              },
+              orderBy: { createdAt: 'asc' },
+            },
+          },
         },
         edgeStates: true,
       },
     });
     if (!run) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
-    return jsonSafe({ run });
+    const intentIds = run.actionRuns.flatMap((ar) => ar.intents.map((i) => i.id));
+    const signingSessions =
+      intentIds.length > 0
+        ? await this.prisma.signingSession.findMany({
+            where: { intentId: { in: intentIds } },
+            select: {
+              id: true,
+              intentId: true,
+              signerProfileId: true,
+              status: true,
+              attemptNo: true,
+              keyEpoch: true,
+              deadline: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: 'asc' },
+          })
+        : [];
+    const enrichedRun = {
+      ...run,
+      actionRuns: run.actionRuns.map((ar) => ({
+        ...ar,
+        intents: ar.intents.map((it) => ({
+          ...it,
+          signingSessions: signingSessions.filter((s) => s.intentId === it.id),
+        })),
+      })),
+    };
+    return jsonSafe({ run: enrichedRun });
   }
 
   @Post('runs/:id/cancel')
