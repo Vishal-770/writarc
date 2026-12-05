@@ -72,6 +72,7 @@ pnpm --filter @writarc/bloxchain-adapter test
 
 For API and Base Sepolia stage proofs, see the [V3 verification matrix](docs/workflow-v3-verification.md), [test matrix](docs/sponsor/test-matrix.md), and [verification status](docs/status.md).
 
+- [Configuration & Env Boundaries](docs/configuration.md), [Containerization](docs/containerization.md), and [Deployment Readiness](docs/deployment-readiness.md)
 - [Frontend guide](docs/frontend.md) and [agent connector guide](docs/providers/README.md)
 - [Bloxchain integration](docs/sponsor/integration.md), [deployments](docs/sponsor/deployments.md), and [qualification](docs/sponsor/qualification.md)
 - [MPC license review](docs/mpc/license-review.md) and [Bloxchain SDK feedback](FEEDBACK.md)
