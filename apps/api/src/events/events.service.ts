@@ -105,9 +105,15 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     if (fromBlock > safeHead) return { processedLogs: 0, runsCreated: 0 };
     const toBlock = fromBlock + 99n < safeHead ? fromBlock + 99n : safeHead;
 
+    const indexedArgs =
+      cfg.indexedFilter && typeof cfg.indexedFilter === 'object' && Object.keys(cfg.indexedFilter).length > 0
+        ? (cfg.indexedFilter as Record<string, unknown>)
+        : undefined;
+
     const logs = await this.chain.publicClient.getLogs({
       address: rev.address as Address,
       event: abiItem,
+      ...(indexedArgs ? { args: indexedArgs } : {}),
       fromBlock,
       toBlock,
     });
@@ -158,12 +164,44 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       const inputHash = keccak256(stringToHex(stableStringify(payload)));
       const idempotencyKey = `event:${log.transactionHash}:${log.logIndex}`;
 
+      const isProtected = act.version.protectedProfile === 'FINANCIAL_V1';
+      let dep: any = null;
+      if (isProtected) {
+        dep = act.deploymentId
+          ? await this.prisma.deployment.findUnique({
+              where: { id: act.deploymentId },
+              include: { account: true, bindings: true, run: true },
+            })
+          : await this.prisma.deployment.findFirst({
+              where: { versionId: act.versionId, state: 'ACTIVE' },
+              include: { account: true, bindings: true, run: true },
+              orderBy: { createdAt: 'desc' },
+            });
+        if (!dep || dep.state !== 'ACTIVE' || !dep.vaultAddress || dep.run) {
+          // One-run-per-vault: record ignored event and do not allocate another run
+          await this.prisma.eventInbox.create({
+            data: {
+              activationId: act.id,
+              chainId: 84532,
+              txHash: log.transactionHash!,
+              logIndex: log.logIndex!,
+              blockNumber: log.blockNumber!,
+              blockHash: log.blockHash!,
+              decoded: payload,
+              status: 'IGNORED_CONSUMED',
+            },
+          });
+          continue;
+        }
+      }
+
       await this.prisma.$transaction(async (tx) => {
         const run = await tx.run.create({
           data: {
             workspaceId: act.workspaceId,
             versionId: act.versionId,
             activationId: act.id,
+            deploymentId: dep?.id ?? null,
             mode: 'LIVE',
             triggerKind: 'trigger.blockchainEvent',
             initiatedBy: `event:${rev.address}`,
@@ -171,7 +209,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
             inputHash,
             invocationHash: inputHash,
             idempotencyKey,
-            status: 'QUEUED',
+            status: isProtected ? 'WAITING' : 'QUEUED',
             expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
           },
         });
@@ -198,7 +236,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
               nodeId: node.id,
               kind: node.kind,
               kindVersion: node.version,
-              status: isTrigger ? 'READY' : 'PENDING',
+              status: isTrigger ? (isProtected ? 'WAITING_AGENT' : 'READY') : 'PENDING',
             },
           });
           if (isTrigger) triggerNodeRunId = nr.id;
@@ -216,7 +254,25 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
             },
           });
         }
-        if (triggerNodeRunId) {
+        if (triggerNodeRunId && isProtected && dep) {
+          const proposerBinding = dep.bindings.find((b: any) => b.role === 'PROPOSER');
+          if (proposerBinding) {
+            const deploymentHash = keccak256(stringToHex(`${dep.chainId}:${dep.account.address}:${dep.vaultAddress}:${dep.policyHash}`));
+            const authInput = jsonSafe({ chainId: dep.chainId, deploymentHash, inputHash, activationId: act.id, versionId: act.versionId });
+            await tx.agentTask.create({
+              data: {
+                nodeRunId: triggerNodeRunId,
+                agentId: proposerBinding.agentId,
+                profileId: proposerBinding.profileId,
+                kind: 'AUTHORIZE_INVOCATION',
+                input: authInput,
+                inputHash: keccak256(stringToHex(stableStringify(authInput))),
+                status: 'PENDING',
+                deadline: new Date(Date.now() + 15 * 60 * 1000),
+              },
+            });
+          }
+        } else if (triggerNodeRunId) {
           await tx.job.create({
             data: {
               kind: 'EXECUTE_V3_NODE',

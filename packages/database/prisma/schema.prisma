@@ -39,6 +39,7 @@ model Workspace {
   invocations         Invocation[]
   contractConnections ContractConnection[]
   apiConnections      ApiConnection[]
+  walletLinks         WalletLink[]
 
   @@map("workspaces")
 }
@@ -152,6 +153,7 @@ model AgentPairing {
   candidateInstallationId  String?   @map("candidate_installation_id") @db.Uuid
   codeHash                 String    @unique @map("code_hash")
   challengeHash            String?   @map("challenge_hash")
+  challengePayload         Json?     @map("challenge_payload")
   candidateAddress         String?   @map("candidate_address")
   expiresAt                DateTime  @map("expires_at") @db.Timestamptz(6)
   consumedAt               DateTime? @map("consumed_at") @db.Timestamptz(6)
@@ -900,4 +902,24 @@ model EventInbox {
 
   @@unique([activationId, chainId, txHash, logIndex])
   @@map("event_inbox")
+}
+
+model WalletLink {
+  id                 String    @id @default(uuid()) @db.Uuid
+  workspaceId        String    @map("workspace_id") @db.Uuid
+  address            String
+  label              String
+  purpose            String
+  status             String    @default("PENDING")
+  challengeNonce     String?   @map("challenge_nonce")
+  challengeExpiresAt DateTime? @map("challenge_expires_at") @db.Timestamptz(6)
+  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz(6)
+  disabledAt         DateTime? @map("disabled_at") @db.Timestamptz(6)
+  agentId            String?   @map("agent_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace          Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([workspaceId, address, purpose])
+  @@map("wallet_links")
 }

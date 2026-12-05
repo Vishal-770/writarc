@@ -284,9 +284,17 @@ export class ContractsController {
       });
     }
 
+    const exactAbiItem = (rev.abi as any[]).find(
+      (i) => i.type === 'function' && toFunctionSignature(i) === fnDesc.signature
+    );
+    if (!exactAbiItem) {
+      throw new BadRequestException({ code: 'UNKNOWN_FUNCTION', message: 'Exact ABI item not found' });
+    }
+    const singleAbi = [exactAbiItem] as unknown as Abi;
+
     const block = await this.chain.publicClient.getBlock({ blockTag: 'latest' });
     const data = encodeFunctionData({
-      abi: rev.abi as unknown as Abi,
+      abi: singleAbi,
       functionName: fnDesc.name,
       args: parsed.args,
     });
@@ -296,7 +304,7 @@ export class ContractsController {
       blockNumber: block.number,
     });
     const decoded = decodeFunctionResult({
-      abi: rev.abi as unknown as Abi,
+      abi: singleAbi,
       functionName: fnDesc.name,
       data: (callRes.data ?? '0x') as Hex,
     });
@@ -330,9 +338,17 @@ export class ContractsController {
       throw new BadRequestException({ code: 'UNKNOWN_FUNCTION', message: 'Signature not found in ABI' });
     }
 
+    const exactAbiItem = (rev.abi as any[]).find(
+      (i) => i.type === 'function' && toFunctionSignature(i) === fnDesc.signature
+    );
+    if (!exactAbiItem) {
+      throw new BadRequestException({ code: 'UNKNOWN_FUNCTION', message: 'Exact ABI item not found' });
+    }
+    const singleAbi = [exactAbiItem] as unknown as Abi;
+
     const block = await this.chain.publicClient.getBlock({ blockTag: 'latest' });
     const calldata = encodeFunctionData({
-      abi: rev.abi as unknown as Abi,
+      abi: singleAbi,
       functionName: fnDesc.name,
       args: parsed.args,
     });
@@ -348,7 +364,7 @@ export class ContractsController {
       let decoded: unknown = callRes.data ?? '0x';
       if ((fnDesc.outputs ?? []).length > 0 && callRes.data) {
         decoded = decodeFunctionResult({
-          abi: rev.abi as unknown as Abi,
+          abi: singleAbi,
           functionName: fnDesc.name,
           data: callRes.data,
         });
@@ -437,5 +453,17 @@ export class ContractsController {
       count: rawLogs.length,
       logs: decodedLogs,
     });
+  }
+
+  @Post('contracts/:id/archive')
+  async archive(@Param('id') id: string, @Req() req: any) {
+    const conn = await this.prisma.contractConnection.findUnique({ where: { id } });
+    if (!conn) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Contract not found' });
+    await this.assertMember(conn.workspaceId, req.user.id, true);
+    const updated = await this.prisma.contractConnection.update({
+      where: { id },
+      data: { archivedAt: new Date() },
+    });
+    return jsonSafe({ contract: updated });
   }
 }

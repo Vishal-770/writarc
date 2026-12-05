@@ -72,6 +72,14 @@ const invokeActivationSchema = z.object({
   input: z.record(z.unknown()).default({}),
   idempotencyKey: z.string().min(1).max(128),
   mode: z.enum(['LIVE', 'TEST']).default('LIVE'),
+  deploymentId: z.string().uuid().optional(),
+  invocationProof: z
+    .object({
+      nonce: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+      deadline: z.string().regex(/^[0-9]+$/),
+      signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+    })
+    .optional(),
 });
 
 @Controller()
@@ -94,14 +102,22 @@ export class RunsController {
 
     const dep = await this.prisma.deployment.findUnique({
       where: { id: deploymentId },
-      include: { version: true, account: true, bindings: true, run: true },
+      include: { version: true, account: true, bindings: { include: { agent: true } }, run: true },
     });
     if (!dep || dep.state !== 'ACTIVE' || !dep.vaultAddress) {
       throw new BadRequestException({ code: 'E_NOT_ACTIVE', message: 'Deployment is not ACTIVE' });
     }
+    if (dep.workspaceId !== req.agent.workspaceId) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Deployment not found' });
+    }
     const proposerBinding = dep.bindings.find((b) => b.role === 'PROPOSER');
     if (!proposerBinding || proposerBinding.agentId !== req.agent.id) {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Agent not bound as PROPOSER' });
+    }
+
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    if (BigInt(parsed.deadline) < nowSec) {
+      throw new BadRequestException({ code: 'INVOCATION_EXPIRED', message: 'Invocation signature deadline expired' });
     }
 
     const sortedAmounts = Object.keys(parsed.amounts)
@@ -109,6 +125,50 @@ export class RunsController {
       .map((k) => `${k}:${parsed.amounts[k]}`)
       .join(',');
     const inputHash = keccak256(stringToHex(`${parsed.idempotencyKey}:${sortedAmounts}`));
+
+    const expectedRequester = (proposerBinding.agent?.nativeAddress || proposerBinding.signerAddress).toLowerCase();
+    const host = req?.get?.('host') ?? req?.headers?.host;
+    const proto = req?.headers?.['x-forwarded-proto'] || req?.protocol || 'http';
+    const requestOrigin = host ? `${proto}://${host}` : `http://${getEnv().API_HOST}:${getEnv().API_PORT}`;
+    const deploymentHash = keccak256(
+      stringToHex(`${dep.chainId}:${dep.account.address}:${dep.vaultAddress}:${dep.policyHash}`)
+    );
+
+    let recoveredInvoker: Address;
+    try {
+      recoveredInvoker = await recoverTypedDataAddress({
+        domain: {
+          name: 'GovernedAgentConnector',
+          version: '1',
+          chainId: dep.chainId,
+          salt: keccak256(toBytes(requestOrigin)),
+        },
+        types: {
+          InvokeWorkflow: [
+            { name: 'deploymentHash', type: 'bytes32' },
+            { name: 'inputHash', type: 'bytes32' },
+            { name: 'nonce', type: 'bytes32' },
+            { name: 'deadline', type: 'uint256' },
+          ],
+        },
+        primaryType: 'InvokeWorkflow',
+        message: {
+          deploymentHash,
+          inputHash,
+          nonce: parsed.nonce as Hex,
+          deadline: BigInt(parsed.deadline),
+        },
+        signature: parsed.signature as Hex,
+      });
+    } catch {
+      throw new ForbiddenException({ code: 'INVALID_INVOCATION_PROOF', message: 'Malformed invocation signature' });
+    }
+    if (recoveredInvoker.toLowerCase() !== expectedRequester) {
+      throw new ForbiddenException({
+        code: 'INVALID_INVOCATION_PROOF',
+        message: `Invocation signer ${recoveredInvoker} does not match expected proposer ${expectedRequester}`,
+      });
+    }
 
     if (dep.run) {
       if (dep.run.idempotencyKey === parsed.idempotencyKey && dep.run.inputHash === inputHash) {
@@ -234,10 +294,10 @@ export class RunsController {
     if (!activation.enabled) {
       throw new BadRequestException({ code: 'ACTIVATION_DISABLED', message: 'Activation is disabled' });
     }
-    if (activation.version.protectedProfile !== 'NONE') {
+    if (activation.version.protectedProfile === 'CUSTOM_GATE') {
       throw new BadRequestException({
-        code: 'E_PROTECTED_PATH_REQUIRED',
-        message: 'Protected workflows require signed proposer proof and deployment path',
+        code: 'E_UNSUPPORTED_PROFILE',
+        message: 'CUSTOM_GATE profile requires Stage E',
       });
     }
 
@@ -250,6 +310,70 @@ export class RunsController {
 
     const callerIdentity = `agent:${req.agent.id}`;
     const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
+
+    let dep: any = null;
+    let chainRunId: Hex | null = null;
+    let requiresDeferredAuth = false;
+
+    if (activation.version.protectedProfile === 'FINANCIAL_V1') {
+      const targetDepId = parsed.deploymentId ?? activation.deploymentId;
+      dep = targetDepId
+        ? await this.prisma.deployment.findUnique({
+            where: { id: targetDepId },
+            include: { account: true, bindings: { include: { agent: true } }, run: true },
+          })
+        : await this.prisma.deployment.findFirst({
+            where: { versionId: activation.versionId, state: 'ACTIVE' },
+            include: { account: true, bindings: { include: { agent: true } }, run: true },
+            orderBy: { createdAt: 'desc' },
+          });
+      if (!dep || dep.workspaceId !== activation.workspaceId || dep.versionId !== activation.versionId || dep.state !== 'ACTIVE' || !dep.vaultAddress) {
+        throw new BadRequestException({ code: 'DEPLOYMENT_UNVERIFIED', message: 'Active verified financial deployment required' });
+      }
+      const proposerBinding = dep.bindings.find((b: any) => b.role === 'PROPOSER');
+      if (!proposerBinding) {
+        throw new BadRequestException({ code: 'MISSING_PROPOSER', message: 'Deployment missing PROPOSER binding' });
+      }
+      if (dep.run) {
+        if (dep.run.idempotencyKey === parsed.idempotencyKey && dep.run.inputHash === inputHash) {
+          return jsonSafe({ ok: true, runId: dep.run.id, status: dep.run.status, accepted: true, deduplicated: true });
+        }
+        throw new ConflictException({ code: 'E_RUN_EXISTS', message: 'Single run per deployment already exists' });
+      }
+      if (parsed.invocationProof) {
+        if (BigInt(parsed.invocationProof.deadline) < BigInt(Math.floor(Date.now() / 1000))) {
+          throw new BadRequestException({ code: 'INVOCATION_EXPIRED', message: 'Invocation proof expired' });
+        }
+        const host = req?.get?.('host') ?? req?.headers?.host;
+        const proto = req?.headers?.['x-forwarded-proto'] || req?.protocol || 'http';
+        const requestOrigin = host ? `${proto}://${host}` : `http://${getEnv().API_HOST}:${getEnv().API_PORT}`;
+        const deploymentHash = keccak256(stringToHex(`${dep.chainId}:${dep.account.address}:${dep.vaultAddress}:${dep.policyHash}`));
+        const expectedRequester = (proposerBinding.agent?.nativeAddress || proposerBinding.signerAddress).toLowerCase();
+        let recovered: Address;
+        try {
+          recovered = await recoverTypedDataAddress({
+            domain: { name: 'GovernedAgentConnector', version: '1', chainId: dep.chainId, salt: keccak256(toBytes(requestOrigin)) },
+            types: { InvokeWorkflow: [{ name: 'deploymentHash', type: 'bytes32' }, { name: 'inputHash', type: 'bytes32' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint256' }] },
+            primaryType: 'InvokeWorkflow',
+            message: { deploymentHash, inputHash, nonce: parsed.invocationProof.nonce as Hex, deadline: BigInt(parsed.invocationProof.deadline) },
+            signature: parsed.invocationProof.signature as Hex,
+          });
+        } catch {
+          throw new ForbiddenException({ code: 'INVALID_INVOCATION_PROOF', message: 'Malformed invocation proof' });
+        }
+        if (recovered.toLowerCase() !== expectedRequester) {
+          throw new ForbiddenException({ code: 'INVALID_INVOCATION_PROOF', message: 'Invocation signer does not match PROPOSER' });
+        }
+      } else {
+        requiresDeferredAuth = true;
+      }
+      const vaultAbi = loadVaultAbi();
+      chainRunId = (await this.chain.publicClient.readContract({
+        address: dep.vaultAddress as Address,
+        abi: vaultAbi,
+        functionName: 'runId',
+      })) as Hex;
+    }
 
     const existingInv = await this.prisma.invocation.findUnique({
       where: {
@@ -283,15 +407,17 @@ export class RunsController {
           workspaceId: activation.workspaceId,
           versionId: activation.versionId,
           activationId: activation.id,
+          deploymentId: dep?.id ?? null,
+          chainRunId,
           callerAgentId: req.agent.id,
           mode: 'LIVE',
           triggerKind: plan.triggerKind,
           initiatedBy: `agent:${req.agent.id}`,
           input: jsonSafe(parsed.input),
           inputHash,
-          invocationHash: inputHash,
+          invocationHash: parsed.invocationProof ? sha256Hex(parsed.invocationProof.signature) : inputHash,
           idempotencyKey: parsed.idempotencyKey,
-          status: 'QUEUED',
+          status: requiresDeferredAuth ? 'WAITING' : 'QUEUED',
           expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
         },
       });
@@ -315,7 +441,7 @@ export class RunsController {
             nodeId: node.id,
             kind: node.kind,
             kindVersion: node.version,
-            status: isTrigger ? 'READY' : 'PENDING',
+            status: isTrigger ? (requiresDeferredAuth ? 'WAITING_AGENT' : 'READY') : 'PENDING',
           },
         });
         if (isTrigger) triggerNodeRunId = nr.id;
@@ -333,7 +459,23 @@ export class RunsController {
           },
         });
       }
-      if (triggerNodeRunId) {
+      if (triggerNodeRunId && requiresDeferredAuth && dep) {
+        const proposerBinding = dep.bindings.find((b: any) => b.role === 'PROPOSER');
+        const deploymentHash = keccak256(stringToHex(`${dep.chainId}:${dep.account.address}:${dep.vaultAddress}:${dep.policyHash}`));
+        const authInput = jsonSafe({ chainId: dep.chainId, deploymentHash, inputHash, activationId: activation.id, versionId: activation.versionId });
+        await tx.agentTask.create({
+          data: {
+            nodeRunId: triggerNodeRunId,
+            agentId: proposerBinding.agentId,
+            profileId: proposerBinding.profileId,
+            kind: 'AUTHORIZE_INVOCATION',
+            input: authInput,
+            inputHash: keccak256(stringToHex(stableStringify(authInput))),
+            status: 'PENDING',
+            deadline: new Date(Date.now() + 15 * 60 * 1000),
+          },
+        });
+      } else if (triggerNodeRunId) {
         await tx.job.create({
           data: {
             kind: 'EXECUTE_V3_NODE',
@@ -375,16 +517,80 @@ export class RunsController {
     if (!activation.enabled && parsed.mode === 'LIVE') {
       throw new BadRequestException({ code: 'ACTIVATION_DISABLED', message: 'Activation is disabled' });
     }
-    if (activation.version.protectedProfile !== 'NONE') {
+    if (activation.version.protectedProfile === 'CUSTOM_GATE') {
       throw new BadRequestException({
-        code: 'E_PROTECTED_PATH_REQUIRED',
-        message: 'Protected workflows require signed proposer proof and deployment path',
+        code: 'E_UNSUPPORTED_PROFILE',
+        message: 'CUSTOM_GATE profile requires Stage E',
       });
     }
 
     const plan = activation.version.executionPlan as unknown as CompiledGraphPlan;
     const callerIdentity = `user:${req.user.id}`;
     const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
+
+    let dep: any = null;
+    let chainRunId: Hex | null = null;
+    let requiresDeferredAuth = false;
+
+    if (activation.version.protectedProfile === 'FINANCIAL_V1' && parsed.mode === 'LIVE') {
+      const targetDepId = parsed.deploymentId ?? activation.deploymentId;
+      dep = targetDepId
+        ? await this.prisma.deployment.findUnique({
+            where: { id: targetDepId },
+            include: { account: true, bindings: { include: { agent: true } }, run: true },
+          })
+        : await this.prisma.deployment.findFirst({
+            where: { versionId: activation.versionId, state: 'ACTIVE' },
+            include: { account: true, bindings: { include: { agent: true } }, run: true },
+            orderBy: { createdAt: 'desc' },
+          });
+      if (!dep || dep.workspaceId !== activation.workspaceId || dep.versionId !== activation.versionId || dep.state !== 'ACTIVE' || !dep.vaultAddress) {
+        throw new BadRequestException({ code: 'DEPLOYMENT_UNVERIFIED', message: 'Active verified financial deployment required' });
+      }
+      const proposerBinding = dep.bindings.find((b: any) => b.role === 'PROPOSER');
+      if (!proposerBinding) {
+        throw new BadRequestException({ code: 'MISSING_PROPOSER', message: 'Deployment missing PROPOSER binding' });
+      }
+      if (dep.run) {
+        if (dep.run.idempotencyKey === parsed.idempotencyKey && dep.run.inputHash === inputHash) {
+          return jsonSafe({ ok: true, runId: dep.run.id, status: dep.run.status, accepted: true, deduplicated: true });
+        }
+        throw new ConflictException({ code: 'E_RUN_EXISTS', message: 'Single run per deployment already exists' });
+      }
+      if (parsed.invocationProof) {
+        if (BigInt(parsed.invocationProof.deadline) < BigInt(Math.floor(Date.now() / 1000))) {
+          throw new BadRequestException({ code: 'INVOCATION_EXPIRED', message: 'Invocation proof expired' });
+        }
+        const host = req?.get?.('host') ?? req?.headers?.host;
+        const proto = req?.headers?.['x-forwarded-proto'] || req?.protocol || 'http';
+        const requestOrigin = host ? `${proto}://${host}` : `http://${getEnv().API_HOST}:${getEnv().API_PORT}`;
+        const deploymentHash = keccak256(stringToHex(`${dep.chainId}:${dep.account.address}:${dep.vaultAddress}:${dep.policyHash}`));
+        const expectedRequester = (proposerBinding.agent?.nativeAddress || proposerBinding.signerAddress).toLowerCase();
+        let recovered: Address;
+        try {
+          recovered = await recoverTypedDataAddress({
+            domain: { name: 'GovernedAgentConnector', version: '1', chainId: dep.chainId, salt: keccak256(toBytes(requestOrigin)) },
+            types: { InvokeWorkflow: [{ name: 'deploymentHash', type: 'bytes32' }, { name: 'inputHash', type: 'bytes32' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint256' }] },
+            primaryType: 'InvokeWorkflow',
+            message: { deploymentHash, inputHash, nonce: parsed.invocationProof.nonce as Hex, deadline: BigInt(parsed.invocationProof.deadline) },
+            signature: parsed.invocationProof.signature as Hex,
+          });
+        } catch {
+          throw new ForbiddenException({ code: 'INVALID_INVOCATION_PROOF', message: 'Malformed invocation proof' });
+        }
+        if (recovered.toLowerCase() !== expectedRequester) {
+          throw new ForbiddenException({ code: 'INVALID_INVOCATION_PROOF', message: 'Invocation signer does not match PROPOSER' });
+        }
+      } else {
+        requiresDeferredAuth = true;
+      }
+      const vaultAbi = loadVaultAbi();
+      chainRunId = (await this.chain.publicClient.readContract({
+        address: dep.vaultAddress as Address,
+        abi: vaultAbi,
+        functionName: 'runId',
+      })) as Hex;
+    }
 
     const existingInv = await this.prisma.invocation.findUnique({
       where: {
@@ -418,14 +624,16 @@ export class RunsController {
           workspaceId: activation.workspaceId,
           versionId: activation.versionId,
           activationId: activation.id,
+          deploymentId: dep?.id ?? null,
+          chainRunId,
           mode: parsed.mode,
           triggerKind: plan.triggerKind,
           initiatedBy: req.user.walletAddress,
           input: jsonSafe(parsed.input),
           inputHash,
-          invocationHash: inputHash,
+          invocationHash: parsed.invocationProof ? sha256Hex(parsed.invocationProof.signature) : inputHash,
           idempotencyKey: parsed.idempotencyKey,
-          status: 'QUEUED',
+          status: requiresDeferredAuth ? 'WAITING' : 'QUEUED',
           expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
         },
       });
@@ -451,7 +659,7 @@ export class RunsController {
             nodeId: node.id,
             kind: node.kind,
             kindVersion: node.version,
-            status: isTrigger ? 'READY' : 'PENDING',
+            status: isTrigger ? (requiresDeferredAuth ? 'WAITING_AGENT' : 'READY') : 'PENDING',
           },
         });
         if (isTrigger) triggerNodeRunId = nr.id;
@@ -471,7 +679,23 @@ export class RunsController {
         });
       }
 
-      if (triggerNodeRunId) {
+      if (triggerNodeRunId && requiresDeferredAuth && dep) {
+        const proposerBinding = dep.bindings.find((b: any) => b.role === 'PROPOSER');
+        const deploymentHash = keccak256(stringToHex(`${dep.chainId}:${dep.account.address}:${dep.vaultAddress}:${dep.policyHash}`));
+        const authInput = jsonSafe({ chainId: dep.chainId, deploymentHash, inputHash, activationId: activation.id, versionId: activation.versionId });
+        await tx.agentTask.create({
+          data: {
+            nodeRunId: triggerNodeRunId,
+            agentId: proposerBinding.agentId,
+            profileId: proposerBinding.profileId,
+            kind: 'AUTHORIZE_INVOCATION',
+            input: authInput,
+            inputHash: keccak256(stringToHex(stableStringify(authInput))),
+            status: 'PENDING',
+            deadline: new Date(Date.now() + 15 * 60 * 1000),
+          },
+        });
+      } else if (triggerNodeRunId) {
         await tx.job.create({
           data: {
             kind: 'EXECUTE_V3_NODE',
@@ -531,7 +755,7 @@ export class RunsController {
   }
 
   @Get('runs/:id')
-  async getRun(@Param('id') id: string, @Req() req: any) {
+  async getRun(@Param('id') id: string) {
     const run = await this.prisma.run.findUnique({
       where: { id },
       include: {
@@ -552,6 +776,66 @@ export class RunsController {
     });
     if (!run) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
     return jsonSafe({ run });
+  }
+
+  @Post('runs/:id/cancel')
+  @UseGuards(SessionGuard)
+  async cancelRun(@Param('id') id: string, @Req() req: any) {
+    const run = await this.prisma.run.findUnique({ where: { id } });
+    if (!run) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
+    const member = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId: run.workspaceId, userId: req.user.id } },
+    });
+    if (!member || member.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
+    }
+    const res = await this.runs.cancelV3Run(id);
+    return jsonSafe(res);
+  }
+
+  @Post('runs/:id/retry')
+  @UseGuards(SessionGuard)
+  async retryRunNode(@Param('id') id: string, @Body() body: { nodeId: string }, @Req() req: any) {
+    const run = await this.prisma.run.findUnique({ where: { id } });
+    if (!run) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
+    const member = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId: run.workspaceId, userId: req.user.id } },
+    });
+    if (!member || member.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Run not found' });
+    }
+    const res = await this.runs.retryV3Node(id, String(body?.nodeId ?? ''));
+    if (!res.ok) {
+      throw new BadRequestException({ code: res.code, message: res.message });
+    }
+    return jsonSafe(res);
+  }
+
+  @Post('runs/test-node')
+  @UseGuards(SessionGuard)
+  async testNode(
+    @Body()
+    body: {
+      workspaceId: string;
+      node: { id: string; kind: string; version?: number; config: Record<string, any> };
+      upstreamOutputs?: Record<string, Record<string, Json>>;
+      triggerInput?: Json;
+    },
+    @Req() req: any
+  ) {
+    const member = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId: body.workspaceId, userId: req.user.id } },
+    });
+    if (!member || member.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workspace not found' });
+    }
+    const outcome = await this.runs.testV3Node(
+      body.workspaceId,
+      body.node,
+      body.upstreamOutputs ?? {},
+      body.triggerInput ?? {}
+    );
+    return jsonSafe({ previewOnly: true, outcome });
   }
 
   @Post('tasks/:id/complete')
@@ -590,6 +874,58 @@ export class RunsController {
     const completeScope = `task:complete/${task.kind}`;
     if (!req.agentScopes.includes(completeScope)) {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: `Missing scope ${completeScope}` });
+    }
+
+    if (task.kind === 'AUTHORIZE_INVOCATION') {
+      const taskInput = (task.input as Record<string, any>) ?? {};
+      const res = body.result ?? {};
+      if (!res.signature || !res.nonce || !res.deadline) {
+        throw new BadRequestException({ code: 'INVALID_INVOCATION_PROOF', message: 'nonce, deadline, and signature are required' });
+      }
+      if (BigInt(res.deadline) < BigInt(Math.floor(Date.now() / 1000))) {
+        throw new BadRequestException({ code: 'INVOCATION_EXPIRED', message: 'Invocation proof expired' });
+      }
+      const nrRun = await this.prisma.run.findUnique({
+        where: { id: task.nodeRun.runId },
+        include: { deployment: { include: { bindings: { include: { agent: true } } } } },
+      });
+      const proposerBinding = nrRun?.deployment?.bindings.find((b) => b.role === 'PROPOSER');
+      if (!proposerBinding) {
+        throw new BadRequestException({ code: 'MISSING_PROPOSER', message: 'Missing PROPOSER binding' });
+      }
+      const host = req?.get?.('host') ?? req?.headers?.host;
+      const proto = req?.headers?.['x-forwarded-proto'] || req?.protocol || 'http';
+      const requestOrigin = host ? `${proto}://${host}` : `http://${getEnv().API_HOST}:${getEnv().API_PORT}`;
+      const expectedRequester = (proposerBinding.agent?.nativeAddress || proposerBinding.signerAddress).toLowerCase();
+      const recovered = await recoverTypedDataAddress({
+        domain: { name: 'GovernedAgentConnector', version: '1', chainId: Number(taskInput.chainId ?? 84532), salt: keccak256(toBytes(requestOrigin)) },
+        types: { InvokeWorkflow: [{ name: 'deploymentHash', type: 'bytes32' }, { name: 'inputHash', type: 'bytes32' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint256' }] },
+        primaryType: 'InvokeWorkflow',
+        message: {
+          deploymentHash: taskInput.deploymentHash as Hex,
+          inputHash: taskInput.inputHash as Hex,
+          nonce: res.nonce as Hex,
+          deadline: BigInt(res.deadline),
+        },
+        signature: res.signature as Hex,
+      });
+      if (recovered.toLowerCase() !== expectedRequester) {
+        throw new ForbiddenException({ code: 'INVALID_INVOCATION_PROOF', message: 'Recovered signer does not match PROPOSER' });
+      }
+      await this.prisma.agentTask.update({
+        where: { id },
+        data: { status: 'COMPLETED', resultHash: sha256Hex(res.signature) },
+      });
+      await this.runs.completeV3NodeAndAdvance(task.nodeRunId, {
+        input: (nrRun?.input ?? {}) as Json,
+        invocation: {
+          kind: nrRun?.triggerKind === 'trigger.blockchainEvent' ? 'blockchainEvent' : 'manual',
+          runId: task.nodeRunId,
+          authorizedBy: recovered.toLowerCase(),
+          receivedAt: new Date().toISOString(),
+        },
+      });
+      return { ok: true, status: 'COMPLETED' };
     }
 
     if (task.kind === 'CONNECTION_TEST') {
@@ -736,6 +1072,12 @@ export class RunsController {
           await tx.actionRun.update({ where: { id: ar.id }, data: { status: 'DENIED' } });
         });
         await this.runs.refreshRunStatus(ar.runId);
+        const parentV3 = await this.prisma.nodeRun.findFirst({
+          where: { actionRunId: ar.id, kind: 'chain.protectedPayment' },
+        });
+        if (parentV3) {
+          await this.runs.failV3Node(parentV3.id, ar.runId, parentV3.nodeId, parentV3.attempts || 1, 0n, parentV3.inputRef ?? {}, 'RISK_DENIED', reason);
+        }
         return { ok: true, nextState: 'DENIED' };
       }
 
@@ -1287,6 +1629,21 @@ export class RunsController {
       await tx.approval.update({ where: { id }, data: { status: 'DECLINED' } });
       await tx.actionRun.update({ where: { id: approval.intent.actionRunId }, data: { status: 'DENIED' } });
     });
+    const parentV3 = await this.prisma.nodeRun.findFirst({
+      where: { actionRunId: approval.intent.actionRunId, kind: 'chain.protectedPayment' },
+    });
+    if (parentV3) {
+      await this.runs.failV3Node(
+        parentV3.id,
+        approval.intent.actionRun.runId,
+        parentV3.nodeId,
+        parentV3.attempts || 1,
+        0n,
+        parentV3.inputRef ?? {},
+        'HUMAN_DECLINED',
+        'Human approver declined protected operation'
+      );
+    }
     await this.runs.refreshRunStatus(approval.intent.actionRun.runId);
     return { ok: true, status: 'DECLINED' };
   }

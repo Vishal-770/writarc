@@ -12,6 +12,7 @@ import {
   stringToHex,
   toBytes,
   toFunctionSelector,
+  toFunctionSignature,
   type Abi,
   type Address,
   type Hex,
@@ -28,6 +29,7 @@ import {
 } from '@gwc/policy-ir';
 import { stableStringify } from '@gwc/compiler';
 import {
+  getNodeDefinition,
   resolveBinding,
   type Binding,
   type CompiledGraphPlan,
@@ -152,7 +154,13 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     const policy = dep.version.policy as any;
     const actionPolicy = (policy.actions as any[])[ar.actionIndex];
     const inputAmounts = (ar.run.input as Record<string, string>) ?? {};
-    const amountStr = inputAmounts[ar.actionId];
+    let amountStr = inputAmounts[ar.actionId];
+    if (!amountStr) {
+      const parentV3 = await this.prisma.nodeRun.findFirst({
+        where: { actionRunId: ar.id, kind: 'chain.protectedPayment' },
+      });
+      amountStr = (parentV3?.inputRef as any)?.amountBaseUnits;
+    }
     if (!amountStr) throw new Error(`Missing requested amount for action ${ar.actionId}`);
 
     const vaultAddr = dep.vaultAddress as Address;
@@ -383,6 +391,28 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
 
     if (succeeded) {
       await this.unlockReadyDependents(op.actionRun.runId);
+      const parentV3 = await this.prisma.nodeRun.findFirst({
+        where: { actionRunId: op.actionRunId, kind: 'chain.protectedPayment' },
+      });
+      if (parentV3) {
+        const parentInput = (parentV3.inputRef as Record<string, any>) ?? {};
+        const policyObj = (dep.version.policy as Record<string, any>) ?? {};
+        const actionPolicy = ((policyObj.actions as any[]) ?? [])[op.actionRun.actionIndex] ?? {};
+        await this.completeV3NodeAndAdvance(parentV3.id, {
+          policyHash: dep.policyHash,
+          runId: op.actionRun.run.chainRunId ?? op.actionRun.runId,
+          actionId: op.actionRun.actionId,
+          actionIndex: op.actionRun.actionIndex,
+          amountBaseUnits: parentInput.amountBaseUnits ?? '0',
+          token: policyObj.token ?? '',
+          recipient: actionPolicy.recipient ?? '',
+          intentHash: parentInput.intentHash ?? null,
+          nativeOperationId: op.id,
+          txHash: attempt.txHash,
+          blockNumber: outcome.blockNumber?.toString() ?? null,
+          settled: true,
+        });
+      }
       await this.notifications
         .enqueueWorkspaceEvent({
           workspaceId: op.actionRun.run.workspaceId,
@@ -396,6 +426,22 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         })
         .catch(() => undefined);
     } else {
+      const parentV3 = await this.prisma.nodeRun.findFirst({
+        where: { actionRunId: op.actionRunId, kind: 'chain.protectedPayment' },
+      });
+      if (parentV3) {
+        const errCode = outcome.innerOutcomes[0]?.failure?.errorName ?? 'NATIVE_EXECUTION_FAILED';
+        await this.failV3Node(
+          parentV3.id,
+          op.actionRun.runId,
+          parentV3.nodeId,
+          parentV3.attempts || 1,
+          0n,
+          parentV3.inputRef ?? {},
+          errCode,
+          `Protected settlement failed (${errCode})`
+        );
+      }
       await this.notifications
         .enqueueWorkspaceEvent({
           workspaceId: op.actionRun.run.workspaceId,
@@ -421,6 +467,10 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!run || !run.deployment) return;
+    if (run.deployment.version.schemaVersion === 3) {
+      // V3 DAG edge progression handles downstream protectedPayment nodes
+      return;
+    }
     const ir = run.deployment.version.normalizedIr as any;
     let completedMask = 0n;
     for (const ar of run.actionRuns) {
@@ -450,8 +500,29 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async refreshRunStatus(runId: string) {
-    const actionRuns = await this.prisma.actionRun.findMany({ where: { runId } });
-    const status = deriveRunStatus(actionRuns.map((a) => a.status as ActionStatus));
+    const run = await this.prisma.run.findUnique({
+      where: { id: runId },
+      include: { version: true, nodeRuns: true, actionRuns: true },
+    });
+    if (!run) return;
+    if (run.version?.schemaVersion === 3) {
+      const topNodes = run.nodeRuns.filter((n) => !n.nodeId.includes('/'));
+      if (topNodes.some((n) => n.status === 'FAILED')) {
+        await this.prisma.run.update({ where: { id: runId }, data: { status: 'FAILED' } });
+        return;
+      }
+      if (topNodes.length > 0 && topNodes.every((n) => ['SUCCEEDED', 'SKIPPED', 'CANCELLED'].includes(n.status))) {
+        await this.prisma.run.update({ where: { id: runId }, data: { status: 'COMPLETED' } });
+        return;
+      }
+      if (topNodes.some((n) => ['WAITING', 'WAITING_AGENT', 'WAITING_TIMER', 'WAITING_HUMAN', 'WAITING_MPC'].includes(n.status))) {
+        await this.prisma.run.update({ where: { id: runId }, data: { status: 'WAITING' } });
+        return;
+      }
+      await this.prisma.run.update({ where: { id: runId }, data: { status: 'RUNNING' } });
+      return;
+    }
+    const status = deriveRunStatus(run.actionRuns.map((a) => a.status as ActionStatus));
     await this.prisma.run.update({ where: { id: runId }, data: { status } });
   }
 
@@ -469,6 +540,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!nr || !nr.run.version) return;
+    const runVersion = nr.run.version;
     if (nr.run.status === 'CANCELLED' || nr.run.status === 'STOPPED' || nr.run.status === 'FAILED') {
       await this.prisma.nodeRun.update({
         where: { id: nr.id },
@@ -514,6 +586,12 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    // Protected Financial Payment (bridges V3 DAG into proven ActionRun + 6-stage Bloxchain pipeline)
+    if (nr.kind === 'chain.protectedPayment') {
+      await this.dispatchV3ProtectedPayment(nr, compiledNode, upstreamOutputs, fence);
+      return;
+    }
+
     // Durable timer node (flow.wait)
     if (nr.kind === 'flow.wait' && !isResume) {
       const cfg = compiledNode.config as Record<string, any>;
@@ -556,44 +634,68 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     }
 
     let outcome: NodeOutcome<Json>;
-    try {
+    const timeoutMs = Math.max(500, Math.min(300_000, Number(compiledNode.settings?.timeoutMs ?? 30_000)));
+    const executeBody = async (): Promise<NodeOutcome<Json>> => {
       if (nr.kind === 'flow.wait' && isResume) {
-        outcome = {
+        return {
           state: 'succeeded',
           output: { input: upstreamOutputs, resumedAt: new Date().toISOString() },
           activePorts: ['out'],
         };
-      } else if (nr.kind === 'http.read') {
-        outcome = await this.executeHttpRead(nr.run.workspaceId, compiledNode.config as any);
-      } else if (nr.kind === 'chain.balance') {
-        outcome = await this.executeChainBalance(compiledNode.config as any, upstreamOutputs);
-      } else if (nr.kind === 'chain.read') {
-        outcome = await this.executeChainRead(compiledNode.config as any, upstreamOutputs);
-      } else if (nr.kind === 'chain.simulate') {
-        outcome = await this.executeChainSimulate(compiledNode.config as any, upstreamOutputs);
-      } else if (nr.kind === 'notify.email') {
-        outcome = await this.executeNotifyEmail(nr.run.workspaceId, nr.run.id, nr.nodeId, compiledNode.config as any, upstreamOutputs);
-      } else {
-        const handler = getV3NodeHandler(nr.kind, nr.kindVersion);
-        if (!handler) {
-          throw new Error(`No V3 handler registered for ${nr.kind} v${nr.kindVersion}`);
-        }
-        outcome = await handler.execute(
-          {
-            runId: nr.run.id,
-            versionId: nr.run.versionId!,
-            graphHash: nr.run.version.graphHash ?? nr.run.version.semanticHash,
-            planHash: nr.run.version.planHash ?? nr.run.version.semanticHash,
-            mode: (nr.run.mode as 'LIVE' | 'TEST') ?? 'LIVE',
-            initiatedBy: nr.run.initiatedBy ?? 'unknown',
-            receivedAt: nr.run.createdAt.toISOString(),
-            triggerInput: nr.run.input as Json,
-            upstreamOutputs,
-            incomingPorts,
-          },
-          compiledNode.config
-        );
       }
+      if (nr.kind === 'http.read') {
+        return this.executeHttpRead(nr.run.workspaceId, compiledNode.config as any);
+      }
+      if (nr.kind === 'chain.balance') {
+        return this.executeChainBalance(compiledNode.config as any, upstreamOutputs);
+      }
+      if (nr.kind === 'chain.read') {
+        return this.executeChainRead(compiledNode.config as any, upstreamOutputs);
+      }
+      if (nr.kind === 'chain.simulate') {
+        return this.executeChainSimulate(compiledNode.config as any, upstreamOutputs);
+      }
+      if (nr.kind === 'notify.email') {
+        return this.executeNotifyEmail(nr.run.workspaceId, nr.run.id, nr.nodeId, compiledNode.config as any, upstreamOutputs);
+      }
+      const handler = getV3NodeHandler(nr.kind, nr.kindVersion);
+      if (!handler) {
+        throw new Error(`No V3 handler registered for ${nr.kind} v${nr.kindVersion}`);
+      }
+      return handler.execute(
+        {
+          runId: nr.run.id,
+          versionId: nr.run.versionId!,
+          graphHash: runVersion.graphHash ?? runVersion.semanticHash,
+          planHash: runVersion.planHash ?? runVersion.semanticHash,
+          mode: (nr.run.mode as 'LIVE' | 'TEST') ?? 'LIVE',
+          initiatedBy: nr.run.initiatedBy ?? 'unknown',
+          receivedAt: nr.run.createdAt.toISOString(),
+          triggerInput: nr.run.input as Json,
+          upstreamOutputs,
+          incomingPorts,
+        },
+        compiledNode.config
+      );
+    };
+
+    try {
+      let timeoutHandle: NodeJS.Timeout | undefined;
+      outcome = await Promise.race([
+        executeBody(),
+        new Promise<NodeOutcome<Json>>((resolve) => {
+          timeoutHandle = setTimeout(() => {
+            resolve({
+              state: 'failed',
+              code: 'NODE_TIMEOUT',
+              message: `Node timed out after ${timeoutMs}ms`,
+              retryable: true,
+            });
+          }, timeoutMs);
+        }),
+      ]).finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      });
     } catch (err) {
       outcome = {
         state: 'failed',
@@ -605,6 +707,11 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
 
     const endedAt = new Date();
     const inputHash = keccak256(stringToHex(stableStringify(upstreamOutputs)));
+    const maxAttempts = Math.max(1, Math.min(5, Number(compiledNode.settings?.maxAttempts ?? 1)));
+    const backoffMs = Math.max(500, Number(compiledNode.settings?.retryBackoffMs ?? 1000));
+    const nodeDef = getNodeDefinition(nr.kind, nr.kindVersion);
+    const useErrorPort =
+      compiledNode.settings?.onError === 'error-port' && nodeDef?.allowedErrorMode === 'error-port';
 
     await this.prisma.$transaction(async (tx) => {
       if (outcome.state === 'succeeded') {
@@ -634,10 +741,58 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         });
 
         if (nr.kind === 'data.output') {
+          const prevOut =
+            nr.run.output && typeof nr.run.output === 'object' && !Array.isArray(nr.run.output)
+              ? (nr.run.output as Record<string, unknown>)
+              : {};
           await tx.run.update({
             where: { id: nr.run.id },
-            data: { output: jsonSafe(outcome.output) },
+            data: { output: jsonSafe({ ...prevOut, [nr.nodeId]: outcome.output }) },
           });
+        }
+
+        if (nr.kind === 'flow.stop' && (compiledNode.config as any)?.scope === 'run') {
+          const stopResult = (compiledNode.config as any)?.result === 'failed' ? 'FAILED' : 'STOPPED';
+          const nonTerminal = await tx.nodeRun.findMany({
+            where: {
+              runId: nr.run.id,
+              id: { not: nr.id },
+              status: { in: ['PENDING', 'READY', 'WAITING', 'WAITING_AGENT', 'WAITING_TIMER'] },
+            },
+          });
+          const nonTerminalIds = nonTerminal.map((n) => n.id);
+          if (nonTerminalIds.length > 0) {
+            await tx.nodeRun.updateMany({
+              where: { id: { in: nonTerminalIds } },
+              data: { status: 'CANCELLED', endedAt },
+            });
+            await tx.job.updateMany({
+              where: {
+                resourceId: { in: nonTerminalIds },
+                kind: { in: ['EXECUTE_V3_NODE', 'EXECUTE_V3_NODE_RESUME'] },
+                state: 'READY',
+              },
+              data: { state: 'DEAD', lastError: 'Run stopped by flow.stop' },
+            });
+            await tx.agentTask.updateMany({
+              where: { nodeRunId: { in: nonTerminalIds }, status: { in: ['PENDING', 'LEASED'] } },
+              data: { status: 'CANCELLED' },
+            });
+          }
+          await tx.edgeState.updateMany({
+            where: { runId: nr.run.id, state: 'UNKNOWN' },
+            data: { state: 'INACTIVE' },
+          });
+          await tx.run.update({
+            where: { id: nr.run.id },
+            data: {
+              status: stopResult,
+              ...(stopResult === 'FAILED'
+                ? { error: jsonSafe({ code: 'FLOW_STOP_FAILED', message: (compiledNode.config as any)?.reason ?? 'Stopped', nodeId: nr.nodeId }) }
+                : {}),
+            },
+          });
+          return;
         }
 
         const outgoingEdges = await tx.edgeState.findMany({
@@ -715,24 +870,109 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
             endedAt,
           },
         });
-        await tx.nodeRun.update({
-          where: { id: nr.id },
-          data: {
-            status: 'FAILED',
-            errorCode: outcome.code,
-            endedAt,
-          },
-        });
-        await tx.run.update({
-          where: { id: nr.run.id },
-          data: {
-            status: 'FAILED',
-            error: jsonSafe({ code: outcome.code, message: outcome.message, nodeId: nr.nodeId }),
-          },
-        });
+
+        if (attemptNo < maxAttempts && nr.kind !== 'chain.protectedPayment') {
+          const delayMs = backoffMs * Math.pow(2, attemptNo - 1);
+          await tx.nodeRun.update({
+            where: { id: nr.id },
+            data: { status: 'READY', errorCode: outcome.code },
+          });
+          await tx.job.create({
+            data: {
+              kind: 'EXECUTE_V3_NODE',
+              resourceId: nr.id,
+              dedupeKey: `v3:${nr.run.id}:${nr.nodeId}:${attemptNo + 1}`,
+              state: 'READY',
+              availableAt: new Date(Date.now() + delayMs),
+            },
+          });
+          return;
+        }
+
+        if (useErrorPort) {
+          const errorPayload: Json = {
+            error: {
+              code: outcome.code,
+              message: outcome.message,
+              nodeId: nr.nodeId,
+              attemptNo,
+            },
+          };
+          await tx.nodeRun.update({
+            where: { id: nr.id },
+            data: {
+              status: 'SUCCEEDED',
+              errorCode: outcome.code,
+              outputRef: jsonSafe(errorPayload),
+              outputPorts: ['error'],
+              endedAt,
+            },
+          });
+          const outgoingEdges = await tx.edgeState.findMany({
+            where: { runId: nr.run.id, fromNodeId: nr.nodeId },
+          });
+          const touchedTargets = new Set<string>();
+          for (const edge of outgoingEdges) {
+            const isActive = edge.fromPort === 'error';
+            await tx.edgeState.update({
+              where: { id: edge.id },
+              data: { state: isActive ? 'ACTIVE' : 'INACTIVE', payload: isActive ? jsonSafe(errorPayload) : null },
+            });
+            touchedTargets.add(edge.toNodeId);
+          }
+          for (const targetNodeId of touchedTargets) {
+            const incoming = await tx.edgeState.findMany({
+              where: { runId: nr.run.id, toNodeId: targetNodeId },
+            });
+            if (incoming.some((e) => e.state === 'UNKNOWN')) continue;
+            const targetNr = await tx.nodeRun.findUnique({
+              where: { runId_nodeId: { runId: nr.run.id, nodeId: targetNodeId } },
+            });
+            if (!targetNr || targetNr.status !== 'PENDING') continue;
+            const targetPlanNode = plan.nodes.find((pn) => pn.id === targetNodeId);
+            const isSelectedMerge =
+              targetNr.kind === 'data.merge' && (targetPlanNode?.config as any)?.mode === 'selected-branch';
+            const shouldRun = isSelectedMerge
+              ? incoming.some((e) => e.state === 'ACTIVE')
+              : incoming.every((e) => e.state === 'ACTIVE');
+            if (shouldRun) {
+              await tx.nodeRun.update({ where: { id: targetNr.id }, data: { status: 'READY' } });
+              await tx.job.create({
+                data: {
+                  kind: 'EXECUTE_V3_NODE',
+                  resourceId: targetNr.id,
+                  dedupeKey: `v3:${nr.run.id}:${targetNodeId}:1`,
+                  state: 'READY',
+                },
+              });
+            } else {
+              await tx.nodeRun.update({ where: { id: targetNr.id }, data: { status: 'SKIPPED', endedAt } });
+              await tx.edgeState.updateMany({
+                where: { runId: nr.run.id, fromNodeId: targetNodeId, state: 'UNKNOWN' },
+                data: { state: 'INACTIVE' },
+              });
+            }
+          }
+        } else {
+          await tx.nodeRun.update({
+            where: { id: nr.id },
+            data: {
+              status: 'FAILED',
+              errorCode: outcome.code,
+              endedAt,
+            },
+          });
+          await tx.run.update({
+            where: { id: nr.run.id },
+            data: {
+              status: 'FAILED',
+              error: jsonSafe({ code: outcome.code, message: outcome.message, nodeId: nr.nodeId }),
+            },
+          });
+        }
       }
 
-      const allNodeRuns = await tx.nodeRun.findMany({ where: { runId: nr.run.id } });
+      const allNodeRuns = (await tx.nodeRun.findMany({ where: { runId: nr.run.id } })).filter((n) => !n.nodeId.includes('/'));
       const currentRun = await tx.run.findUnique({ where: { id: nr.run.id } });
       if (
         currentRun &&
@@ -851,13 +1091,154 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private async dispatchV3ProtectedPayment(
+    nr: any,
+    compiledNode: any,
+    upstreamOutputs: Record<string, Record<string, Json>>,
+    fence: bigint
+  ) {
+    const cfg = compiledNode.config as Record<string, any>;
+    const actionId = String(cfg.actionId ?? '');
+    const attemptNo = nr.attempts + 1;
+
+    let amountBaseUnits = '';
+    if (cfg.amountBinding) {
+      const res = resolveBinding(cfg.amountBinding as Binding, upstreamOutputs);
+      if (!res.ok) {
+        await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, res.code, res.message);
+        return;
+      }
+      amountBaseUnits = String(res.value ?? '');
+    } else if ((nr.run.input as Record<string, any>)?.[actionId]) {
+      amountBaseUnits = String((nr.run.input as Record<string, any>)[actionId]);
+    } else if ((nr.run.input as Record<string, any>)?.amountBaseUnits) {
+      amountBaseUnits = String((nr.run.input as Record<string, any>).amountBaseUnits);
+    } else {
+      amountBaseUnits = String(cfg.maxAmountBaseUnits ?? '');
+    }
+
+    if (!/^[1-9][0-9]*$/.test(amountBaseUnits)) {
+      await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, 'INVALID_AMOUNT', `Invalid amountBaseUnits "${amountBaseUnits}"`);
+      return;
+    }
+    const amt = BigInt(amountBaseUnits);
+    const maxCap = BigInt(String(cfg.maxAmountBaseUnits ?? '0'));
+    if (amt <= 0n || amt > maxCap) {
+      await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, 'ACTION_CAP_EXCEEDED', `Requested amount ${amt} exceeds node cap ${maxCap}`);
+      return;
+    }
+
+    if (nr.run.mode === 'TEST') {
+      await this.completeV3NodeAndAdvance(nr.id, {
+        previewOnly: true,
+        actionId,
+        recipient: cfg.recipient,
+        amountBaseUnits,
+        txHash: '0xPREVIEW_ONLY',
+        status: 'PREVIEW_ONLY',
+      });
+      return;
+    }
+
+    const run = await this.prisma.run.findUnique({
+      where: { id: nr.run.id },
+      include: {
+        deployment: { include: { version: true, account: true, bindings: true } },
+        actionRuns: true,
+      },
+    });
+    const dep = run?.deployment;
+    if (!dep || dep.state !== 'ACTIVE' || !dep.vaultAddress || !dep.version.policy) {
+      await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, 'DEPLOYMENT_UNVERIFIED', 'Active verified financial deployment required');
+      return;
+    }
+    const policy = dep.version.policy as any;
+    const actionPolicy = (policy.actions as any[]).find((a) => a.id === actionId);
+    if (!actionPolicy) {
+      await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, 'UNKNOWN_ACTION', `Action ${actionId} missing from compiled policy`);
+      return;
+    }
+    if (amt > BigInt(actionPolicy.maxAmount)) {
+      await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, 'POLICY_CAP_EXCEEDED', `Amount ${amt} exceeds compiled policy cap ${actionPolicy.maxAmount}`);
+      return;
+    }
+    const reqMask = BigInt(actionPolicy.dependencyMask ?? '0');
+    let completedMask = 0n;
+    for (const existingAr of run.actionRuns) {
+      if (existingAr.status === 'SETTLED') completedMask |= 1n << BigInt(existingAr.actionIndex);
+    }
+    if ((completedMask & reqMask) !== reqMask) {
+      await this.failV3Node(nr.id, nr.run.id, nr.nodeId, attemptNo, fence, upstreamOutputs, 'MISSING_DEPENDENCY', `On-chain dependency mask ${reqMask} not satisfied (completed ${completedMask})`);
+      return;
+    }
+
+    const subStages = [
+      'intent.prepare',
+      'agent.riskReview',
+      'approval.intent',
+      'blox.request',
+      'approval.native',
+      'chain.settle',
+    ];
+
+    const createdAr = await this.prisma.$transaction(async (tx) => {
+      const ar = await tx.actionRun.create({
+        data: {
+          runId: nr.run.id,
+          actionIndex: actionPolicy.index,
+          actionId,
+          status: 'READY',
+        },
+      });
+      await tx.nodeRun.update({
+        where: { id: nr.id },
+        data: {
+          actionRunId: ar.id,
+          status: 'WAITING',
+          attempts: attemptNo,
+          startedAt: nr.startedAt ?? new Date(),
+          inputRef: jsonSafe({ amountBaseUnits, riskPrompt: cfg.riskPrompt ?? null, upstreamOutputs }),
+        },
+      });
+      for (const stage of subStages) {
+        await tx.nodeRun.upsert({
+          where: { runId_nodeId: { runId: nr.run.id, nodeId: `${actionId}/${stage}` } },
+          update: { actionRunId: ar.id },
+          create: {
+            runId: nr.run.id,
+            actionRunId: ar.id,
+            nodeId: `${actionId}/${stage}`,
+            kind: stage,
+            status: 'PENDING',
+          },
+        });
+      }
+      await tx.job.create({
+        data: {
+          kind: 'PREPARE_INTENT',
+          resourceId: ar.id,
+          dedupeKey: `prepare:${ar.id}`,
+          state: 'READY',
+        },
+      });
+      await tx.run.update({ where: { id: nr.run.id }, data: { status: 'WAITING' } });
+      return ar;
+    });
+    void createdAr;
+  }
+
   async completeV3AgentTask(nodeRunId: string, output: Json) {
+    await this.completeV3NodeAndAdvance(nodeRunId, output);
+  }
+
+  async completeV3NodeAndAdvance(nodeRunId: string, output: Json, activePorts: string[] = ['out']) {
     const nr = await this.prisma.nodeRun.findUnique({
       where: { id: nodeRunId },
-      include: { run: true },
+      include: { run: { include: { version: true } } },
     });
     if (!nr) return;
 
+    const plan = nr.run.version?.executionPlan as unknown as CompiledGraphPlan | undefined;
     const endedAt = new Date();
     const inputHash = keccak256(stringToHex(stableStringify(nr.inputRef ?? {})));
     const outputHash = keccak256(stringToHex(stableStringify(output)));
@@ -882,7 +1263,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         data: {
           status: 'SUCCEEDED',
           outputRef: jsonSafe(output),
-          outputPorts: ['out'],
+          outputPorts: jsonSafe(activePorts),
           endedAt,
         },
       });
@@ -892,9 +1273,10 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       });
       const touchedTargets = new Set<string>();
       for (const edge of outgoingEdges) {
+        const isActive = activePorts.includes(edge.fromPort);
         await tx.edgeState.update({
           where: { id: edge.id },
-          data: { state: 'ACTIVE', payload: jsonSafe(output) },
+          data: { state: isActive ? 'ACTIVE' : 'INACTIVE', payload: isActive ? jsonSafe(output) : null },
         });
         touchedTargets.add(edge.toNodeId);
       }
@@ -908,18 +1290,45 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
           where: { runId_nodeId: { runId: nr.runId, nodeId: targetNodeId } },
         });
         if (!targetNr || targetNr.status !== 'PENDING') continue;
-        await tx.nodeRun.update({ where: { id: targetNr.id }, data: { status: 'READY' } });
-        await tx.job.create({
-          data: {
-            kind: 'EXECUTE_V3_NODE',
-            resourceId: targetNr.id,
-            dedupeKey: `v3:${nr.runId}:${targetNodeId}:1`,
-            state: 'READY',
-          },
-        });
+
+        const targetPlanNode = plan?.nodes?.find((pn) => pn.id === targetNodeId);
+        const isSelectedMerge =
+          targetNr.kind === 'data.merge' && (targetPlanNode?.config as any)?.mode === 'selected-branch';
+        const shouldRun = isSelectedMerge
+          ? incoming.some((e) => e.state === 'ACTIVE')
+          : incoming.every((e) => e.state === 'ACTIVE');
+
+        if (shouldRun) {
+          await tx.nodeRun.update({ where: { id: targetNr.id }, data: { status: 'READY' } });
+          await tx.job.create({
+            data: {
+              kind: 'EXECUTE_V3_NODE',
+              resourceId: targetNr.id,
+              dedupeKey: `v3:${nr.runId}:${targetNodeId}:1`,
+              state: 'READY',
+            },
+          });
+        } else {
+          await tx.nodeRun.update({ where: { id: targetNr.id }, data: { status: 'SKIPPED', endedAt } });
+          await tx.edgeState.updateMany({
+            where: { runId: nr.runId, fromNodeId: targetNodeId, state: 'UNKNOWN' },
+            data: { state: 'INACTIVE' },
+          });
+        }
       }
 
-      await tx.run.update({ where: { id: nr.runId }, data: { status: 'RUNNING' } });
+      const topNodes = (await tx.nodeRun.findMany({ where: { runId: nr.runId } })).filter((n) => !n.nodeId.includes('/'));
+      const currentRun = await tx.run.findUnique({ where: { id: nr.runId } });
+      if (
+        currentRun &&
+        currentRun.status !== 'FAILED' &&
+        currentRun.status !== 'CANCELLED' &&
+        topNodes.every((n) => ['SUCCEEDED', 'SKIPPED', 'FAILED', 'CANCELLED'].includes(n.status))
+      ) {
+        await tx.run.update({ where: { id: nr.runId }, data: { status: 'COMPLETED' } });
+      } else {
+        await tx.run.update({ where: { id: nr.runId }, data: { status: 'RUNNING' } });
+      }
     });
   }
 
@@ -1052,10 +1461,17 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       if (!r.ok) return { state: 'failed', code: r.code, message: r.message, retryable: false };
       args.push(r.value);
     }
+    const exactAbiItem = (rev.abi as any[]).find(
+      (i) => i.type === 'function' && toFunctionSignature(i) === fnDesc.signature
+    );
+    if (!exactAbiItem) {
+      return { state: 'failed', code: 'UNKNOWN_FUNCTION', message: 'Exact ABI item not found', retryable: false };
+    }
+    const singleAbi = [exactAbiItem] as unknown as Abi;
     const block = await this.chain.publicClient.getBlock({ blockTag: 'latest' });
-    const data = encodeFunctionData({ abi: rev.abi as unknown as Abi, functionName: fnDesc.name, args });
+    const data = encodeFunctionData({ abi: singleAbi, functionName: fnDesc.name, args });
     const callRes = await this.chain.publicClient.call({ to: rev.address as Address, data, blockNumber: block.number });
-    const decoded = decodeFunctionResult({ abi: rev.abi as unknown as Abi, functionName: fnDesc.name, data: (callRes.data ?? '0x') as Hex });
+    const decoded = decodeFunctionResult({ abi: singleAbi, functionName: fnDesc.name, data: (callRes.data ?? '0x') as Hex });
     return {
       state: 'succeeded',
       output: jsonSafe({ contractAddress: rev.address, signature: fnDesc.signature, result: decoded, blockNumber: block.number.toString(), blockHash: block.hash }),
@@ -1068,6 +1484,13 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     if (!rev) return { state: 'failed', code: 'CONTRACT_NOT_FOUND', message: 'Contract revision not found', retryable: false };
     const fnDesc = (rev.functions as any[]).find((f) => f.signature === cfg.signature);
     if (!fnDesc) return { state: 'failed', code: 'UNKNOWN_FUNCTION', message: 'Function signature not in ABI', retryable: false };
+    const exactAbiItem = (rev.abi as any[]).find(
+      (i) => i.type === 'function' && toFunctionSignature(i) === fnDesc.signature
+    );
+    if (!exactAbiItem) {
+      return { state: 'failed', code: 'UNKNOWN_FUNCTION', message: 'Exact ABI item not found', retryable: false };
+    }
+    const singleAbi = [exactAbiItem] as unknown as Abi;
     const args: unknown[] = [];
     for (const a of (cfg.args ?? []) as Binding[]) {
       const r = resolveBinding(a, upstreamOutputs);
@@ -1075,7 +1498,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       args.push(r.value);
     }
     const block = await this.chain.publicClient.getBlock({ blockTag: 'latest' });
-    const calldata = encodeFunctionData({ abi: rev.abi as unknown as Abi, functionName: fnDesc.name, args });
+    const calldata = encodeFunctionData({ abi: singleAbi, functionName: fnDesc.name, args });
     const calldataHash = keccak256(calldata);
     try {
       const callRes = await this.chain.publicClient.call({
@@ -1124,10 +1547,18 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     upstreamOutputs: Record<string, Record<string, Json>>
   ): Promise<NodeOutcome<Json>> {
     const msgRes = resolveBinding(cfg.messageBinding, upstreamOutputs);
-    const bodyText = msgRes.ok ? String(msgRes.value ?? '') : '';
+    if (!msgRes.ok) {
+      return { state: 'failed', code: msgRes.code, message: msgRes.message, retryable: false };
+    }
+    const bodyText = String(msgRes.value ?? '');
+    const gmailStatus = this.notifications.getGmailStatus();
+    const eventType =
+      cfg.eventType === 'WORKFLOW_FAILURE' || cfg.eventType === 'APPROVAL_REQUIRED'
+        ? cfg.eventType
+        : 'SETTLEMENT_SUCCESS';
     await this.notifications.enqueueWorkspaceEvent({
       workspaceId,
-      eventType: 'SETTLEMENT_SUCCESS',
+      eventType,
       payload: { runId, nodeId, subject: cfg.subject, message: bodyText },
       dedupeKey: `v3:email:${runId}:${nodeId}`,
     });
@@ -1135,10 +1566,149 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       state: 'succeeded',
       output: {
         notificationId: `v3:email:${runId}:${nodeId}`,
-        status: process.env.GMAIL_ENABLED === 'true' ? 'queued' : 'skipped_disabled',
+        status: gmailStatus.configured ? 'queued' : 'skipped_disabled',
         queuedAt: new Date().toISOString(),
       },
       activePorts: ['out'],
     };
+  }
+
+  async cancelV3Run(runId: string) {
+    const run = await this.prisma.run.findUnique({
+      where: { id: runId },
+      include: {
+        nodeRuns: true,
+        actionRuns: { include: { nativeOperations: true } },
+      },
+    });
+    if (!run) return null;
+
+    const submittedOps = run.actionRuns.flatMap((a) => a.nativeOperations).filter((op) => op.status === 'SUBMITTED');
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.run.update({ where: { id: runId }, data: { status: 'CANCELLED' } });
+      const cancelIds = run.nodeRuns
+        .filter((n) => ['PENDING', 'READY', 'WAITING', 'WAITING_AGENT', 'WAITING_TIMER'].includes(n.status))
+        .map((n) => n.id);
+      if (cancelIds.length > 0) {
+        await tx.nodeRun.updateMany({ where: { id: { in: cancelIds } }, data: { status: 'CANCELLED', endedAt: now } });
+        await tx.job.updateMany({
+          where: {
+            resourceId: { in: cancelIds },
+            kind: { in: ['EXECUTE_V3_NODE', 'EXECUTE_V3_NODE_RESUME'] },
+            state: 'READY',
+          },
+          data: { state: 'DEAD', lastError: 'Run cancelled' },
+        });
+        await tx.agentTask.updateMany({
+          where: { nodeRunId: { in: cancelIds }, status: { in: ['PENDING', 'LEASED'] } },
+          data: { status: 'CANCELLED' },
+        });
+      }
+      await tx.edgeState.updateMany({
+        where: { runId, state: 'UNKNOWN' },
+        data: { state: 'INACTIVE' },
+      });
+    });
+
+    return {
+      ok: true,
+      runId,
+      status: 'CANCELLED',
+      submittedOperationsCount: submittedOps.length,
+      warning:
+        submittedOps.length > 0
+          ? `${submittedOps.length} already-submitted on-chain operation(s) remain under reconciliation and cannot be cancelled off-chain.`
+          : null,
+    };
+  }
+
+  async retryV3Node(runId: string, nodeId: string) {
+    const nr = await this.prisma.nodeRun.findUnique({
+      where: { runId_nodeId: { runId, nodeId } },
+      include: { run: true },
+    });
+    if (!nr) return { ok: false, code: 'NODE_NOT_FOUND', message: 'NodeRun not found' };
+    if (nr.kind === 'chain.protectedPayment' || nr.actionRunId) {
+      return {
+        ok: false,
+        code: 'PROTECTED_RETRY_FORBIDDEN',
+        message: 'Protected financial actions cannot be blindly retried; reconcile existing operations or deploy a new policy.',
+      };
+    }
+    if (nr.status !== 'FAILED') {
+      return { ok: false, code: 'NOT_FAILED', message: `Node status is ${nr.status}, expected FAILED` };
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.nodeRun.update({ where: { id: nr.id }, data: { status: 'READY', errorCode: null } });
+      await tx.run.update({ where: { id: runId }, data: { status: 'RUNNING', error: undefined } });
+      await tx.job.create({
+        data: {
+          kind: 'EXECUTE_V3_NODE',
+          resourceId: nr.id,
+          dedupeKey: `v3:${runId}:${nodeId}:manual-retry:${Date.now()}`,
+          state: 'READY',
+        },
+      });
+    });
+    return { ok: true, runId, nodeId, status: 'READY' };
+  }
+
+  async testV3Node(
+    workspaceId: string,
+    node: { id: string; kind: string; version?: number; config: Record<string, any> },
+    upstreamOutputs: Record<string, Record<string, Json>>,
+    triggerInput: Json
+  ): Promise<NodeOutcome<Json>> {
+    const kind = node.kind;
+    if (kind === 'http.read') return this.executeHttpRead(workspaceId, node.config);
+    if (kind === 'chain.balance') return this.executeChainBalance(node.config, upstreamOutputs);
+    if (kind === 'chain.read') return this.executeChainRead(node.config, upstreamOutputs);
+    if (kind === 'chain.simulate') return this.executeChainSimulate(node.config, upstreamOutputs);
+    if (kind === 'chain.protectedPayment') {
+      return {
+        state: 'succeeded',
+        output: {
+          previewOnly: true,
+          actionId: String(node.config?.actionId ?? ''),
+          recipient: String(node.config?.recipient ?? ''),
+          maxAmountBaseUnits: String(node.config?.maxAmountBaseUnits ?? '0'),
+          status: 'PREVIEW_ONLY',
+        },
+        activePorts: ['out'],
+      };
+    }
+    if (kind === 'agent.task' || kind === 'agent.propose' || kind === 'notify.email') {
+      return {
+        state: 'succeeded',
+        output: {
+          previewOnly: true,
+          kind,
+          config: jsonSafe(node.config),
+          resolvedUpstream: jsonSafe(upstreamOutputs),
+        },
+        activePorts: ['out'],
+      };
+    }
+    const handler = getV3NodeHandler(kind, node.version ?? 1);
+    if (!handler) {
+      return { state: 'failed', code: 'UNKNOWN_NODE', message: `No handler for ${kind}`, retryable: false };
+    }
+    return handler.execute(
+      {
+        runId: 'test-node-preview',
+        versionId: 'draft-preview',
+        graphHash: '0x0',
+        planHash: '0x0',
+        mode: 'TEST',
+        initiatedBy: 'test-node',
+        receivedAt: new Date().toISOString(),
+        triggerInput,
+        upstreamOutputs,
+        incomingPorts: {},
+      },
+      node.config
+    );
   }
 }

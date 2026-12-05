@@ -16,6 +16,7 @@ import { PrismaService } from './prisma.service.js';
 import { RunsController } from './runs/runs.controller.js';
 import { RunsService } from './runs/runs.service.js';
 import { SignersController } from './signers/signers.controller.js';
+import { WalletsController } from './signers/wallets.controller.js';
 import { WorkspacesController } from './workspaces/workspaces.controller.js';
 
 @Module({
@@ -26,6 +27,7 @@ import { WorkspacesController } from './workspaces/workspaces.controller.js';
     AccountsController,
     AgentsController,
     SignersController,
+    WalletsController,
     PoliciesController,
     RunsController,
     NotificationsController,

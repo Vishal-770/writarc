@@ -7,6 +7,11 @@
   "scripts": {
     "test:contracts": "forge test --root contracts -vvv",
     "test:compiler": "pnpm --filter @gwc/compiler test",
+    "test:runtime": "pnpm --filter @gwc/runtime test",
+    "test:mpc": "pnpm --filter @gwc/mpc-participant test",
+    "test:api:security": "tsx apps/api/test/phase1-security.test.ts",
+    "test:api:v3": "tsx apps/api/test/v3-unified-integration.test.ts && tsx apps/api/test/v3-protected-bridge.test.ts",
+    "typecheck": "pnpm --filter @gwc/policy-ir build && pnpm --filter @gwc/compiler build && pnpm --filter @gwc/runtime build && pnpm --filter @gwc/agent-connector build && pnpm --filter @gwc/api build && pnpm --filter @gwc/web exec tsc --noEmit",
     "policy:compile": "pnpm --filter @gwc/compiler exec tsx src/cli.ts compile",
     "policy:explain": "pnpm --filter @gwc/compiler exec tsx src/cli.ts explain",
     "sponsor:probe": "tsx scripts/sponsor-probe.ts",

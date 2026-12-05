@@ -61,13 +61,14 @@ async function main() {
     if (!exRes.ok) throw new Error(`Exchange failed: ${JSON.stringify(ex)}`);
 
     const signer = new EoaSigner(pk);
+    const domain = ex.domain ?? {
+      name: 'GovernedAgentConnector',
+      version: '1',
+      chainId: ex.chainId,
+      salt: keccak256(toBytes(apiOrigin)),
+    };
     const sig = await signer.signTypedData({
-      domain: {
-        name: 'GovernedAgentConnector',
-        version: '1',
-        chainId: ex.chainId,
-        salt: keccak256(toBytes(apiOrigin)),
-      },
+      domain,
       types: {
         AgentPairing: [
           { name: 'workspaceHash', type: 'bytes32' },

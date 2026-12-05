@@ -1272,6 +1272,38 @@ export function getNodeDefinition(kind: string, version = 1): NodeDefinition | u
   return NODE_DEFINITIONS.find((d) => d.kind === kind && d.version === version);
 }
 
+export function getEffectiveOutputs(
+  node: Pick<GraphNode, 'kind' | 'config' | 'settings'>,
+  def: NodeDefinition
+): Port[] {
+  const outputs: Port[] =
+    node.kind === 'logic.switch' && Array.isArray((node.config as any)?.cases)
+      ? [
+          ...((node.config as any).cases as Array<{ id: string }>).map((c) => ({
+            id: c.id,
+            direction: 'output' as const,
+            schema: { version: 1 as const, schema: { type: 'object' } },
+            required: false,
+            maxConnections: 32,
+            control: true,
+          })),
+          ...def.outputs,
+        ]
+      : [...def.outputs];
+
+  if (node.settings?.onError === 'error-port' && def.allowedErrorMode === 'error-port') {
+    outputs.push({
+      id: 'error',
+      direction: 'output',
+      schema: { version: 1, schema: { type: 'object' } },
+      required: false,
+      maxConnections: 32,
+      control: false,
+    });
+  }
+  return outputs;
+}
+
 export function evaluateTypedComparison(
   left: unknown,
   op: 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'exists' | 'contains',

@@ -27,9 +27,12 @@ import {
   CheckCircle2,
   Code2,
   Coins,
+  Copy,
   Cpu,
+  Download,
   FileCode2,
   Filter,
+  FlaskConical,
   GitBranch,
   Globe,
   Hammer,
@@ -40,6 +43,7 @@ import {
   OctagonX,
   PanelLeft,
   PanelRight,
+  Pin,
   Play,
   Plus,
   Power,
@@ -52,6 +56,7 @@ import {
   Timer,
   Trash2,
   Undo2,
+  Upload,
   Wallet,
   Workflow as WorkflowIcon,
   Zap,
@@ -123,6 +128,7 @@ type GraphV3 = {
   name: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  financial?: Record<string, any>;
 };
 
 function getCategoryStyle(category?: string) {
@@ -197,10 +203,13 @@ function V3NodeCard({ data, selected }: NodeProps) {
   const style = getCategoryStyle(d.def?.category);
   const Icon = getKindIcon(d.node.kind, d.def?.category);
   const inputs: any[] = d.def?.inputs ?? [];
-  const baseOutputs: any[] = d.def?.outputs ?? [];
-  const outputs: any[] =
+  const baseOutputs: any[] =
     d.node.kind === 'logic.switch' && Array.isArray(d.node.config?.cases)
-      ? [...d.node.config.cases.map((c: any) => ({ id: c.id, label: c.label })), ...baseOutputs]
+      ? [...d.node.config.cases.map((c: any) => ({ id: c.id, label: c.label })), ...(d.def?.outputs ?? [])]
+      : [...(d.def?.outputs ?? [])];
+  const outputs: any[] =
+    d.node.settings?.onError === 'error-port' && d.def?.allowedErrorMode === 'error-port'
+      ? [...baseOutputs, { id: 'error', label: 'error' }]
       : baseOutputs;
 
   return (
@@ -315,6 +324,13 @@ function V3StudioInner({
   const [runIdempKey, setRunIdempKey] = useState(() => `manual-${Date.now()}`);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pinnedOutputs, setPinnedOutputs] = useState<Record<string, any>>({});
+  const [testNodeResult, setTestNodeResult] = useState<Record<string, any>>({});
+  const [financialDialogOpen, setFinancialDialogOpen] = useState(false);
+  const [accounts, setAccounts] = useState<any[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [selectedProposerId, setSelectedProposerId] = useState('');
+  const [selectedRiskId, setSelectedRiskId] = useState('');
 
   const [rfNodes, setRfNodes, onRfNodesChange] = useNodesState<Node>([]);
   const [rfEdges, setRfEdges, onRfEdgesChange] = useEdgesState<Edge>([]);
@@ -338,18 +354,20 @@ function V3StudioInner({
 
   const loadMeta = useCallback(async () => {
     try {
-      const [regRes, actRes, agRes, ctRes, cnRes] = await Promise.all([
+      const [regRes, actRes, agRes, ctRes, cnRes, acctRes] = await Promise.all([
         apiFetch('/node-registry'),
         apiFetch(`/activations?workspaceId=${wf.workspaceId}&workflowId=${workflowId}`),
         apiFetch(`/agents?workspaceId=${wf.workspaceId}`),
         apiFetch(`/contracts?workspaceId=${wf.workspaceId}`),
         apiFetch(`/connections?workspaceId=${wf.workspaceId}`),
+        apiFetch(`/accounts?workspaceId=${wf.workspaceId}`),
       ]);
       setRegistry(regRes.nodes ?? []);
       setActivations(actRes.activations ?? []);
       setAgents(agRes.agents ?? []);
       setContracts(ctRes.contracts ?? []);
       setConnections(cnRes.connections ?? []);
+      setAccounts(acctRes.accounts ?? []);
     } catch {
       // ignore initial meta error
     }
@@ -547,6 +565,103 @@ function V3StudioInner({
     setDeleteTargetId(null);
   }
 
+  function duplicateNode(nodeId: string) {
+    const orig = graph.nodes.find((n) => n.id === nodeId);
+    if (!orig) return;
+    if (orig.kind.startsWith('trigger.')) {
+      toast.error('Cannot duplicate a trigger node (only one trigger allowed)');
+      return;
+    }
+    const baseId = orig.kind.replace(/[^a-zA-Z0-9]/g, '_');
+    let idx = 2;
+    let nextId = `${baseId}_${idx}`;
+    while (graph.nodes.some((n) => n.id === nextId)) {
+      idx += 1;
+      nextId = `${baseId}_${idx}`;
+    }
+    const cloned: GraphNode = {
+      ...structuredClone(orig),
+      id: nextId,
+      label: `${orig.label} (Copy)`,
+    };
+    const origPos = layout[nodeId] ?? { x: 200, y: 180 };
+    setLayout((prev) => ({ ...prev, [nextId]: { x: origPos.x + 60, y: origPos.y + 60 } }));
+    updateGraph((prev) => ({ ...prev, nodes: [...prev.nodes, cloned] }));
+    setSelectedNodeId(nextId);
+    toast.success(`Duplicated ${orig.label}`);
+  }
+
+  async function handleTestNode(node: GraphNode) {
+    setBusy(true);
+    try {
+      const upstream: Record<string, Record<string, any>> = {};
+      for (const n of graph.nodes) {
+        if (n.id === node.id) continue;
+        if (pinnedOutputs[n.id]) {
+          upstream[n.id] = { out: pinnedOutputs[n.id] };
+        } else {
+          const runNr = (latestRun?.nodeRuns ?? []).find((nr: any) => nr.nodeId === n.id && nr.outputRef);
+          if (runNr) upstream[n.id] = { out: runNr.outputRef };
+        }
+      }
+      const trig = graph.nodes.find((n) => n.kind.startsWith('trigger.'));
+      const res = await apiFetch('/runs/test-node', {
+        method: 'POST',
+        body: JSON.stringify({
+          workspaceId: wf.workspaceId,
+          node: { id: node.id, kind: node.kind, version: node.version, config: node.config },
+          upstreamOutputs: upstream,
+          triggerInput: trig?.config?.defaultInput ?? {},
+        }),
+      });
+      setTestNodeResult((prev) => ({ ...prev, [node.id]: res.outcome }));
+      if (res.outcome?.state === 'succeeded') {
+        toast.success('Node test succeeded (PREVIEW ONLY)');
+      } else {
+        toast.error(res.outcome?.message || 'Node test failed');
+      }
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExportJson() {
+    try {
+      const data = await apiFetch(`/workflows/${workflowId}/export`);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${wf.slug || wf.name || 'workflow'}.v3.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Workflow exported');
+    } catch (e: any) {
+      toast.error(e.message);
+    }
+  }
+
+  async function handleImportJson(file: File) {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const importedSource = parsed.source ?? parsed;
+      if (importedSource?.schemaVersion !== 3) {
+        toast.error('Only V3 workflow JSON (schemaVersion: 3) can be imported');
+        return;
+      }
+      updateGraph(() => importedSource);
+      if (parsed.layout && typeof parsed.layout === 'object') {
+        setLayout(parsed.layout);
+      }
+      toast.success('Imported workflow JSON into draft');
+    } catch (e: any) {
+      toast.error(e.message || 'Invalid JSON file');
+    }
+  }
+
   function handleUndo() {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
@@ -621,7 +736,16 @@ function V3StudioInner({
     try {
       const res = await apiFetch(`/workflows/${workflowId}/publish`, {
         method: 'POST',
-        body: JSON.stringify({ expectedRevision: rev }),
+        body: JSON.stringify({
+          expectedRevision: rev,
+          ...(graph.financial && selectedAccountId
+            ? {
+                accountId: selectedAccountId,
+                proposerAgentId: selectedProposerId,
+                riskAgentId: selectedRiskId,
+              }
+            : {}),
+        }),
       });
       toast.success(`Published v${res.version.versionNo}`);
       await onReload();
@@ -808,10 +932,11 @@ function V3StudioInner({
   const inspectorBody = (
     <Tabs defaultValue="parameters" className="flex h-full flex-col">
       <div className="border-b border-border px-2.5 pt-2">
-        <TabsList className="grid w-full grid-cols-5 h-8">
+        <TabsList className="grid w-full grid-cols-6 h-8">
           <TabsTrigger value="parameters" className="text-[11px]">Params</TabsTrigger>
           <TabsTrigger value="settings" className="text-[11px]">Settings</TabsTrigger>
           <TabsTrigger value="io" className="text-[11px]">I/O</TabsTrigger>
+          <TabsTrigger value="errors" className="text-[11px]">Errors</TabsTrigger>
           <TabsTrigger value="compile" className="text-[11px]">Compile</TabsTrigger>
           <TabsTrigger value="json" className="text-[11px]">JSON</TabsTrigger>
         </TabsList>
@@ -830,14 +955,34 @@ function V3StudioInner({
                   <div className="text-sm font-semibold truncate">{selectedNodeDef?.title ?? selectedNode.kind}</div>
                   <div className="text-[11px] font-mono text-muted-foreground">{selectedNode.id}</div>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive shrink-0"
-                  onClick={() => setDeleteTargetId(selectedNode.id)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    title="Test Node (Preview Only)"
+                    onClick={() => handleTestNode(selectedNode)}
+                    disabled={busy}
+                  >
+                    <FlaskConical className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    title="Duplicate Node"
+                    onClick={() => duplicateNode(selectedNode.id)}
+                  >
+                    <Copy className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    title="Delete Node"
+                    onClick={() => setDeleteTargetId(selectedNode.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
               <Separator />
 
@@ -1017,7 +1162,31 @@ function V3StudioInner({
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">On Error</Label>
-                <Input value={selectedNode.settings.onError} disabled className="h-8 text-xs font-mono" />
+                <Select
+                  value={selectedNode.settings.onError}
+                  disabled={selectedNodeDef?.allowedErrorMode !== 'error-port'}
+                  onValueChange={(v) => {
+                    if (!v) return;
+                    updateGraph((prev) => ({
+                      ...prev,
+                      nodes: prev.nodes.map((n) =>
+                        n.id === selectedNode.id
+                          ? { ...n, settings: { ...n.settings, onError: v as 'stop' | 'error-port' } }
+                          : n
+                      ),
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs font-mono">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="stop">stop (fail run)</SelectItem>
+                    {selectedNodeDef?.allowedErrorMode === 'error-port' && (
+                      <SelectItem value="error-port">error-port (route to error branch)</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
               </div>
             </>
           ) : (
@@ -1026,6 +1195,53 @@ function V3StudioInner({
         </TabsContent>
 
         <TabsContent value="io" className="mt-0 space-y-3">
+          {selectedNode && (
+            <div className="flex items-center justify-between gap-2">
+              <Button size="xs" variant="outline" onClick={() => handleTestNode(selectedNode)} disabled={busy}>
+                <FlaskConical className="h-3.5 w-3.5 mr-1" />
+                Test Node
+              </Button>
+              {(testNodeResult[selectedNode.id]?.output || selectedNodeRun?.outputRef) && (
+                <Button
+                  size="xs"
+                  variant={pinnedOutputs[selectedNode.id] ? 'secondary' : 'outline'}
+                  onClick={() => {
+                    const dataToPin = testNodeResult[selectedNode.id]?.output ?? selectedNodeRun?.outputRef;
+                    setPinnedOutputs((prev) => {
+                      const next = { ...prev };
+                      if (next[selectedNode.id]) delete next[selectedNode.id];
+                      else next[selectedNode.id] = dataToPin;
+                      return next;
+                    });
+                    toast.success(pinnedOutputs[selectedNode.id] ? 'Unpinned test data' : 'Pinned output for draft testing');
+                  }}
+                >
+                  <Pin className="h-3.5 w-3.5 mr-1" />
+                  {pinnedOutputs[selectedNode.id] ? 'Unpin' : 'Pin Output'}
+                </Button>
+              )}
+            </div>
+          )}
+          {selectedNode && pinnedOutputs[selectedNode.id] && (
+            <Alert>
+              <Pin className="h-3.5 w-3.5" />
+              <AlertTitle className="text-xs">PINNED (TEST ONLY)</AlertTitle>
+              <AlertDescription className="text-[11px] font-mono">
+                <pre className="overflow-x-auto">{JSON.stringify(pinnedOutputs[selectedNode.id], null, 2)}</pre>
+              </AlertDescription>
+            </Alert>
+          )}
+          {selectedNode && testNodeResult[selectedNode.id] && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs">Test Node Preview</Label>
+                <Badge variant="outline" className="text-[10px]">PREVIEW_ONLY</Badge>
+              </div>
+              <pre className="rounded bg-muted p-2 text-[11px] font-mono overflow-x-auto">
+                {JSON.stringify(testNodeResult[selectedNode.id], null, 2)}
+              </pre>
+            </div>
+          )}
           {selectedNodeRun ? (
             <>
               <div className="flex items-center justify-between">
@@ -1046,9 +1262,42 @@ function V3StudioInner({
               </div>
             </>
           ) : (
-            <div className="text-xs text-muted-foreground py-8 text-center">
-              Run this workflow to inspect actual node inputs and outputs.
+            <div className="text-xs text-muted-foreground py-6 text-center">
+              Click Test Node for a preview or Run Workflow for live execution data.
             </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="errors" className="mt-0 space-y-3">
+          {selectedNode ? (
+            <>
+              {(compileRes?.diagnostics ?? [])
+                .filter((d: any) => d.nodeId === selectedNode.id)
+                .map((d: any, i: number) => (
+                  <Alert key={i} variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle className="text-xs font-mono">{d.code}</AlertTitle>
+                    <AlertDescription className="text-xs">{d.message}</AlertDescription>
+                  </Alert>
+                ))}
+              {selectedNodeRun?.errorCode && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle className="text-xs font-mono">{selectedNodeRun.errorCode}</AlertTitle>
+                  <AlertDescription className="text-xs">
+                    {(selectedNodeRun.nodeAttempts ?? []).slice(-1)[0]?.errorMessage ?? 'Node execution failed'}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {(compileRes?.diagnostics ?? []).filter((d: any) => d.nodeId === selectedNode.id).length === 0 &&
+                !selectedNodeRun?.errorCode && (
+                  <div className="text-xs text-muted-foreground py-8 text-center">
+                    No compiler diagnostics or runtime errors on this node.
+                  </div>
+                )}
+            </>
+          ) : (
+            <div className="text-xs text-muted-foreground py-8 text-center">Select a node first.</div>
           )}
         </TabsContent>
 
@@ -1239,10 +1488,30 @@ function V3StudioInner({
               <Hammer className="mr-1.5 h-3.5 w-3.5" />
               Compile
             </Button>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setFinancialDialogOpen(true)}>
+              <Shield className="mr-1.5 h-3.5 w-3.5" />
+              Policy
+            </Button>
             <Button variant="outline" size="sm" className="h-7 text-xs" onClick={publishVersion} disabled={busy}>
               <Rocket className="mr-1.5 h-3.5 w-3.5" />
               Publish
             </Button>
+            <Button variant="ghost" size="icon-sm" title="Export JSON" onClick={handleExportJson}>
+              <Download className="h-3.5 w-3.5" />
+            </Button>
+            <label className="cursor-pointer inline-flex items-center justify-center h-7 w-7 rounded-md hover:bg-accent" title="Import V3 JSON">
+              <Upload className="h-3.5 w-3.5" />
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleImportJson(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
             <Button
               variant="outline"
               size="sm"
@@ -1430,6 +1699,182 @@ function V3StudioInner({
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Financial Governance Header & Guard Inspector Dialog */}
+      <Dialog open={financialDialogOpen} onOpenChange={setFinancialDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Financial Governance Header (FINANCIAL_V1)</DialogTitle>
+            <DialogDescription>
+              Configure immutable on-chain WorkflowVault actors, token, global cap, and expiry for workflows containing Protected Payment nodes.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Governed Account (A)</Label>
+                <Select
+                  value={selectedAccountId}
+                  onValueChange={(v) => {
+                    if (!v) return;
+                    setSelectedAccountId(v);
+                    const acct = accounts.find((a) => a.id === v);
+                    if (acct) {
+                      updateGraph((prev) => ({
+                        ...prev,
+                        financial: {
+                          ...(prev.financial ?? {
+                            token: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
+                            proposer: '',
+                            riskReviewer: '',
+                            humanApprover: '',
+                            signerScheme: 'eoa',
+                            globalCapBaseUnits: '50000000',
+                            expiryUnix: Math.floor(Date.now() / 1000) + 86400,
+                          }),
+                          account: acct.address,
+                        },
+                      }));
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select BasicAccount" /></SelectTrigger>
+                  <SelectContent>
+                    {accounts.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>{shortHex(a.address)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Signer Scheme</Label>
+                <Select
+                  value={String(graph.financial?.signerScheme ?? 'eoa')}
+                  onValueChange={(v) =>
+                    updateGraph((prev) => ({
+                      ...prev,
+                      financial: { ...(prev.financial ?? {}), signerScheme: v },
+                    }))
+                  }
+                >
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="eoa">EOA Signer</SelectItem>
+                    <SelectItem value="threshold-ecdsa-2of2">2-of-2 DKLs23 MPC</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Proposer Agent (P)</Label>
+                <Select
+                  value={selectedProposerId}
+                  onValueChange={(v) => {
+                    if (!v) return;
+                    setSelectedProposerId(v);
+                    const ag = agents.find((a) => a.id === v);
+                    if (ag) {
+                      updateGraph((prev) => ({
+                        ...prev,
+                        financial: {
+                          ...(prev.financial ?? {}),
+                          proposer: ag.intentAddress,
+                          nativeRequester: ag.nativeAddress ?? ag.intentAddress,
+                        },
+                      }));
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select PROPOSER" /></SelectTrigger>
+                  <SelectContent>
+                    {agents.filter((a) => a.role === 'PROPOSER').map((a) => (
+                      <SelectItem key={a.id} value={a.id}>{a.name} ({shortHex(a.intentAddress)})</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Risk Reviewer Agent (R)</Label>
+                <Select
+                  value={selectedRiskId}
+                  onValueChange={(v) => {
+                    if (!v) return;
+                    setSelectedRiskId(v);
+                    const ag = agents.find((a) => a.id === v);
+                    if (ag) {
+                      updateGraph((prev) => ({
+                        ...prev,
+                        financial: { ...(prev.financial ?? {}), riskReviewer: ag.intentAddress },
+                      }));
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select RISK_REVIEWER" /></SelectTrigger>
+                  <SelectContent>
+                    {agents.filter((a) => a.role === 'RISK_REVIEWER').map((a) => (
+                      <SelectItem key={a.id} value={a.id}>{a.name} ({shortHex(a.intentAddress)})</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Human Approver Address (H)</Label>
+              <Input
+                value={graph.financial?.humanApprover ?? ''}
+                onChange={(e) =>
+                  updateGraph((prev) => ({
+                    ...prev,
+                    financial: { ...(prev.financial ?? {}), humanApprover: e.target.value },
+                  }))
+                }
+                placeholder="0x..."
+                className="h-8 text-xs font-mono"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Token Address (ERC-20)</Label>
+                <Input
+                  value={graph.financial?.token ?? '0x693e2b15488998243ad64255cba0e1f58bd7786c'}
+                  onChange={(e) =>
+                    updateGraph((prev) => ({
+                      ...prev,
+                      financial: { ...(prev.financial ?? {}), token: e.target.value },
+                    }))
+                  }
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Global Cap (base units)</Label>
+                <Input
+                  value={graph.financial?.globalCapBaseUnits ?? '50000000'}
+                  onChange={(e) =>
+                    updateGraph((prev) => ({
+                      ...prev,
+                      financial: { ...(prev.financial ?? {}), globalCapBaseUnits: e.target.value },
+                    }))
+                  }
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+            </div>
+            {latestVersion?.deployments?.[0] && (
+              <div className="rounded border p-2 flex items-center justify-between">
+                <span>Latest Deployment: {shortHex(latestVersion.deployments[0].id)} ({latestVersion.deployments[0].state})</span>
+                <Button size="xs" variant="outline" render={<Link href={`/deployments/${latestVersion.deployments[0].id}`} />}>
+                  Deploy / Fund
+                </Button>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFinancialDialogOpen(false)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Node Confirmation */}
       <AlertDialog open={!!deleteTargetId} onOpenChange={(o) => !o && setDeleteTargetId(null)}>
@@ -1816,88 +2261,339 @@ function GenericStageCConfigForm({
   connections: any[];
   onChange: (cfg: Record<string, any>) => void;
 }) {
+  const [showRawJson, setShowRawJson] = useState(false);
   const [cfgText, setCfgText] = useState(() => JSON.stringify(node.config ?? {}, null, 2));
   const [jsonErr, setJsonErr] = useState('');
 
   useEffect(() => {
     setCfgText(JSON.stringify(node.config ?? {}, null, 2));
-  }, [node.id]);
+  }, [node.id, node.config]);
+
+  const updateField = (patch: Record<string, any>) => {
+    const next = { ...(node.config ?? {}), ...patch };
+    setCfgText(JSON.stringify(next, null, 2));
+    onChange(next);
+  };
+
+  const selectedRev = contracts
+    .flatMap((c) => c.revisions ?? [])
+    .find((r: any) => r.id === node.config?.contractRevisionId);
 
   return (
     <div className="space-y-3">
-      {(node.kind === 'chain.read' || node.kind === 'chain.simulate' || node.kind === 'trigger.blockchainEvent') &&
-        contracts.length > 0 && (
-          <div className="space-y-1.5">
-            <Label className="text-xs">Contract Revision (Contract Hub)</Label>
-            <Select
-              value={node.config.contractRevisionId || ''}
-              onValueChange={(v) => {
-                if (!v) return;
-                const next = { ...node.config, contractRevisionId: v };
-                setCfgText(JSON.stringify(next, null, 2));
-                onChange(next);
+      {node.kind === 'data.filter' && (
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <Label className="text-xs">Element Path (dot-separated)</Label>
+            <Input
+              value={(node.config.path ?? []).join('.')}
+              onChange={(e) => updateField({ path: e.target.value.split('.').filter(Boolean) })}
+              placeholder="amount"
+              className="h-8 text-xs font-mono"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <Label className="text-xs">Operator</Label>
+              <Select value={node.config.op ?? 'eq'} onValueChange={(v) => v && updateField({ op: v })}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'exists', 'contains'].map((op) => (
+                    <SelectItem key={op} value={op}>{op}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Value Type</Label>
+              <Select value={node.config.valueType ?? 'string'} onValueChange={(v) => v && updateField({ valueType: v })}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="string">string</SelectItem>
+                  <SelectItem value="uint">uint</SelectItem>
+                  <SelectItem value="boolean">boolean</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Compare Value</Label>
+            <Input value={node.config.compareValue ?? ''} onChange={(e) => updateField({ compareValue: e.target.value })} className="h-8 text-xs font-mono" />
+          </div>
+        </div>
+      )}
+
+      {node.kind === 'logic.switch' && (
+        <div className="space-y-2">
+          <Label className="text-xs">Cases ({(node.config.cases ?? []).length}/8)</Label>
+          {(node.config.cases ?? []).map((c: any, idx: number) => (
+            <div key={c.id ?? idx} className="grid grid-cols-3 gap-1.5 items-center">
+              <Input
+                value={c.label}
+                onChange={(e) => {
+                  const cases = [...(node.config.cases ?? [])];
+                  cases[idx] = { ...c, label: e.target.value };
+                  updateField({ cases });
+                }}
+                placeholder="Label"
+                className="h-7 text-xs"
+              />
+              <Input
+                value={c.value}
+                onChange={(e) => {
+                  const cases = [...(node.config.cases ?? [])];
+                  cases[idx] = { ...c, value: e.target.value };
+                  updateField({ cases });
+                }}
+                placeholder="Literal value"
+                className="h-7 text-xs font-mono"
+              />
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  const cases = (node.config.cases ?? []).filter((_: any, i: number) => i !== idx);
+                  updateField({ cases });
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          ))}
+          {(node.config.cases ?? []).length < 8 && (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                const cases = [...(node.config.cases ?? [])];
+                const n = cases.length + 1;
+                cases.push({ id: `case_${n}`, label: `Case ${n}`, value: `value_${n}` });
+                updateField({ cases });
               }}
             >
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Select contract revision" />
-              </SelectTrigger>
-              <SelectContent>
-                {contracts.map((c) => {
-                  const rev = c.revisions?.[0];
-                  return rev ? (
-                    <SelectItem key={rev.id} value={rev.id}>
-                      {c.name} (rev {rev.revision})
-                    </SelectItem>
-                  ) : null;
-                })}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-      {node.kind === 'http.read' && connections.length > 0 && (
+              <Plus className="h-3.5 w-3.5 mr-1" /> Add Case
+            </Button>
+          )}
+        </div>
+      )}
+
+      {node.kind === 'data.merge' && (
         <div className="space-y-1.5">
-          <Label className="text-xs">Approved HTTP Connection</Label>
-          <Select
-            value={node.config.connectionId || ''}
-            onValueChange={(v) => {
-              if (!v) return;
-              const next = { ...node.config, connectionId: v };
-              setCfgText(JSON.stringify(next, null, 2));
-              onChange(next);
-            }}
-          >
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue placeholder="Select HTTP connection" />
-            </SelectTrigger>
+          <Label className="text-xs">Merge Mode</Label>
+          <Select value={node.config.mode ?? 'wait-all'} onValueChange={(v) => v && updateField({ mode: v })}>
+            <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {connections.map((cn) => (
-                <SelectItem key={cn.id} value={cn.id}>
-                  {cn.name} ({cn.origin})
-                </SelectItem>
-              ))}
+              <SelectItem value="wait-all">wait-all (parallel fan-out join)</SelectItem>
+              <SelectItem value="selected-branch">selected-branch (exclusive IF/Switch join)</SelectItem>
             </SelectContent>
           </Select>
         </div>
       )}
-      <div className="space-y-1.5">
-        <Label className="text-xs">Node Configuration (JSON)</Label>
-        <Textarea
-          rows={9}
-          value={cfgText}
-          onChange={(e) => {
-            setCfgText(e.target.value);
-            try {
-              const parsed = JSON.parse(e.target.value);
-              setJsonErr('');
-              onChange(parsed);
-            } catch {
-              setJsonErr('Invalid JSON');
-            }
-          }}
-          className="font-mono text-[11px]"
-        />
-        {jsonErr && <div className="text-xs text-destructive">{jsonErr}</div>}
+
+      {node.kind === 'chain.balance' && (
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <Label className="text-xs">Asset Kind</Label>
+            <Select value={node.config.assetKind ?? 'native'} onValueChange={(v) => v && updateField({ assetKind: v })}>
+              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="native">Native ETH</SelectItem>
+                <SelectItem value="erc20">ERC-20 Token</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Target Address (Literal)</Label>
+            <Input
+              value={node.config.addressBinding?.value ?? ''}
+              onChange={(e) => updateField({ addressBinding: { kind: 'literal', value: e.target.value } })}
+              placeholder="0x..."
+              className="h-8 text-xs font-mono"
+            />
+          </div>
+          {node.config.assetKind === 'erc20' && (
+            <div className="space-y-1">
+              <Label className="text-xs">Token Address</Label>
+              <Input
+                value={node.config.tokenAddress ?? ''}
+                onChange={(e) => updateField({ tokenAddress: e.target.value })}
+                placeholder="0x..."
+                className="h-8 text-xs font-mono"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {node.kind === 'chain.protectedPayment' && (
+        <div className="space-y-2.5">
+          <Alert>
+            <Lock className="h-3.5 w-3.5" />
+            <AlertTitle className="text-xs">Locked 6-Stage Protected Pipeline</AlertTitle>
+            <AlertDescription className="text-[11px]">
+              intent.prepare → agent.riskReview → approval.intent → blox.request → approval.native → chain.settle
+            </AlertDescription>
+          </Alert>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <Label className="text-xs">Action ID</Label>
+              <Input value={node.config.actionId ?? 'A'} onChange={(e) => updateField({ actionId: e.target.value })} className="h-8 text-xs font-mono" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Max Cap (base units)</Label>
+              <Input value={node.config.maxAmountBaseUnits ?? ''} onChange={(e) => updateField({ maxAmountBaseUnits: e.target.value })} className="h-8 text-xs font-mono" />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Fixed Recipient (immutable)</Label>
+            <Input value={node.config.recipient ?? ''} onChange={(e) => updateField({ recipient: e.target.value })} placeholder="0x..." className="h-8 text-xs font-mono" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Risk Review Prompt</Label>
+            <Textarea rows={2} value={node.config.riskPrompt ?? ''} onChange={(e) => updateField({ riskPrompt: e.target.value })} className="text-xs" />
+          </div>
+        </div>
+      )}
+
+      {node.kind === 'notify.email' && (
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <Label className="text-xs">Email Subject</Label>
+            <Input value={node.config.subject ?? ''} onChange={(e) => updateField({ subject: e.target.value })} className="h-8 text-xs" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Plain-Text Message (Literal)</Label>
+            <Textarea
+              rows={3}
+              value={node.config.messageBinding?.value ?? ''}
+              onChange={(e) => updateField({ messageBinding: { kind: 'literal', value: e.target.value } })}
+              className="text-xs"
+            />
+          </div>
+        </div>
+      )}
+
+      {(node.kind === 'chain.read' || node.kind === 'chain.simulate' || node.kind === 'trigger.blockchainEvent') &&
+        contracts.length > 0 && (
+          <div className="space-y-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Contract Revision (Contract Hub)</Label>
+              <Select
+                value={node.config.contractRevisionId || ''}
+                onValueChange={(v) => v && updateField({ contractRevisionId: v })}
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="Select contract revision" />
+                </SelectTrigger>
+                <SelectContent>
+                  {contracts.map((c) => {
+                    const rev = c.revisions?.[0];
+                    return rev ? (
+                      <SelectItem key={rev.id} value={rev.id}>
+                        {c.name} (rev {rev.revision})
+                      </SelectItem>
+                    ) : null;
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
+            {selectedRev && (node.kind === 'chain.read' || node.kind === 'chain.simulate') && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">Function Signature</Label>
+                <Select
+                  value={node.config.signature || ''}
+                  onValueChange={(v) => v && updateField({ signature: v })}
+                >
+                  <SelectTrigger className="h-8 text-xs font-mono">
+                    <SelectValue placeholder="Select ABI function" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(selectedRev.functions ?? [])
+                      .filter((f: any) => node.kind !== 'chain.read' || ['view', 'pure'].includes(f.stateMutability))
+                      .map((f: any) => (
+                        <SelectItem key={f.signature} value={f.signature}>{f.signature}</SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {selectedRev && node.kind === 'trigger.blockchainEvent' && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">Event Signature</Label>
+                <Select
+                  value={node.config.eventSignature || ''}
+                  onValueChange={(v) => v && updateField({ eventSignature: v })}
+                >
+                  <SelectTrigger className="h-8 text-xs font-mono">
+                    <SelectValue placeholder="Select ABI event" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(selectedRev.events ?? []).map((ev: any) => (
+                      <SelectItem key={ev.signature} value={ev.signature}>{ev.signature}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+        )}
+
+      {node.kind === 'http.read' && (
+        <div className="space-y-2">
+          {connections.length > 0 && (
+            <div className="space-y-1.5">
+              <Label className="text-xs">Approved HTTP Connection</Label>
+              <Select
+                value={node.config.connectionId || ''}
+                onValueChange={(v) => v && updateField({ connectionId: v })}
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="Select HTTP connection" />
+                </SelectTrigger>
+                <SelectContent>
+                  {connections.map((cn) => (
+                    <SelectItem key={cn.id} value={cn.id}>
+                      {cn.name} ({cn.origin})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <div className="space-y-1">
+            <Label className="text-xs">Path</Label>
+            <Input value={node.config.path ?? '/'} onChange={(e) => updateField({ path: e.target.value })} className="h-8 text-xs font-mono" />
+          </div>
+        </div>
+      )}
+
+      <div className="pt-1">
+        <Button type="button" size="xs" variant="ghost" onClick={() => setShowRawJson((s) => !s)}>
+          <Code2 className="h-3.5 w-3.5 mr-1" />
+          {showRawJson ? 'Hide Advanced JSON' : 'Show Advanced JSON'}
+        </Button>
       </div>
+      {showRawJson && (
+        <div className="space-y-1.5">
+          <Label className="text-xs">Node Configuration (JSON)</Label>
+          <Textarea
+            rows={8}
+            value={cfgText}
+            onChange={(e) => {
+              setCfgText(e.target.value);
+              try {
+                const parsed = JSON.parse(e.target.value);
+                setJsonErr('');
+                onChange(parsed);
+              } catch {
+                setJsonErr('Invalid JSON');
+              }
+            }}
+            className="font-mono text-[11px]"
+          />
+          {jsonErr && <div className="text-xs text-destructive">{jsonErr}</div>}
+        </div>
+      )}
     </div>
   );
 }

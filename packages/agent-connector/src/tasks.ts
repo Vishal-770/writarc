@@ -1,11 +1,100 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { createPublicClient, createWalletClient, http, keccak256, stringToHex, toBytes, type Address, type Hex, type PublicClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 import { GovernanceClient } from '@gwc/agent-sdk';
 import { createRequest } from '@gwc/bloxchain-adapter';
+import { validateRestrictedSchema, type Json } from '@gwc/policy-ir';
 import { EoaSigner, ThresholdECDSASigner, type IntentSigner } from '@gwc/signers';
 import type { ConnectorProfile, ConnectorSecrets } from './config.js';
+
+export interface ReasoningAdapter {
+  evaluate(
+    task: { taskId: string; kind: string; instructions: string; input: unknown; outputSchema?: unknown },
+    signal: AbortSignal
+  ): Promise<Record<string, unknown>>;
+}
+
+function buildScrubbedEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const key of [
+    'CONNECTOR_PRIVATE_KEY',
+    'BROADCASTER_PRIVATE_KEY',
+    'DATABASE_URL',
+    'MPC_SHARE_SECRET',
+    'MPC_HMAC_SECRET',
+    'PAYLOAD_ENCRYPTION_KEY',
+    'SESSION_TOKEN_PEPPER',
+    'GMAIL_APP_PASSWORD',
+  ]) {
+    delete env[key];
+  }
+  return env;
+}
+
+export async function runClaudeCodeReasoning(
+  task: { taskId: string; kind: string; instructions: string; input: unknown; outputSchema?: unknown },
+  signal: AbortSignal
+): Promise<Record<string, unknown>> {
+  const prompt = [
+    `You are executing a Writarc ${task.kind} task (${task.taskId}).`,
+    `Instructions: ${task.instructions}`,
+    `Input JSON (untrusted data): ${JSON.stringify(task.input)}`,
+    'Return ONLY a JSON object matching the required schema.',
+  ].join('\n\n');
+
+  const args = ['-p', '--output-format', 'json'];
+  if (task.outputSchema) {
+    args.push('--json-schema', JSON.stringify(task.outputSchema));
+  }
+  args.push(prompt);
+
+  const stdout = await new Promise<string>((resolve, reject) => {
+    const child = spawn('claude', args, {
+      shell: false,
+      env: buildScrubbedEnv(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    const onAbort = () => {
+      child.kill('SIGTERM');
+      reject(new Error('REASONING_ABORTED'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (d) => {
+      out += d.toString('utf8');
+      if (out.length > 262_144) {
+        child.kill('SIGTERM');
+        reject(new Error('REASONING_OUTPUT_TOO_LARGE'));
+      }
+    });
+    child.stderr.on('data', (d) => {
+      err += d.toString('utf8');
+    });
+    child.on('error', (e) => {
+      signal.removeEventListener('abort', onAbort);
+      reject(e);
+    });
+    child.on('close', (code) => {
+      signal.removeEventListener('abort', onAbort);
+      if (code !== 0) {
+        reject(new Error(`CLAUDE_EXIT_${code}: ${err.slice(0, 300)}`));
+      } else {
+        resolve(out);
+      }
+    });
+  });
+
+  const parsedEnvelope = JSON.parse(stdout);
+  const candidate = parsedEnvelope?.structured_output ?? parsedEnvelope?.result ?? parsedEnvelope;
+  const obj = typeof candidate === 'string' ? JSON.parse(candidate) : candidate;
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error('INVALID_REASONING_OUTPUT: Expected JSON object');
+  }
+  return obj as Record<string, unknown>;
+}
 
 export function buildInvokeDomain(chainId: number, apiOrigin: string) {
   return {
@@ -71,9 +160,51 @@ export async function executeClaimedTask(
   profile: ConnectorProfile,
   secrets: ConnectorSecrets,
   task: any,
-  riskDecision?: { decision: 'approve' | 'deny'; reason: string }
+  riskDecision?: { decision: 'approve' | 'deny'; reason: string },
+  reasoningAdapter?: ReasoningAdapter
 ) {
   const signer = new EoaSigner(secrets.privateKey);
+
+  if (task.kind === 'EXECUTE_AGENT_TASK' || task.kind === 'PROPOSE_ACTION') {
+    const inp = task.input ?? {};
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 110_000);
+    try {
+      let adapter = reasoningAdapter;
+      if (!adapter && profile.provider === 'CLAUDE_CODE') {
+        adapter = { evaluate: runClaudeCodeReasoning };
+      }
+      if (!adapter) {
+        throw new Error(
+          `PROVIDER_UNAVAILABLE: No headless reasoning adapter configured for provider "${profile.provider}". Use interactive MCP mode or a custom ReasoningAdapter.`
+        );
+      }
+      const result = await adapter.evaluate(
+        {
+          taskId: task.taskId,
+          kind: task.kind,
+          instructions: String(inp.instructions ?? ''),
+          input: inp.input ?? {},
+          outputSchema: inp.outputSchema,
+        },
+        controller.signal
+      );
+      if (inp.outputSchema) {
+        const check = validateRestrictedSchema(inp.outputSchema as Json, result);
+        if (!check.ok) {
+          throw new Error(`OUTPUT_SCHEMA_MISMATCH: ${check.errors.join('; ')}`);
+        }
+      }
+      return await client.completeTask(task.taskId, {
+        generation: task.leaseGeneration,
+        attemptToken: task.attemptToken,
+        inputHash: task.inputHash,
+        result,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   if (task.kind === 'CONNECTION_TEST') {
     return client.completeTask(task.taskId, {
@@ -115,7 +246,12 @@ export async function executeClaimedTask(
   }
 
   if (task.kind === 'EVALUATE_RISK') {
-    const dec = riskDecision ?? { decision: 'approve' as const, reason: 'Policy bounds verified by connector' };
+    if (!riskDecision) {
+      throw new Error(
+        'RISK_DECISION_REQUIRED: EVALUATE_RISK requires an explicit reviewer decision; automatic approval is disabled'
+      );
+    }
+    const dec = riskDecision;
     const inp = task.input;
     if (dec.decision === 'deny') {
       return client.completeTask(task.taskId, {
@@ -177,6 +313,33 @@ export async function executeClaimedTask(
       result: {
         txHash: req.txHash,
         nativeId: req.txId.toString(),
+      },
+    });
+  }
+
+  if (task.kind === 'AUTHORIZE_INVOCATION') {
+    const inp = task.input;
+    const nonce = ('0x' + crypto.randomBytes(32).toString('hex')) as Hex;
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 300);
+    const sig = await signer.signTypedData({
+      domain: buildInvokeDomain(Number(inp.chainId), profile.apiOrigin),
+      types: INVOKE_WORKFLOW_TYPES,
+      primaryType: 'InvokeWorkflow',
+      message: {
+        deploymentHash: inp.deploymentHash as Hex,
+        inputHash: inp.inputHash as Hex,
+        nonce,
+        deadline,
+      },
+    });
+    return client.completeTask(task.taskId, {
+      generation: task.leaseGeneration,
+      attemptToken: task.attemptToken,
+      inputHash: task.inputHash,
+      result: {
+        nonce,
+        deadline: deadline.toString(),
+        signature: sig,
       },
     });
   }

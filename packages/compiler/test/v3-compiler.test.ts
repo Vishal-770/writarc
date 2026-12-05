@@ -264,4 +264,132 @@ describe('V3 Graph Compiler (Stage A)', () => {
     expect(v3.value.protectedProfile).toBe('FINANCIAL_V1');
     expect(v3.value.financialPolicyHash).toBe(v1.value.policyHash);
   });
+
+  it('allows dynamic logic.switch case port bindings and error-port edges on allowed nodes', () => {
+    const res = compileGraph({
+      schemaVersion: 3,
+      name: 'switch-and-error-port',
+      nodes: [
+        {
+          id: 'start',
+          kind: 'trigger.manual',
+          version: 1,
+          label: 'Start',
+          config: { inputSchema: { type: 'object', properties: { mode: { type: 'string' } } } },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'sw',
+          kind: 'logic.switch',
+          version: 1,
+          label: 'Switch',
+          config: {
+            valueBinding: { kind: 'ref', nodeId: 'start', port: 'out', path: ['input', 'mode'] },
+            cases: [{ id: 'case_1', label: 'Fast', value: 'fast' }],
+          },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'fetch',
+          kind: 'http.read',
+          version: 1,
+          label: 'Fetch',
+          config: { connectionId: 'conn_1', path: '/status' },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'error-port' },
+        },
+        {
+          id: 'errOut',
+          kind: 'data.output',
+          version: 1,
+          label: 'Error Output',
+          config: {
+            fields: [
+              {
+                targetKey: 'selected',
+                valueBinding: { kind: 'ref', nodeId: 'sw', port: 'case_1', path: ['selectedCase'] },
+              },
+              {
+                targetKey: 'err',
+                valueBinding: { kind: 'ref', nodeId: 'fetch', port: 'error', path: ['error', 'code'] },
+              },
+            ],
+          },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+      ],
+      edges: [
+        { id: 'e1', from: 'start', fromPort: 'out', to: 'sw', toPort: 'in' },
+        { id: 'e2', from: 'sw', fromPort: 'case_1', to: 'fetch', toPort: 'in' },
+        { id: 'e3', from: 'fetch', fromPort: 'error', to: 'errOut', toPort: 'in' },
+      ],
+    });
+    expect(res.ok).toBe(true);
+  });
+
+  it('rejects transitive mutually exclusive branches into wait-all merge and invalid linkedPaymentNodeId', () => {
+    const res = compileGraph({
+      schemaVersion: 3,
+      name: 'transitive-merge-and-bad-link',
+      nodes: [
+        {
+          id: 'start',
+          kind: 'trigger.manual',
+          version: 1,
+          label: 'Start',
+          config: { inputSchema: { type: 'object' } },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'branch',
+          kind: 'logic.if',
+          version: 1,
+          label: 'IF',
+          config: { left: { kind: 'literal', value: '1' }, op: 'gt', right: { kind: 'literal', value: '0' }, valueType: 'uint' },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 't1',
+          kind: 'data.set',
+          version: 1,
+          label: 'T1',
+          config: { fields: [{ targetKey: 'v', type: 'string', valueBinding: { kind: 'literal', value: 'a' } }] },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'f1',
+          kind: 'data.set',
+          version: 1,
+          label: 'F1',
+          config: { fields: [{ targetKey: 'v', type: 'string', valueBinding: { kind: 'literal', value: 'b' } }] },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'join',
+          kind: 'data.merge',
+          version: 1,
+          label: 'Join',
+          config: { mode: 'wait-all' },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+      ],
+      edges: [
+        { id: 'e1', from: 'start', fromPort: 'out', to: 'branch', toPort: 'in' },
+        { id: 'e2', from: 'branch', fromPort: 'true', to: 't1', toPort: 'in' },
+        { id: 'e3', from: 'branch', fromPort: 'false', to: 'f1', toPort: 'in' },
+        { id: 'e4', from: 't1', fromPort: 'out', to: 'join', toPort: 'in_1' },
+        { id: 'e5', from: 'f1', fromPort: 'out', to: 'join', toPort: 'in_2' },
+      ],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === 'AMBIGUOUS_MERGE_WAIT_ALL')).toBe(true);
+  });
 });

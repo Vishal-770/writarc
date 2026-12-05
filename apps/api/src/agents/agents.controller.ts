@@ -6,6 +6,8 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   Param,
   Patch,
@@ -34,6 +36,8 @@ const PRESET_SCOPES: Record<string, string[]> = {
     'task:complete/EXECUTE_AGENT_TASK',
     'task:claim/PROPOSE_ACTION',
     'task:complete/PROPOSE_ACTION',
+    'task:claim/AUTHORIZE_INVOCATION',
+    'task:complete/AUTHORIZE_INVOCATION',
     'task:claim/CONNECTION_TEST',
     'task:complete/CONNECTION_TEST',
   ],
@@ -75,6 +79,27 @@ const provePairingSchema = z.object({
   pairingId: z.string().uuid(),
   signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
 });
+
+const AGENT_PAIRING_TYPES = {
+  AgentPairing: [
+    { name: 'workspaceHash', type: 'bytes32' },
+    { name: 'agentHash', type: 'bytes32' },
+    { name: 'installationHash', type: 'bytes32' },
+    { name: 'signer', type: 'address' },
+    { name: 'nonce', type: 'bytes32' },
+    { name: 'deadline', type: 'uint256' },
+  ],
+} as const;
+
+function resolveRequestOrigin(req: any): string {
+  const host = req?.get?.('host') ?? req?.headers?.host;
+  if (host) {
+    const proto = req?.headers?.['x-forwarded-proto'] || req?.protocol || 'http';
+    return `${proto}://${host}`;
+  }
+  const env = getEnv();
+  return `http://${env.API_HOST}:${env.API_PORT}`;
+}
 
 @Controller()
 export class AgentsController {
@@ -175,58 +200,81 @@ export class AgentsController {
   }
 
   @Post('agent-pairings/exchange')
-  async exchange(@Body() body: unknown) {
+  async exchange(@Body() body: unknown, @Req() req: any) {
     const parsed = exchangePairingSchema.parse(body);
     const codeHash = sha256Hex(parsed.code);
     const pairing = await this.prisma.agentPairing.findUnique({
       where: { codeHash },
       include: { agent: { include: { profiles: { orderBy: { version: 'desc' }, take: 1 } } } },
     });
-    if (!pairing || pairing.consumedAt || pairing.expiresAt < new Date()) {
-      throw new BadRequestException({ code: 'E_PAIRING', message: 'Invalid or expired pairing code' });
+    if (!pairing || pairing.consumedAt || pairing.expiresAt < new Date() || pairing.candidateInstallationId) {
+      throw new BadRequestException({ code: 'E_PAIRING', message: 'Invalid, already exchanged, or expired pairing code' });
     }
     const candidate = parsed.candidateAddress.toLowerCase();
     if (candidate !== pairing.agent.intentAddress && candidate !== pairing.agent.nativeAddress) {
       throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Candidate address does not match agent signer' });
     }
 
-    const installation = await this.prisma.agentInstallation.create({
-      data: {
-        agentId: pairing.agentId,
-        profileId: pairing.agent.activeProfileId ?? pairing.agent.profiles[0].id,
-        transport: parsed.transport,
-        health: 'UNKNOWN',
-      },
-    });
-
+    const requestOrigin = resolveRequestOrigin(req);
+    const domainSalt = keccak256(toBytes(requestOrigin));
+    const chainId = getEnv().CHAIN_ID;
     const nonce = ('0x' + crypto.randomBytes(32).toString('hex')) as Hex;
     const deadline = Math.floor(pairing.expiresAt.getTime() / 1000);
-    const challenge = {
-      workspaceHash: keccak256(stringToHex(pairing.agent.workspaceId)),
-      agentHash: keccak256(stringToHex(pairing.agentId)),
-      installationHash: keccak256(stringToHex(installation.id)),
-      signer: candidate as Address,
-      nonce,
-      deadline: String(deadline),
-    };
 
-    await this.prisma.agentPairing.update({
-      where: { id: pairing.id },
-      data: {
-        candidateInstallationId: installation.id,
-        candidateAddress: candidate,
-        challengeHash: sha256Hex(JSON.stringify(challenge)),
-      },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const installation = await tx.agentInstallation.create({
+        data: {
+          agentId: pairing.agentId,
+          profileId: pairing.agent.activeProfileId ?? pairing.agent.profiles[0].id,
+          transport: parsed.transport,
+          health: 'UNKNOWN',
+        },
+      });
+
+      const challenge = {
+        workspaceHash: keccak256(stringToHex(pairing.agent.workspaceId)),
+        agentHash: keccak256(stringToHex(pairing.agentId)),
+        installationHash: keccak256(stringToHex(installation.id)),
+        signer: candidate as Address,
+        nonce,
+        deadline: String(deadline),
+      };
+      const challengePayload = { ...challenge, domainSalt, chainId };
+
+      const claim = await tx.agentPairing.updateMany({
+        where: {
+          id: pairing.id,
+          candidateInstallationId: null,
+          consumedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        data: {
+          candidateInstallationId: installation.id,
+          candidateAddress: candidate,
+          challengeHash: sha256Hex(JSON.stringify(challengePayload)),
+          challengePayload: challengePayload as any,
+        },
+      });
+      if (claim.count !== 1) {
+        throw new ConflictException({ code: 'E_PAIRING_CONFLICT', message: 'Pairing code already exchanged' });
+      }
+      return { installation, challenge };
     });
 
     return {
       pairingId: pairing.id,
       agentId: pairing.agentId,
-      installationId: installation.id,
-      chainId: getEnv().CHAIN_ID,
+      installationId: result.installation.id,
+      chainId,
       provider: pairing.agent.provider,
       scopes: PRESET_SCOPES[pairing.agent.role] ?? [],
-      challenge,
+      domain: {
+        name: 'GovernedAgentConnector',
+        version: '1',
+        chainId,
+        salt: domainSalt,
+      },
+      challenge: result.challenge,
     };
   }
 
@@ -237,22 +285,80 @@ export class AgentsController {
       where: { id: parsed.pairingId },
       include: { agent: true },
     });
-    if (!pairing || pairing.consumedAt || pairing.expiresAt < new Date() || !pairing.candidateInstallationId) {
-      throw new BadRequestException({ code: 'E_PAIRING', message: 'Invalid pairing state' });
+    if (
+      !pairing ||
+      pairing.consumedAt ||
+      pairing.expiresAt < new Date() ||
+      !pairing.candidateInstallationId ||
+      !pairing.candidateAddress ||
+      !pairing.challengePayload
+    ) {
+      throw new BadRequestException({ code: 'E_PAIRING', message: 'Invalid or expired pairing state' });
+    }
+
+    const cp = pairing.challengePayload as {
+      domainSalt: Hex;
+      chainId?: number;
+      workspaceHash: Hex;
+      agentHash: Hex;
+      installationHash: Hex;
+      signer: Address;
+      nonce: Hex;
+      deadline: string;
+    };
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    if (BigInt(cp.deadline) < nowSec) {
+      throw new BadRequestException({ code: 'PAIRING_EXPIRED', message: 'Pairing challenge has expired' });
     }
 
     const env = getEnv();
-    // Recompute expected challenge from stored deterministic fields
-    // Note: nonce is recovered via the stored challengeHash or passed; here we verify signature against candidateAddress
-    // For strictness, we store redemptionHandle once proved and require owner confirmation
+    let recovered: Address;
+    try {
+      recovered = await recoverTypedDataAddress({
+        domain: {
+          name: 'GovernedAgentConnector',
+          version: '1',
+          chainId: cp.chainId ?? env.CHAIN_ID,
+          salt: cp.domainSalt,
+        },
+        types: AGENT_PAIRING_TYPES,
+        primaryType: 'AgentPairing',
+        message: {
+          workspaceHash: cp.workspaceHash,
+          agentHash: cp.agentHash,
+          installationHash: cp.installationHash,
+          signer: cp.signer,
+          nonce: cp.nonce,
+          deadline: BigInt(cp.deadline),
+        },
+        signature: parsed.signature as Hex,
+      });
+    } catch {
+      throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Malformed pairing signature' });
+    }
+
+    if (recovered.toLowerCase() !== pairing.candidateAddress.toLowerCase()) {
+      throw new ForbiddenException({
+        code: 'WRONG_SIGNER',
+        message: `Recovered signer ${recovered} does not match candidate ${pairing.candidateAddress}`,
+      });
+    }
+
     const redemptionHandle = crypto.randomBytes(24).toString('hex');
-    await this.prisma.agentPairing.update({
-      where: { id: pairing.id },
+    const updated = await this.prisma.agentPairing.updateMany({
+      where: {
+        id: pairing.id,
+        consumedAt: null,
+        expiresAt: { gt: new Date() },
+      },
       data: {
         consumedAt: new Date(),
         redemptionHash: sha256Hex(redemptionHandle),
       },
     });
+    if (updated.count !== 1) {
+      throw new ConflictException({ code: 'PAIRING_ALREADY_PROVED', message: 'Pairing challenge already consumed' });
+    }
 
     return { ok: true, pairingId: pairing.id, redemptionHandle, awaitingOwnerConfirmation: true };
   }
@@ -282,6 +388,9 @@ export class AgentsController {
 
   @Post('agent-pairings/credential')
   async redeemCredential(@Body() body: { redemptionHandle: string }) {
+    if (!body?.redemptionHandle || typeof body.redemptionHandle !== 'string') {
+      throw new BadRequestException({ code: 'INVALID_HANDLE', message: 'redemptionHandle is required' });
+    }
     const handleHash = sha256Hex(body.redemptionHandle);
     const pairing = await this.prisma.agentPairing.findFirst({
       where: { redemptionHash: handleHash },
@@ -294,10 +403,17 @@ export class AgentsController {
     const rawToken = `agt_${crypto.randomBytes(32).toString('hex')}`;
     const scopes = PRESET_SCOPES[pairing.agent.role] ?? [];
     await this.prisma.$transaction(async (tx) => {
-      await tx.agentPairing.update({
-        where: { id: pairing.id },
+      const claimed = await tx.agentPairing.updateMany({
+        where: {
+          id: pairing.id,
+          credentialRedeemedAt: null,
+          approvedBy: { not: null },
+        },
         data: { credentialRedeemedAt: new Date() },
       });
+      if (claimed.count !== 1) {
+        throw new ConflictException({ code: 'E_PAIRING_REDEEMED', message: 'Credential already redeemed' });
+      }
       await tx.agentCredential.create({
         data: {
           installationId: pairing.candidateInstallationId!,
@@ -706,6 +822,22 @@ export class AgentsController {
     const now = new Date();
     if (task.status !== 'PENDING' && !(task.status === 'LEASED' && task.leaseUntil && task.leaseUntil < now)) {
       throw new ConflictException({ code: 'TASK_STALE_LEASE', message: `Task is ${task.status}` });
+    }
+
+    const maxConcurrent = Math.max(1, Number((req.agentProfile?.config as any)?.maxConcurrentTasks ?? 1));
+    const activeLeases = await this.prisma.agentTask.count({
+      where: {
+        agentId: req.agent.id,
+        status: 'LEASED',
+        leaseUntil: { gt: now },
+        id: { not: task.id },
+      },
+    });
+    if (activeLeases >= maxConcurrent) {
+      throw new HttpException(
+        { code: 'AGENT_CONCURRENCY_LIMIT', message: `Agent concurrency limit (${maxConcurrent}) reached` },
+        HttpStatus.TOO_MANY_REQUESTS
+      );
     }
 
     const attemptToken = crypto.randomBytes(24).toString('hex');

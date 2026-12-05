@@ -1,6 +1,7 @@
 import { keccak256, stringToHex } from 'viem';
 import { compile } from './index.js';
 import {
+  getEffectiveOutputs,
   getNodeDefinition,
   graphSchema,
   validateRestrictedSchema,
@@ -313,20 +314,7 @@ export function compileGraph(input: unknown): GraphCompilationResult {
           message: 'Trigger nodes cannot have incoming edges',
         });
       }
-      const dynamicOutputs =
-        fromNode.kind === 'logic.switch' && Array.isArray((fromNode.config as any)?.cases)
-          ? [
-              ...((fromNode.config as any).cases as Array<{ id: string }>).map((c) => ({
-                id: c.id,
-                direction: 'output' as const,
-                schema: { version: 1 as const, schema: { type: 'object' } },
-                required: false,
-                maxConnections: 32,
-                control: true,
-              })),
-              ...fromDef.outputs,
-            ]
-          : fromDef.outputs;
+      const dynamicOutputs = getEffectiveOutputs(fromNode, fromDef);
       const fromPort = dynamicOutputs.find((p) => p.id === edge.fromPort);
       if (!fromPort) {
         diagnostics.push({
@@ -490,8 +478,80 @@ export function compileGraph(input: unknown): GraphCompilationResult {
     }
   }
 
-  // 4. Validate all data bindings against upstream ancestors
+  // 4. Validate all data bindings, linkedPaymentNodeId, and transitive branch merges
+  const pathTags = new Map<string, Map<string, Set<string>>>();
+  for (const id of topologicalOrder) {
+    pathTags.set(id, new Map());
+  }
+  for (const id of topologicalOrder) {
+    const node = nodeMap.get(id)!;
+    const nodeTags = pathTags.get(id)!;
+    const isExclusiveSplit = node.kind === 'logic.if' || node.kind === 'logic.switch';
+    for (const edge of outgoing.get(id) ?? []) {
+      const targetTags = pathTags.get(edge.to)!;
+      for (const [splitId, portSet] of nodeTags.entries()) {
+        if (!targetTags.has(splitId)) targetTags.set(splitId, new Set());
+        for (const p of portSet) targetTags.get(splitId)!.add(p);
+      }
+      if (isExclusiveSplit) {
+        if (!targetTags.has(id)) targetTags.set(id, new Set());
+        targetTags.get(id)!.add(edge.fromPort);
+      }
+    }
+  }
+
   for (const node of nodeMap.values()) {
+    if (node.kind === 'data.merge' && (node.config as any)?.mode === 'wait-all') {
+      const inc = incoming.get(node.id) ?? [];
+      const splitPorts = new Map<string, Set<string>>();
+      for (const edge of inc) {
+        const src = nodeMap.get(edge.from);
+        if (src && (src.kind === 'logic.if' || src.kind === 'logic.switch')) {
+          if (!splitPorts.has(src.id)) splitPorts.set(src.id, new Set());
+          splitPorts.get(src.id)!.add(edge.fromPort);
+        }
+        const srcTags = pathTags.get(edge.from);
+        if (srcTags) {
+          for (const [splitId, ports] of srcTags.entries()) {
+            if (!splitPorts.has(splitId)) splitPorts.set(splitId, new Set());
+            for (const p of ports) splitPorts.get(splitId)!.add(p);
+          }
+        }
+      }
+      for (const [splitId, ports] of splitPorts.entries()) {
+        if (ports.size > 1) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'AMBIGUOUS_MERGE_WAIT_ALL',
+            nodeId: node.id,
+            message: `Cannot attach mutually exclusive branches from "${splitId}" to wait-all merge "${node.id}"; use selected-branch mode`,
+          });
+        }
+      }
+    }
+
+    if (node.kind === 'agent.propose' && (node.config as any)?.linkedPaymentNodeId) {
+      const targetId = String((node.config as any).linkedPaymentNodeId);
+      const targetNode = nodeMap.get(targetId);
+      if (!targetNode || targetNode.kind !== 'chain.protectedPayment') {
+        diagnostics.push({
+          severity: 'error',
+          code: 'INVALID_LINKED_PAYMENT',
+          nodeId: node.id,
+          fieldPath: 'config.linkedPaymentNodeId',
+          message: `linkedPaymentNodeId "${targetId}" must reference a chain.protectedPayment node`,
+        });
+      } else if (!(ancestors.get(targetId)?.has(node.id) ?? false)) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'NON_DOWNSTREAM_LINKED_PAYMENT',
+          nodeId: node.id,
+          fieldPath: 'config.linkedPaymentNodeId',
+          message: `linkedPaymentNodeId "${targetId}" must be downstream of "${node.id}"`,
+        });
+      }
+    }
+
     const nodeAncestors = ancestors.get(node.id) ?? new Set<string>();
     for (const { fieldPath, binding } of collectNodeBindings(node)) {
       if (!binding || typeof binding !== 'object') {
@@ -538,7 +598,8 @@ export function compileGraph(input: unknown): GraphCompilationResult {
           continue;
         }
         const srcDef = getNodeDefinition(srcNode.kind, srcNode.version);
-        if (!srcDef?.outputs.some((p) => p.id === binding.port)) {
+        const srcOutputs = srcDef ? getEffectiveOutputs(srcNode, srcDef) : [];
+        if (!srcOutputs.some((p) => p.id === binding.port)) {
           diagnostics.push({
             severity: 'error',
             code: 'UNKNOWN_BINDING_PORT',

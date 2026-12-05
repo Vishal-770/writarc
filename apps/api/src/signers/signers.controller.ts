@@ -8,11 +8,12 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
-import { isAddress } from 'viem';
+import { isAddress, recoverMessageAddress, type Hex } from 'viem';
 import { SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
 import { PrismaService } from '../prisma.service.js';
@@ -50,6 +51,33 @@ export class SignersController {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Owner role required' });
     }
     return agent;
+  }
+
+  @Get('signers')
+  async listSigners(@Query('workspaceId') workspaceId: string, @Req() req: any) {
+    if (!workspaceId) throw new BadRequestException({ code: 'INVALID_QUERY', message: 'workspaceId is required' });
+    const m = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: req.user.id } },
+    });
+    if (!m || m.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workspace not found' });
+    }
+    const agents = await this.prisma.agent.findMany({
+      where: { workspaceId },
+      select: { id: true, name: true, role: true, provider: true },
+    });
+    const agentMap = new Map(agents.map((a) => [a.id, a]));
+    const rawSigners = await this.prisma.signerProfile.findMany({
+      where: { agentId: { in: agents.map((a) => a.id) } },
+      include: {
+        participants: true,
+        ceremonies: { orderBy: { createdAt: 'desc' }, take: 3 },
+        signingSessions: { orderBy: { createdAt: 'desc' }, take: 5 },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    const signers = rawSigners.map((s) => ({ ...s, agent: agentMap.get(s.agentId) ?? null }));
+    return { signers };
   }
 
   @Post('signers/ceremonies')
@@ -129,7 +157,11 @@ export class SignersController {
   }
 
   @Post('signers/ceremonies/:id/confirm')
-  async confirmCeremony(@Param('id') id: string, @Req() req: any) {
+  async confirmCeremony(
+    @Param('id') id: string,
+    @Body() body: { challengeMessage?: string; challengeSignature?: string } | undefined,
+    @Req() req: any
+  ) {
     const ceremony = await this.prisma.keyCeremony.findUnique({
       where: { id },
       include: { signerProfile: true },
@@ -138,6 +170,16 @@ export class SignersController {
     const agent = await this.assertAgentOwner(ceremony.signerProfile.agentId, req.user.id);
     if (ceremony.signerProfile.publicAddress === '0x0000000000000000000000000000000000000000') {
       throw new BadRequestException({ code: 'E_CEREMONY', message: 'Ceremony result not recorded yet' });
+    }
+    if (body?.challengeSignature) {
+      const msg = body.challengeMessage || `Writarc MPC Ceremony Proof ${id}`;
+      const recovered = await recoverMessageAddress({
+        message: msg,
+        signature: body.challengeSignature as Hex,
+      });
+      if (recovered.toLowerCase() !== ceremony.signerProfile.publicAddress.toLowerCase()) {
+        throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Threshold challenge signature mismatch' });
+      }
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -155,8 +197,20 @@ export class SignersController {
     return { ok: true, intentAddress: ceremony.signerProfile.publicAddress, status: 'VERIFIED' };
   }
 
+  private async assertAgentMember(agentId: string, userId: string) {
+    const agent = await this.prisma.agent.findUnique({ where: { id: agentId } });
+    if (!agent) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Agent not found' });
+    const m = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId: agent.workspaceId, userId } },
+    });
+    if (!m || m.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Agent not found' });
+    }
+    return agent;
+  }
+
   @Get('signers/:id')
-  async getSigner(@Param('id') id: string) {
+  async getSigner(@Param('id') id: string, @Req() req: any) {
     const profile = await this.prisma.signerProfile.findUnique({
       where: { id },
       include: {
@@ -166,6 +220,7 @@ export class SignersController {
       },
     });
     if (!profile) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
+    await this.assertAgentMember(profile.agentId, req.user.id);
     return { signerProfile: profile };
   }
 

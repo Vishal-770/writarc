@@ -2,18 +2,22 @@
 
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import {
+  Activity,
   Bot,
   CheckCircle2,
   ChevronDown,
   FileCode2,
   GitBranch,
+  Globe,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   Mail,
   Moon,
   ShieldCheck,
   Sun,
+  Wallet,
   Workflow,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
@@ -63,9 +67,13 @@ import { apiFetch, getActiveWorkspaceId, setActiveWorkspaceId, setCsrfToken } fr
 
 const NAV_ITEMS = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },
+  { href: '/runs', label: 'Executions', icon: Activity },
   { href: '/accounts', label: 'Accounts', icon: ShieldCheck },
+  { href: '/wallets', label: 'Wallets & Signers', icon: Wallet },
   { href: '/contracts', label: 'Contracts', icon: FileCode2 },
+  { href: '/connections', label: 'Connections', icon: Globe },
   { href: '/agents', label: 'Agents & MPC', icon: Bot },
+  { href: '/deployments', label: 'Deployments', icon: Layers },
   { href: '/approvals', label: 'Approvals', icon: CheckCircle2 },
   { href: '/settings/email', label: 'Email Settings', icon: Mail },
 ];
@@ -246,7 +254,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    render={<Link href={latestDeploymentId ? `/deployments/${latestDeploymentId}` : '/'} />}
+                    render={<Link href={latestDeploymentId ? `/deployments/${latestDeploymentId}` : '/deployments'} />}
                     isActive={pathname.startsWith('/deployments')}
                     tooltip="Deployments"
                   >
@@ -256,7 +264,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </SidebarMenuItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    render={<Link href={latestRunId ? `/runs/${latestRunId}` : '/'} />}
+                    render={<Link href={latestRunId ? `/runs/${latestRunId}` : '/runs'} />}
                     isActive={pathname.startsWith('/runs')}
                     tooltip="Execution Explorer"
                   >

@@ -163,6 +163,84 @@ export class PoliciesController {
     return { workflow };
   }
 
+  @Post('workflows/import')
+  async importWorkflow(@Body() body: unknown, @Req() req: any) {
+    const parsed = createWorkflowSchema.parse(body);
+    await this.assertMember(parsed.workspaceId, req.user.id, true);
+    const slug = `${parsed.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
+    const workflow = await this.prisma.workflow.create({
+      data: {
+        workspaceId: parsed.workspaceId,
+        name: parsed.name,
+        slug,
+        draftSource: parsed.source as any,
+        layout: parsed.layout as any,
+      },
+    });
+    return { workflow };
+  }
+
+  @Post('workflows/:id/clone')
+  async cloneWorkflow(@Param('id') id: string, @Req() req: any) {
+    const wf = await this.prisma.workflow.findUnique({ where: { id } });
+    if (!wf) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workflow not found' });
+    await this.assertMember(wf.workspaceId, req.user.id, true);
+    const cloneName = `${wf.name} (Copy)`;
+    const slug = `${cloneName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
+    const workflow = await this.prisma.workflow.create({
+      data: {
+        workspaceId: wf.workspaceId,
+        name: cloneName,
+        slug,
+        draftSource: wf.draftSource as any,
+        layout: wf.layout as any,
+      },
+    });
+    return { workflow };
+  }
+
+  @Post('workflows/:id/archive')
+  async archiveWorkflow(@Param('id') id: string, @Req() req: any) {
+    const wf = await this.prisma.workflow.findUnique({ where: { id } });
+    if (!wf) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workflow not found' });
+    await this.assertMember(wf.workspaceId, req.user.id, true);
+    const workflow = await this.prisma.workflow.update({
+      where: { id },
+      data: { archivedAt: new Date() },
+    });
+    return { workflow };
+  }
+
+  @Get('workflows/:id/export')
+  async exportWorkflow(@Param('id') id: string, @Req() req: any) {
+    const wf = await this.prisma.workflow.findUnique({ where: { id } });
+    if (!wf) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workflow not found' });
+    await this.assertMember(wf.workspaceId, req.user.id);
+    return jsonSafe({
+      schemaVersion: 3,
+      name: wf.name,
+      source: wf.draftSource,
+      layout: wf.layout,
+      exportedAt: new Date().toISOString(),
+    });
+  }
+
+  @Get('deployments')
+  async listDeployments(@Query('workspaceId') workspaceId: string, @Req() req: any) {
+    await this.assertMember(workspaceId, req.user.id);
+    const deployments = await this.prisma.deployment.findMany({
+      where: { workspaceId },
+      include: {
+        version: { include: { workflow: { select: { id: true, name: true } } } },
+        account: { select: { id: true, address: true } },
+        run: { select: { id: true, status: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return jsonSafe({ deployments });
+  }
+
   @Get('workflows/:id')
   async getOne(@Param('id') id: string, @Req() req: any) {
     const workflow = await this.prisma.workflow.findUnique({

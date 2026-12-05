@@ -64,8 +64,8 @@ describe('Stage 3 Standalone 2-of-2 DKLs23 MPC (Two Independent Processes)', () 
   let thresholdAddress: Address;
 
   beforeAll(async () => {
-    p0 = await spawnParticipant(0, 4210, path.join(tmpDir, 'p0'), 'share-pass-0', hmac0);
-    p1 = await spawnParticipant(1, 4211, path.join(tmpDir, 'p1'), 'share-pass-1', hmac1);
+    p0 = await spawnParticipant(0, 0, path.join(tmpDir, 'p0'), 'share-pass-0', hmac0);
+    p1 = await spawnParticipant(1, 0, path.join(tmpDir, 'p1'), 'share-pass-1', hmac1);
   });
 
   afterAll(() => {
