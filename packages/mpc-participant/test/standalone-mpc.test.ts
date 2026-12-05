@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashTypedData, recoverTypedDataAddress, type Address, type Hex } from 'viem';
-import { buildVaultDomain, INTENT_EIP712_TYPES } from '@gwc/policy-ir';
+import { buildVaultDomain, INTENT_EIP712_TYPES } from '@writarc/policy-ir';
 import { runDistributedKeygen, runDistributedSign } from '../src/coordinator.js';
 import { signHmac } from '../src/participant-server.js';
 
@@ -56,7 +56,7 @@ function spawnParticipant(
 }
 
 describe('Stage 3 Standalone 2-of-2 DKLs23 MPC (Two Independent Processes)', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gwc-mpc-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'writarc-mpc-test-'));
   const hmac0 = 'test-hmac-secret-0';
   const hmac1 = 'test-hmac-secret-1';
   let p0: { proc: ChildProcess; url: string };

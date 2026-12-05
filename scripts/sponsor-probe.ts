@@ -45,7 +45,7 @@ import {
   submitApproval,
   verifyConfiguration,
   type PermissionManifest,
-} from '../packages/bloxchain-adapter/src/index.js';
+} from '@writarc/bloxchain-adapter';
 
 const EXPLORER = 'https://sepolia.basescan.org';
 

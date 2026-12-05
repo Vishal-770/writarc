@@ -95,7 +95,7 @@ import { StudioToolbar } from './studio-toolbar';
 import { NodeContextMenu } from './node-context-menu';
 import type { GraphNode, GraphV3 } from './studio-types';
 import { AgentTaskConfigForm, FieldMappingForm, FlowStopConfigForm, FlowWaitConfigForm, LogicIfConfigForm, ManualTriggerConfigForm, RegistryNodeConfigForm } from './node-config-forms';
-import { graphNodeSchema, graphSchema, type NodeDefinition } from '@gwc/policy-ir';
+import { graphNodeSchema, graphSchema, type NodeDefinition } from '@writarc/policy-ir';
 
 
 function getCategoryStyle(category?: string) {

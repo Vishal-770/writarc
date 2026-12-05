@@ -18,7 +18,7 @@ Configure `.env` at the repository root:
 ## 2. Database Migrations & Build
 ```bash
 set -a && source .env && set +a
-pnpm --filter @gwc/database exec prisma migrate deploy --schema prisma/schema.prisma
+pnpm --filter @writarc/database exec prisma migrate deploy --schema prisma/schema.prisma
 pnpm -r build
 ```
 
@@ -35,7 +35,7 @@ pnpm dev:web   # Next.js Web UI on http://127.0.0.1:3000
 ```bash
 pnpm test:contracts
 pnpm test:compiler
-pnpm --filter @gwc/mpc-participant test
+pnpm --filter @writarc/mpc-participant test
 pnpm stage2:e2e
 pnpm stage3:e2e
 ```

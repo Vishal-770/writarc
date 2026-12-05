@@ -20,14 +20,14 @@ import {
 import { baseSepolia } from 'viem/chains';
 import { safeHttpRead } from '../connections/connections.controller.js';
 import { TxStatus } from '@bloxchain/sdk';
-import { buildApproval, reconcile, submitApproval } from '@gwc/bloxchain-adapter';
+import { buildApproval, reconcile, submitApproval } from '@writarc/bloxchain-adapter';
 import {
   buildVaultDomain,
   HUMAN_APPROVAL_EIP712_TYPES,
   INTENT_EIP712_TYPES,
   RISK_APPROVAL_EIP712_TYPES,
-} from '@gwc/policy-ir';
-import { stableStringify } from '@gwc/compiler';
+} from '@writarc/policy-ir';
+import { stableStringify } from '@writarc/compiler';
 import {
   getNodeDefinition,
   resolveBinding,
@@ -35,7 +35,7 @@ import {
   type CompiledGraphPlan,
   type Json,
   type NodeOutcome,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 import {
   claimNextJob,
   completeJob,
@@ -46,7 +46,7 @@ import {
   markJobDead,
   rescheduleJob,
   type ActionStatus,
-} from '@gwc/runtime';
+} from '@writarc/runtime';
 import { ChainService } from '../chain/chain.service.js';
 import { getEnv } from '../env.js';
 import { NotificationsService } from '../notifications/notifications.service.js';

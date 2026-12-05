@@ -33,8 +33,8 @@ import {
   HUMAN_APPROVAL_EIP712_TYPES,
   INTENT_EIP712_TYPES,
   RISK_APPROVAL_EIP712_TYPES,
-} from '../packages/policy-ir/src/index.js';
-import { compile } from '../packages/compiler/src/index.js';
+} from '@writarc/policy-ir';
+import { compile } from '@writarc/compiler';
 import {
   applyConfiguration,
   buildApproval,
@@ -50,7 +50,7 @@ import {
   submitApproval,
   verifyConfiguration,
   type PermissionManifest,
-} from '../packages/bloxchain-adapter/src/index.js';
+} from '@writarc/bloxchain-adapter';
 
 function requireEnv(name: string): string {
   const v = process.env[name];

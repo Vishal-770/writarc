@@ -6,7 +6,7 @@ import {
   type VaultHumanApproval,
   type VaultIntent,
   type VaultRiskApproval,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 import type { Address, Hex, LocalAccount } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 

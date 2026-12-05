@@ -3,7 +3,7 @@ import {
   type CompilerDiagnostic,
   type SourcePolicy,
   type SymbolicPermissionManifest,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 
 export interface RoleAnalysisOptions {
   allowThresholdScheme?: boolean;

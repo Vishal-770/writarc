@@ -33,7 +33,7 @@ import {
   roleHashForName,
   verifyConfiguration,
   type PermissionManifest,
-} from '@gwc/bloxchain-adapter';
+} from '@writarc/bloxchain-adapter';
 import { SessionGuard } from '../auth/guards.js';
 import { ChainService } from '../chain/chain.service.js';
 import { getEnv } from '../env.js';

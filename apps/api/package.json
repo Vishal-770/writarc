@@ -1,5 +1,5 @@
 {
-  "name": "@gwc/api",
+  "name": "@writarc/api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,11 +10,11 @@
   },
   "dependencies": {
     "@bloxchain/sdk": "2.0.2",
-    "@gwc/bloxchain-adapter": "workspace:*",
-    "@gwc/compiler": "workspace:*",
-    "@gwc/database": "workspace:*",
-    "@gwc/policy-ir": "workspace:*",
-    "@gwc/runtime": "workspace:*",
+    "@writarc/bloxchain-adapter": "workspace:*",
+    "@writarc/compiler": "workspace:*",
+    "@writarc/database": "workspace:*",
+    "@writarc/policy-ir": "workspace:*",
+    "@writarc/runtime": "workspace:*",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
@@ -26,6 +26,7 @@
     "zod": "^3.24.0"
   },
   "devDependencies": {
+    "@writarc/agent-connector": "workspace:*",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^8.0.2",

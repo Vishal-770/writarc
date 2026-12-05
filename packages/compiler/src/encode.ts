@@ -1,5 +1,5 @@
 import { encodeAbiParameters, keccak256, stringToHex, type Hex } from 'viem';
-import type { CanonicalPolicy, NormalizedIR } from '@gwc/policy-ir';
+import type { CanonicalPolicy, NormalizedIR } from '@writarc/policy-ir';
 
 export const CANONICAL_POLICY_ABI = [
   { name: 'version', type: 'uint256' },

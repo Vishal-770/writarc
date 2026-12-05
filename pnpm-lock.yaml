@@ -196,21 +196,6 @@ importers:
       '@bloxchain/sdk':
         specifier: 2.0.2
         version: 2.0.2(@bloxchain/contracts@2.0.0)(viem@2.58.8(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76))
-      '@gwc/bloxchain-adapter':
-        specifier: workspace:*
-        version: link:../../packages/bloxchain-adapter
-      '@gwc/compiler':
-        specifier: workspace:*
-        version: link:../../packages/compiler
-      '@gwc/database':
-        specifier: workspace:*
-        version: link:../../packages/database
-      '@gwc/policy-ir':
-        specifier: workspace:*
-        version: link:../../packages/policy-ir
-      '@gwc/runtime':
-        specifier: workspace:*
-        version: link:../../packages/runtime
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -220,6 +205,21 @@ importers:
       '@nestjs/platform-express':
         specifier: ^11.0.0
         version: 11.2.12(@nestjs/common@11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.12)
+      '@writarc/bloxchain-adapter':
+        specifier: workspace:*
+        version: link:../../packages/bloxchain-adapter
+      '@writarc/compiler':
+        specifier: workspace:*
+        version: link:../../packages/compiler
+      '@writarc/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@writarc/policy-ir':
+        specifier: workspace:*
+        version: link:../../packages/policy-ir
+      '@writarc/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
@@ -248,6 +248,9 @@ importers:
       '@types/nodemailer':
         specifier: ^8.0.2
         version: 8.0.2
+      '@writarc/agent-connector':
+        specifier: workspace:*
+        version: link:../../packages/agent-connector
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
@@ -260,18 +263,18 @@ importers:
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@gwc/compiler':
-        specifier: workspace:*
-        version: link:../../packages/compiler
-      '@gwc/policy-ir':
-        specifier: workspace:*
-        version: link:../../packages/policy-ir
       '@rainbow-me/rainbowkit':
         specifier: ^2.2.11
         version: 2.2.11(@tanstack/react-query@5.108.4(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)(viem@2.58.8(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.22.4))(wagmi@2.19.5(@tanstack/query-core@5.108.4)(@tanstack/react-query@5.108.4(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(bufferutil@4.2.0)(debug@4.4.3)(react@19.3.1)(typescript@5.9.3)(utf-8-validate@5.0.10)(viem@2.58.8(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.22.4))(zod@3.22.4))
       '@tanstack/react-query':
         specifier: ^5.66.0
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      '@writarc/compiler':
+        specifier: workspace:*
+        version: link:../../packages/compiler
+      '@writarc/policy-ir':
+        specifier: workspace:*
+        version: link:../../packages/policy-ir
       '@xyflow/react':
         specifier: ^12.4.0
         version: 12.12.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -339,21 +342,21 @@ importers:
 
   packages/agent-connector:
     dependencies:
-      '@gwc/agent-sdk':
-        specifier: workspace:*
-        version: link:../agent-sdk
-      '@gwc/bloxchain-adapter':
-        specifier: workspace:*
-        version: link:../bloxchain-adapter
-      '@gwc/policy-ir':
-        specifier: workspace:*
-        version: link:../policy-ir
-      '@gwc/signers':
-        specifier: workspace:*
-        version: link:../signers
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@3.25.76)
+      '@writarc/agent-sdk':
+        specifier: workspace:*
+        version: link:../agent-sdk
+      '@writarc/bloxchain-adapter':
+        specifier: workspace:*
+        version: link:../bloxchain-adapter
+      '@writarc/policy-ir':
+        specifier: workspace:*
+        version: link:../policy-ir
+      '@writarc/signers':
+        specifier: workspace:*
+        version: link:../signers
       viem:
         specifier: ^2.23.0
         version: 2.58.8(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
@@ -370,7 +373,7 @@ importers:
 
   packages/agent-sdk:
     dependencies:
-      '@gwc/policy-ir':
+      '@writarc/policy-ir':
         specifier: workspace:*
         version: link:../policy-ir
     devDependencies:
@@ -408,7 +411,7 @@ importers:
 
   packages/compiler:
     dependencies:
-      '@gwc/policy-ir':
+      '@writarc/policy-ir':
         specifier: workspace:*
         version: link:../policy-ir
       viem:
@@ -446,15 +449,15 @@ importers:
 
   packages/mpc-participant:
     dependencies:
-      '@gwc/policy-ir':
-        specifier: workspace:*
-        version: link:../policy-ir
       '@noble/curves':
         specifier: ^1.8.0
         version: 1.9.7
       '@silencelaboratories/dkls-wasm-ll-node':
         specifier: 1.2.0
         version: 1.2.0
+      '@writarc/policy-ir':
+        specifier: workspace:*
+        version: link:../policy-ir
       viem:
         specifier: ^2.23.0
         version: 2.58.8(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
@@ -493,10 +496,10 @@ importers:
 
   packages/runtime:
     dependencies:
-      '@gwc/database':
+      '@writarc/database':
         specifier: workspace:*
         version: link:../database
-      '@gwc/policy-ir':
+      '@writarc/policy-ir':
         specifier: workspace:*
         version: link:../policy-ir
     devDependencies:
@@ -512,10 +515,10 @@ importers:
 
   packages/signers:
     dependencies:
-      '@gwc/mpc-participant':
+      '@writarc/mpc-participant':
         specifier: workspace:*
         version: link:../mpc-participant
-      '@gwc/policy-ir':
+      '@writarc/policy-ir':
         specifier: workspace:*
         version: link:../policy-ir
       viem:

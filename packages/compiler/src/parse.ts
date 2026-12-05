@@ -2,7 +2,7 @@ import {
   sourcePolicySchema,
   type CompilerDiagnostic,
   type SourcePolicy,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 
 export function parseSourcePolicy(
   input: unknown

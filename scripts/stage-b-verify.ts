@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { GovernanceClient } from '../packages/agent-sdk/src/client.js';
-import { loadProfile } from '../packages/agent-connector/src/config.js';
+import { GovernanceClient } from '@writarc/agent-sdk';
+import { loadProfile } from '@writarc/agent-connector';
 
 const API = process.env.API_BASE_URL ?? 'http://127.0.0.1:4000/v1';
 
@@ -49,7 +49,7 @@ async function main() {
   const workspaceId = wsRes.json.id;
   console.log('1. SIWE + Workspace:', workspaceId);
 
-  // 2. Register TASK_EXECUTOR agent + pair installation via @gwc/agent-connector
+  // 2. Register TASK_EXECUTOR agent + pair installation via @writarc/agent-connector
   const agentPrivKey = generatePrivateKey();
   const agentKey = privateKeyToAccount(agentPrivKey);
   const agRes = await req(
@@ -118,7 +118,7 @@ async function main() {
   const { secrets } = loadProfile('stageb');
   const agentToken = secrets.apiToken;
   assert.ok(agentToken, 'missing redeemed apiToken');
-  console.log('2. Paired TASK_EXECUTOR agent via @gwc/agent-connector:', agentId);
+  console.log('2. Paired TASK_EXECUTOR agent via @writarc/agent-connector:', agentId);
 
   // 3. Create V3 workflow: trigger.agent -> agent.task (task_extract) -> agent.task (task_classify) -> data.output
   const v3Graph = {

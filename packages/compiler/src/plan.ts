@@ -1,4 +1,4 @@
-import type { ExecutionNode, ExecutionPlan, NormalizedIR } from '@gwc/policy-ir';
+import type { ExecutionNode, ExecutionPlan, NormalizedIR } from '@writarc/policy-ir';
 
 export function buildExecutionPlan(ir: NormalizedIR): ExecutionPlan {
   const nodes: ExecutionNode[] = [

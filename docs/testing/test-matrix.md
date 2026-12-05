@@ -8,8 +8,8 @@
 - `pnpm test:mpc` — Vitest 2-of-2 DKLs23 multi-process MPC tests (dynamic ports)
 - `pnpm test:api:security` — NestJS + PostgreSQL `governance_test` security & isolation tests
 - `pnpm test:api:v3` — NestJS + PostgreSQL `governance_test` V3 unified runtime, protected bridge, error-port, and wallet tests
-- `pnpm typecheck` — Full TypeScript check across `@gwc/policy-ir`, `@gwc/compiler`, `@gwc/runtime`, `@gwc/agent-connector`, `@gwc/api`, `@gwc/web`
-- `pnpm --filter @gwc/web build` — Next.js production build (19 routes)
+- `pnpm typecheck` — Full TypeScript check across `@writarc/policy-ir`, `@writarc/compiler`, `@writarc/runtime`, `@writarc/agent-connector`, `@writarc/api`, `@writarc/web`
+- `pnpm --filter @writarc/web build` — Next.js production build (19 routes)
 
 ## 2. Executed Test Evidence
 

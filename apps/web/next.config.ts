@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  transpilePackages: ['@gwc/policy-ir', '@gwc/compiler'],
+  transpilePackages: ['@writarc/policy-ir', '@writarc/compiler'],
   webpack: (config) => {
     config.resolve.alias = {
       ...config.resolve.alias,

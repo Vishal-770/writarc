@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { hashTypedData, recoverTypedDataAddress, type Address, type Hex } from 'viem';
-import { runDistributedSign } from '@gwc/mpc-participant';
-import { buildVaultDomain, INTENT_EIP712_TYPES, type VaultIntent } from '@gwc/policy-ir';
+import { runDistributedSign } from '@writarc/mpc-participant';
+import { buildVaultDomain, INTENT_EIP712_TYPES, type VaultIntent } from '@writarc/policy-ir';
 import type { IntentSigner } from './eoa.js';
 
 export interface ThresholdSignerConfig {

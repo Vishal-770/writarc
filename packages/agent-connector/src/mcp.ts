@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { GovernanceClient } from '@gwc/agent-sdk';
+import { GovernanceClient } from '@writarc/agent-sdk';
 import { loadProfile } from './config.js';
 import { executeClaimedTask, invokeWorkflowWithSigner } from './tasks.js';
 

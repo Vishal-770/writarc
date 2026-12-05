@@ -67,7 +67,7 @@ pnpm test:compiler
 pnpm test:runtime
 pnpm test:mpc
 pnpm test:contracts
-pnpm --filter @gwc/bloxchain-adapter test
+pnpm --filter @writarc/bloxchain-adapter test
 ```
 
 For API and Base Sepolia stage proofs, see the [V3 verification matrix](docs/workflow-v3-verification.md), [test matrix](docs/sponsor/test-matrix.md), and [verification status](docs/status.md).

@@ -2,7 +2,7 @@ import type {
   CompilerDiagnostic,
   NormalizedIR,
   SymbolicPermissionManifest,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 import type { Hex } from 'viem';
 
 export function renderExplainReport(params: {

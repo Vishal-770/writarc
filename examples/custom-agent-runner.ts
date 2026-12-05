@@ -9,7 +9,7 @@
  * Replace `evaluateTask()` with your own model/provider call.
  * Writarc never hosts models or stores provider API keys.
  */
-import { GovernanceClient } from '@gwc/agent-sdk';
+import { GovernanceClient } from '@writarc/agent-sdk';
 
 async function evaluateTask(taskInput: Record<string, any>): Promise<Record<string, unknown>> {
   const instructions = String(taskInput.instructions ?? '');

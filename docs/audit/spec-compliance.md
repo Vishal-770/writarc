@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary
 
-The core deterministic compiler (`@gwc/policy-ir`, `@gwc/compiler`), official Bloxchain integration (`@gwc/bloxchain-adapter` + `@bloxchain/sdk@2.0.2`), immutable `WorkflowVault.sol`, PostgreSQL/Prisma runtime, SIWE auth, BYOA MCP connector, 2-of-2 DKLs23 MPC signers, Next.js UI, and Stage 5 Docker/GCP/Vercel deployment artifacts are implemented and backed by passing unit, contract, and testnet E2E evidence.
+The core deterministic compiler (`@writarc/policy-ir`, `@writarc/compiler`), official Bloxchain integration (`@writarc/bloxchain-adapter` + `@bloxchain/sdk@2.0.2`), immutable `WorkflowVault.sol`, PostgreSQL/Prisma runtime, SIWE auth, BYOA MCP connector, 2-of-2 DKLs23 MPC signers, Next.js UI, and Stage 5 Docker/GCP/Vercel deployment artifacts are implemented and backed by passing unit, contract, and testnet E2E evidence.
 
 However, a rigorous code-level audit against `README_ENGINEERING_SPEC.md` identified **12 concrete gaps/defects** (0 CRITICAL, 4 HIGH, 5 MEDIUM, 3 LOW) where the implementation deviates from or omits parts of the spec.
 
@@ -28,7 +28,7 @@ However, a rigorous code-level audit against `README_ENGINEERING_SPEC.md` identi
 | **Sec 12.3** | Broadcaster EOA nonce lock (`signer_locks`) & pre-send `tx_attempts` persistence | **PARTIALLY IMPLEMENTED** *(Defect #2 — MEDIUM)* | `txAttempts` is created *after* `submitApproval` in `runs.service.ts#L268`; `signer_locks` table exists in `schema.prisma` but is not yet acquired before broadcast |
 | **Sec 12.4** | REST API `/v1/*` routes | **INCORRECTLY IMPLEMENTED** *(Defect #3 — HIGH)* | `apps/api/src/agents/agents.controller.ts` has duplicate `@Get('agents/:id')` at `#L144` shadowing the Stage 4 detail handler at `#L323` |
 | **Sec 11.1 & 12.6** | SIWE challenge/verify, `HttpOnly` cookie, CSRF, CORS, Next.js same-origin `/api/v1/[...path]` proxy | **FULLY IMPLEMENTED AND VERIFIED** | `apps/api/src/auth/auth.controller.ts`, `auth.service.ts`, `guards.ts`, `apps/web/src/app/api/v1/[...path]/route.ts`, `scripts/stage4-verify.ts` |
-| **Sec 11.2–11.7** | Agent Hub, pairing challenge, scoped `agt_` tokens, rotation, revocation, MCP stdio (`@gwc/agent-connector`) | **PARTIALLY IMPLEMENTED** *(Defect #4 — HIGH)* | `complete_risk_review` is present (`mcp.ts#L107`), `report_task_failure` is **MISSING** from `mcp.ts`; `--private-key` CLI flag removed in `cli.ts` |
+| **Sec 11.2–11.7** | Agent Hub, pairing challenge, scoped `agt_` tokens, rotation, revocation, MCP stdio (`@writarc/agent-connector`) | **PARTIALLY IMPLEMENTED** *(Defect #4 — HIGH)* | `complete_risk_review` is present (`mcp.ts#L107`), `report_task_failure` is **MISSING** from `mcp.ts`; `--private-key` CLI flag removed in `cli.ts` |
 | **Sec 11.7.2–11.7.4** | Real Codex, Claude Code, Antigravity MCP host verification | **IMPLEMENTED BUT NOT VERIFIED** | `packages/agent-connector/dist/cli.js mcp` verified via JSON-RPC stdio (`scripts/stage4-verify.ts`); live `claude`/`codex`/Antigravity IDE sessions **NOT RUN** (`codex` not installed) |
 | **Sec 13 (Stage 3)** | 2-of-2 DKLs23 MPC DKG, AES-256-GCM local shares, HMAC auth, typed-intent verification, session TTL/replay protection, Base Sepolia MPC settlement | **FULLY IMPLEMENTED AND VERIFIED** | `packages/mpc-participant/src/*`, `packages/signers/src/threshold.ts`, `packages/mpc-participant/test/standalone-mpc.test.ts` (4/4), `scripts/stage3-e2e.ts` (`0xfd1780...9770`) |
 | **Sec 8.5 & 13.9** | Publish-time verification of `SignerProfile.status === 'VERIFIED'` for `threshold-ecdsa-2of2` | **INCORRECTLY IMPLEMENTED** *(Defect #5 — HIGH)* | `apps/api/src/policies/policies.controller.ts#L226` checks `proposerAgent.role === 'PROPOSER'` but does not verify `SignerProfile.status === 'VERIFIED'` when `scheme === 'threshold-ecdsa-2of2'` |
@@ -100,6 +100,6 @@ However, a rigorous code-level audit against `README_ENGINEERING_SPEC.md` identi
 **Re-Verification Results (after all fixes):**
 - `PATH="$HOME/.foundry/bin:$PATH" pnpm test:contracts`: **15/15 passed**
 - `pnpm test:compiler`: **7/7 passed**
-- `pnpm --filter @gwc/mpc-participant test`: **4/4 passed**
-- `pnpm --filter @gwc/agent-connector build && pnpm --filter @gwc/api build && pnpm --filter @gwc/web build`: **PASS**
+- `pnpm --filter @writarc/mpc-participant test`: **4/4 passed**
+- `pnpm --filter @writarc/agent-connector build && pnpm --filter @writarc/api build && pnpm --filter @writarc/web build`: **PASS**
 - `npx tsx scripts/stage4-verify.ts`: **PASS** (including `GET /v1/agents/:id` `allowedScopes` & `report_task_failure` MCP tool)

@@ -21,7 +21,7 @@ Studio keeps execution and persistence in `v3-studio.tsx`, toolbar actions in `s
 
 ## Local verification
 
-Run the API and web services using the [local setup guide](local-setup.md). Type-check the workspace with `pnpm typecheck` and build the frontend with `pnpm --filter @gwc/web build`.
+Run the API and web services using the [local setup guide](local-setup.md). Type-check the workspace with `pnpm typecheck` and build the frontend with `pnpm --filter @writarc/web build`.
 
 The compiler, runtime, MPC, Solidity, API security, V3 integration, and protected bridge regression suites passed during the redesign. The browser checks used the real local API and an ephemeral wallet for SIWE.
 

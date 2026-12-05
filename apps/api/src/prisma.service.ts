@@ -1,5 +1,5 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { PrismaClient } from '@gwc/database';
+import { PrismaClient } from '@writarc/database';
 import { getEnv } from './env.js';
 
 @Injectable()

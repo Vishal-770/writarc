@@ -3,7 +3,7 @@
 ## 1. Architecture Summary
 - **Frontend (`apps/web`)**: Deployed on Vercel (`apps/web` root directory). Same-origin proxy `/api/v1/[...path]` forwards cookies (`HttpOnly`, `SameSite=Lax`, `Secure`), `x-csrf-token`, and requests to `API_INTERNAL_ORIGIN` (the HTTPS Caddy endpoint on GCP).
 - **Backend (`apps/api` + embedded `RunsService`)**: Containerized via `deploy/docker/api.Dockerfile`, running on a GCP Compute Engine `e2-small` VM behind **Caddy** (automatic Let's Encrypt TLS) and paired with **PostgreSQL 18** (`pg_data` persistent volume).
-- **MPC Co-Signers (`@gwc/mpc-participant`)**: Hosted independently outside the GCP VM (e.g., operator laptop / separate host). Neither key share is stored on the GCP VM. Connectivity uses an authenticated SSH reverse tunnel (`ssh -N -R 4210:127.0.0.1:4210 -R 4211:127.0.0.1:4211 gwc-vm`) or WireGuard, plus per-request HMAC (`x-mpc-hmac`) and independent EIP-712 `typedIntent` verification.
+- **MPC Co-Signers (`@writarc/mpc-participant`)**: Hosted independently outside the GCP VM (e.g., operator laptop / separate host). Neither key share is stored on the GCP VM. Connectivity uses an authenticated SSH reverse tunnel (`ssh -N -R 4210:127.0.0.1:4210 -R 4211:127.0.0.1:4211 gwc-vm`) or WireGuard, plus per-request HMAC (`x-mpc-hmac`) and independent EIP-712 `typedIntent` verification.
 
 ## 2. Environment Variables
 

@@ -109,7 +109,7 @@ test('S05: materializeConfig deduplicates existing whitelist targets across mult
   assert.ok(snap.supportedRoles.some((r) => r.toLowerCase() === NATIVE_ROLE_HASHES.OWNER_ROLE.toLowerCase()));
 });
 
-test('S06: cancellation helpers are exported and typed on @gwc/bloxchain-adapter', () => {
+test('S06: cancellation helpers are exported and typed on @writarc/bloxchain-adapter', () => {
   assert.equal(typeof cancelRequest, 'function');
   assert.equal(typeof buildCancelApproval, 'function');
   assert.equal(typeof submitCancelApproval, 'function');

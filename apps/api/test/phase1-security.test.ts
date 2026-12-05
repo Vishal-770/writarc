@@ -15,7 +15,7 @@ if (devDb) {
 
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/prisma.service.js';
-import { executeClaimedTask } from '../../../packages/agent-connector/src/tasks.js';
+import { executeClaimedTask } from '@writarc/agent-connector';
 
 const ownerA = privateKeyToAccount('0x1111111111111111111111111111111111111111111111111111111111111111');
 const ownerB = privateKeyToAccount('0x2222222222222222222222222222222222222222222222222222222222222222');

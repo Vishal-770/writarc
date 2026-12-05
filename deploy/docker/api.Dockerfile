@@ -13,7 +13,7 @@ COPY packages/signers/package.json packages/signers/
 COPY packages/mpc-participant/package.json packages/mpc-participant/
 COPY apps/api/package.json apps/api/
 
-RUN pnpm install --frozen-lockfile --filter @gwc/api... --filter @gwc/database
+RUN pnpm install --frozen-lockfile --filter @writarc/api... --filter @writarc/database
 
 COPY packages/policy-ir packages/policy-ir
 COPY packages/compiler packages/compiler
@@ -25,8 +25,8 @@ COPY packages/mpc-participant packages/mpc-participant
 COPY apps/api apps/api
 COPY contracts/out contracts/out
 
-RUN pnpm --filter @gwc/database exec prisma generate --schema prisma/schema.prisma
-RUN pnpm --filter @gwc/api... build
+RUN pnpm --filter @writarc/database exec prisma generate --schema prisma/schema.prisma
+RUN pnpm --filter @writarc/api... build
 
 RUN chmod +x /app/apps/api/dist/main.js || true
 COPY deploy/docker/api-entrypoint.sh /usr/local/bin/api-entrypoint.sh

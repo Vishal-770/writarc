@@ -20,10 +20,10 @@
 - `pnpm test:compiler`: **13/13 PASS** (`compiler.test.ts` + `v3-compiler.test.ts`)
 - `pnpm test:runtime`: **5/5 PASS** (`v3-handlers.test.ts` covering all 10 runtime node kinds & branching/merge modes)
 - `pnpm test:mpc`: **4/4 PASS** (`standalone-mpc.test.ts`)
-- `pnpm --filter @gwc/bloxchain-adapter test`: **6/6 PASS** (`sponsor-adapter.test.ts` `S01–S06` with live Base Sepolia RPC readback)
+- `pnpm --filter @writarc/bloxchain-adapter test`: **6/6 PASS** (`sponsor-adapter.test.ts` `S01–S06` with live Base Sepolia RPC readback)
 - `pnpm test:api:security`: **PASS** (`phase1-security.test.ts`)
 - `pnpm test:api:v3`: **PASS** (`v3-unified-integration.test.ts`, `v3-protected-bridge.test.ts`, `v3-runtime-exhaustive.test.ts`)
-- `pnpm --filter @gwc/bloxchain-adapter build`, `pnpm --filter @gwc/api build`, `pnpm --filter @gwc/web build`: **PASS**
+- `pnpm --filter @writarc/bloxchain-adapter build`, `pnpm --filter @writarc/api build`, `pnpm --filter @writarc/web build`: **PASS**
 
 ## 3. Explicitly Disabled / Deferred Items
 - **`chain.governedCall` (`WorkflowCallGate`):** Tested in Foundry (`4/4`) only; **disabled (`implemented: false`)** until deployed and verified on Base Sepolia.

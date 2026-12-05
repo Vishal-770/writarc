@@ -1,18 +1,28 @@
 {
-  "name": "@gwc/agent-connector",
+  "name": "@writarc/agent-connector",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "./dist/cli.js",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "writarc-connector": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gwc/agent-sdk": "workspace:*",
-    "@gwc/bloxchain-adapter": "workspace:*",
-    "@gwc/policy-ir": "workspace:*",
-    "@gwc/signers": "workspace:*",
+    "@writarc/agent-sdk": "workspace:*",
+    "@writarc/bloxchain-adapter": "workspace:*",
+    "@writarc/policy-ir": "workspace:*",
+    "@writarc/signers": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "viem": "^2.23.0",
     "zod": "^3.24.0"

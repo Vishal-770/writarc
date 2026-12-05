@@ -1,5 +1,5 @@
 {
-  "name": "@gwc/runtime",
+  "name": "@writarc/runtime",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -17,8 +17,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@gwc/database": "workspace:*",
-    "@gwc/policy-ir": "workspace:*"
+    "@writarc/database": "workspace:*",
+    "@writarc/policy-ir": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

@@ -13,7 +13,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { decryptEnvelope, encryptEnvelope } from '@gwc/runtime';
+import { decryptEnvelope, encryptEnvelope } from '@writarc/runtime';
 import { z } from 'zod';
 import { SessionGuard } from '../auth/guards.js';
 import { getEnv } from '../env.js';

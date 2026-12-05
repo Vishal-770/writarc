@@ -1,5 +1,5 @@
 {
-  "name": "@gwc/mpc-participant",
+  "name": "@writarc/mpc-participant",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@gwc/policy-ir": "workspace:*",
+    "@writarc/policy-ir": "workspace:*",
     "@noble/curves": "^1.8.0",
     "@silencelaboratories/dkls-wasm-ll-node": "1.2.0",
     "viem": "^2.23.0",

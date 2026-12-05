@@ -1,14 +1,14 @@
 # Agent Client Providers & MCP Connector
 
-The `@gwc/agent-connector` package exposes a local **MCP stdio server** (`packages/agent-connector/dist/cli.js mcp`) backed by a paired local profile (`~/.config/governed-workflows/profiles/<profile>.json`).
+The `@writarc/agent-connector` package exposes a local **MCP stdio server** (`packages/agent-connector/dist/cli.js mcp`) backed by a paired local profile (`~/.config/governed-workflows/profiles/<profile>.json`).
 
 ## Local Machine Availability (Verified)
 
 | Client | Binary on PATH | MCP Verification Status |
 | --- | --- | --- |
-| Claude Code (`claude`) | `/home/vishal/.local/bin/claude` | `NOT RUN` via CLI; `@gwc/agent-connector` MCP stdio verified directly |
+| Claude Code (`claude`) | `/home/vishal/.local/bin/claude` | `NOT RUN` via CLI; `@writarc/agent-connector` MCP stdio verified directly |
 | Codex CLI (`codex`) | Not installed | `NOT RUN` (CLI not present on local machine) |
-| Antigravity (`agy`) | In-app IDE client | `NOT RUN` via CLI; `@gwc/agent-connector` MCP stdio verified directly |
+| Antigravity (`agy`) | In-app IDE client | `NOT RUN` via CLI; `@writarc/agent-connector` MCP stdio verified directly |
 
 ## Pairing an Agent Profile
 
@@ -16,7 +16,7 @@ The `@gwc/agent-connector` package exposes a local **MCP stdio server** (`packag
 2. Build the connector and pair the local profile. Use the profile name shown in Agent Hub. The connector prompts for the signer key on the local machine. For unattended provisioning, the CLI also accepts a local `--key-file`.
 
 ```bash
-pnpm --filter @gwc/agent-connector build
+pnpm --filter @writarc/agent-connector build
 node packages/agent-connector/dist/cli.js pair \
   --api http://127.0.0.1:4000 \
   --code '<PAIRING_CODE>' \

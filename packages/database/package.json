@@ -1,5 +1,5 @@
 {
-  "name": "@gwc/database",
+  "name": "@writarc/database",
   "version": "0.1.0",
   "private": true,
   "type": "module",

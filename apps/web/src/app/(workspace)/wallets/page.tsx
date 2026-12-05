@@ -211,7 +211,7 @@ export default function WalletsPage() {
           <KeyRound className="h-4 w-4" />
           <AlertTitle>Local Key Boundary</AlertTitle>
           <AlertDescription className="text-xs">
-            Agent EOA keys and MPC shares remain exclusively on local operator machines (`@gwc/agent-connector` and `@gwc/mpc-participant`). Changing a signer on an immutable policy requires publishing and deploying a new workflow version.
+            Agent EOA keys and MPC shares remain exclusively on local operator machines (`@writarc/agent-connector` and `@writarc/mpc-participant`). Changing a signer on an immutable policy requires publishing and deploying a new workflow version.
           </AlertDescription>
         </Alert>
 

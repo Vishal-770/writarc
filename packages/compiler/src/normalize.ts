@@ -4,7 +4,7 @@ import {
   type NormalizedAction,
   type NormalizedIR,
   type SourcePolicy,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 import type { AnalyzedGraph } from './graph.js';
 
 export function normalizePolicy(source: SourcePolicy, graph: AnalyzedGraph): NormalizedIR {

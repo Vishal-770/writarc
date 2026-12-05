@@ -7,7 +7,7 @@ import {
   type Binding,
   type Json,
   type NodeOutcome,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 
 export type FrozenExecutionContext = {
   runId: string;

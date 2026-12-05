@@ -11,7 +11,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
-import { resolveDeployment, type ResolvedBloxchainDeployment } from '@gwc/bloxchain-adapter';
+import { resolveDeployment, type ResolvedBloxchainDeployment } from '@writarc/bloxchain-adapter';
 import { getEnv } from '../env.js';
 
 @Injectable()

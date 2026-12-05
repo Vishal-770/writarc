@@ -353,11 +353,11 @@ export default function AgentDetailPage() {
             {[
               {
                 title: 'Claude Code',
-                cmd: `claude mcp add gwc-agent -- ${connectorCmd}`,
+                cmd: `claude mcp add writarc-agent -- ${connectorCmd}`,
               },
               {
                 title: 'Codex CLI (~/.codex/config.toml)',
-                cmd: `[mcp_servers.gwc_agent]\ncommand = "node"\nargs = ["packages/agent-connector/dist/cli.js", "mcp", "--profile", "${profileSlug}"]`,
+                cmd: `[mcp_servers.writarc_agent]\ncommand = "node"\nargs = ["packages/agent-connector/dist/cli.js", "mcp", "--profile", "${profileSlug}"]`,
               },
               {
                 title: 'Antigravity (mcp_config.json)',

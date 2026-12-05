@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { stableStringify } from '@gwc/compiler';
-import { type CompiledGraphPlan } from '@gwc/policy-ir';
+import { stableStringify } from '@writarc/compiler';
+import { type CompiledGraphPlan } from '@writarc/policy-ir';
 import { decodeEventLog, keccak256, stringToHex, toEventSignature, type Address } from 'viem';
 import { ChainService } from '../chain/chain.service.js';
 import { PrismaService } from '../prisma.service.js';

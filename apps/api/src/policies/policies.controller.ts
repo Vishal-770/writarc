@@ -49,9 +49,9 @@ import {
   roleHashForName,
   verifyConfiguration,
   type PermissionManifest,
-} from '@gwc/bloxchain-adapter';
-import { compile, compileGraph, stableStringify } from '@gwc/compiler';
-import { NODE_DEFINITIONS, type CompiledGraphPlan } from '@gwc/policy-ir';
+} from '@writarc/bloxchain-adapter';
+import { compile, compileGraph, stableStringify } from '@writarc/compiler';
+import { NODE_DEFINITIONS, type CompiledGraphPlan } from '@writarc/policy-ir';
 import { SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
 import { ChainService } from '../chain/chain.service.js';

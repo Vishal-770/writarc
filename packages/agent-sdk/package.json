@@ -1,5 +1,5 @@
 {
-  "name": "@gwc/agent-sdk",
+  "name": "@writarc/agent-sdk",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gwc/policy-ir": "workspace:*"
+    "@writarc/policy-ir": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

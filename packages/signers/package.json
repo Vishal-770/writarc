@@ -1,5 +1,5 @@
 {
-  "name": "@gwc/signers",
+  "name": "@writarc/signers",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,8 +16,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gwc/mpc-participant": "workspace:*",
-    "@gwc/policy-ir": "workspace:*",
+    "@writarc/mpc-participant": "workspace:*",
+    "@writarc/policy-ir": "workspace:*",
     "viem": "^2.23.0"
   },
   "devDependencies": {

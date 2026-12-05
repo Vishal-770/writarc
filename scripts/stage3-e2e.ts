@@ -13,10 +13,10 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
-import { GovernanceClient } from '../packages/agent-sdk/src/index.js';
-import { executeClaimedTask, invokeWorkflowWithSigner } from '../packages/agent-connector/src/tasks.js';
-import type { ConnectorProfile, ConnectorSecrets } from '../packages/agent-connector/src/config.js';
-import { runDistributedKeygen } from '../packages/mpc-participant/src/coordinator.js';
+import { GovernanceClient } from '@writarc/agent-sdk';
+import { executeClaimedTask, invokeWorkflowWithSigner } from '@writarc/agent-connector';
+import type { ConnectorProfile, ConnectorSecrets } from '@writarc/agent-connector';
+import { runDistributedKeygen } from '@writarc/mpc-participant';
 
 function requireEnv(name: string): string {
   const v = process.env[name];

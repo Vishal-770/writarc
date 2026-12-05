@@ -1,4 +1,4 @@
-import type { CompilerDiagnostic, SourceAction } from '@gwc/policy-ir';
+import type { CompilerDiagnostic, SourceAction } from '@writarc/policy-ir';
 
 export interface AnalyzedGraph {
   orderedIds: string[];

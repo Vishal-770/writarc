@@ -27,16 +27,16 @@ import {
   type Hex,
 } from 'viem';
 import { baseSepolia } from 'viem/chains';
-import { buildApproval, readRequest } from '@gwc/bloxchain-adapter';
+import { buildApproval, readRequest } from '@writarc/bloxchain-adapter';
 import {
   buildVaultDomain,
   HUMAN_APPROVAL_EIP712_TYPES,
   INTENT_EIP712_TYPES,
   RISK_APPROVAL_EIP712_TYPES,
-} from '@gwc/policy-ir';
-import { stableStringify } from '@gwc/compiler';
-import { validateRestrictedSchema, type CompiledGraphPlan, type Json } from '@gwc/policy-ir';
-import { decryptEnvelope, encryptEnvelope } from '@gwc/runtime';
+} from '@writarc/policy-ir';
+import { stableStringify } from '@writarc/compiler';
+import { validateRestrictedSchema, type CompiledGraphPlan, type Json } from '@writarc/policy-ir';
+import { decryptEnvelope, encryptEnvelope } from '@writarc/runtime';
 import { AgentTokenGuard, SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
 import { ChainService } from '../chain/chain.service.js';

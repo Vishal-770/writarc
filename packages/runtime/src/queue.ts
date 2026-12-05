@@ -1,4 +1,4 @@
-import type { PrismaClient, Job } from '@gwc/database';
+import type { PrismaClient, Job } from '@writarc/database';
 
 export async function claimNextJob(prisma: PrismaClient, workerId: string): Promise<Job | null> {
   const rows = await prisma.$queryRaw<Job[]>`

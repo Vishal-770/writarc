@@ -3,10 +3,10 @@ import crypto from 'node:crypto';
 import { createPublicClient, createWalletClient, http, keccak256, stringToHex, toBytes, type Address, type Hex, type PublicClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
-import { GovernanceClient } from '@gwc/agent-sdk';
-import { createRequest } from '@gwc/bloxchain-adapter';
-import { validateRestrictedSchema, type Json } from '@gwc/policy-ir';
-import { EoaSigner, ThresholdECDSASigner, type IntentSigner } from '@gwc/signers';
+import { GovernanceClient } from '@writarc/agent-sdk';
+import { createRequest } from '@writarc/bloxchain-adapter';
+import { validateRestrictedSchema, type Json } from '@writarc/policy-ir';
+import { EoaSigner, ThresholdECDSASigner, type IntentSigner } from '@writarc/signers';
 import type { ConnectorProfile, ConnectorSecrets } from './config.js';
 
 export interface ReasoningAdapter {

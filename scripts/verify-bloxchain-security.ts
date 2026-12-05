@@ -16,7 +16,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 import { GuardController, TxStatus } from '@bloxchain/sdk';
-import { compile } from '../packages/compiler/src/index.js';
+import { compile } from '@writarc/compiler';
 import {
   applyConfiguration,
   buildApproval,
@@ -34,7 +34,7 @@ import {
   submitCancelApproval,
   verifyConfiguration,
   type PermissionManifest,
-} from '../packages/bloxchain-adapter/src/index.js';
+} from '@writarc/bloxchain-adapter';
 import { GUARD_CONTROLLER_FUNCTION_SELECTORS, GuardController, TxAction, TxStatus } from '@bloxchain/sdk';
 
 const RPC_URL = process.env.BASE_SEPOLIA_RPC_URL!;

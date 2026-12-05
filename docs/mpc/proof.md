@@ -1,6 +1,6 @@
 # Stage 3 MPC Verification & Base Sepolia Proof
 
-## 1. Standalone Two-Process DKLs23 Tests (`pnpm --filter @gwc/mpc-participant test`)
+## 1. Standalone Two-Process DKLs23 Tests (`pnpm --filter @writarc/mpc-participant test`)
 - **M1/M3 (`PASS`):** Two independent Node.js child processes (`party-0`, `party-1`) ran 2-of-2 DKLs23 DKG, persisted distinct AES-256-GCM encrypted shares, derived identical threshold Ethereum address `M`, and jointly signed an EIP-712 `Intent` digest whose `recoverTypedDataAddress` matched `M`.
 - **M2/M4 (`PASS`):**
   - Single-share / offline peer aborted without producing a signature.

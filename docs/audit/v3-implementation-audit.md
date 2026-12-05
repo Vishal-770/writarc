@@ -8,7 +8,7 @@
 
 ## Executive Summary
 
-Writarc has a **working V3 non-financial DAG foundation** (blank React Flow canvas, deterministic `compileGraph` compiler, additive Prisma models, durable Postgres job queue, pure/read/logic/wait/stop/email handlers, SSRF-guarded `http.read`, Contract Hub read/simulate/event-test, Base Sepolia `EventsService` poller, and BYOA `agent.task` / `agent.propose` via MCP), alongside a **working V1/V2 action-only financial settlement path** (`WorkflowVault`, `@gwc/bloxchain-adapter`, `ThresholdECDSASigner` / DKLs23 MPC, Foundry proofs, and Base Sepolia proofs).
+Writarc has a **working V3 non-financial DAG foundation** (blank React Flow canvas, deterministic `compileGraph` compiler, additive Prisma models, durable Postgres job queue, pure/read/logic/wait/stop/email handlers, SSRF-guarded `http.read`, Contract Hub read/simulate/event-test, Base Sepolia `EventsService` poller, and BYOA `agent.task` / `agent.propose` via MCP), alongside a **working V1/V2 action-only financial settlement path** (`WorkflowVault`, `@writarc/bloxchain-adapter`, `ThresholdECDSASigner` / DKLs23 MPC, Foundry proofs, and Base Sepolia proofs).
 
 However, **the V3 graph runtime and the V1/V2 financial pipeline are currently disconnected**:
 1. `POST /v1/activations/:id/invoke` and `POST /v1/activations/:id/agent-invoke` explicitly reject `protectedProfile !== 'NONE'` (`E_PROTECTED_PATH_REQUIRED`), while `RunsService.handleExecuteV3Node` has **no handler for `chain.protectedPayment`**.
@@ -306,9 +306,9 @@ Classification legend: `COMPLETE`, `PARTIAL`, `MISSING`, `NOT TESTED`, `NOT APPL
 |---|---|---|---|
 | Contracts | `PATH="$HOME/.foundry/bin:$PATH" forge test --root contracts` | **19/19 PASS** | Includes `WorkflowCallGateTest` (4) and `InvariantTest` (256 fuzz runs) |
 | Compiler | `pnpm test:compiler` | **11/11 PASS** | `compiler.test.ts` (7) + `v3-compiler.test.ts` (4) |
-| Runtime | `pnpm --filter @gwc/runtime test` | **3/3 PASS** | `v3-handlers.test.ts` (3) |
-| MPC Participant | `pnpm --filter @gwc/mpc-participant test` | **FAIL (Hook timeout / EADDRINUSE)** | Hardcoded ports `4210`/`4211` collided with running local MPC participant daemons |
-| Web Build | `pnpm --filter @gwc/web exec tsc --noEmit && pnpm --filter @gwc/web build` | **PASS (exit 0)** | 15 Next.js routes built cleanly |
+| Runtime | `pnpm --filter @writarc/runtime test` | **3/3 PASS** | `v3-handlers.test.ts` (3) |
+| MPC Participant | `pnpm --filter @writarc/mpc-participant test` | **FAIL (Hook timeout / EADDRINUSE)** | Hardcoded ports `4210`/`4211` collided with running local MPC participant daemons |
+| Web Build | `pnpm --filter @writarc/web exec tsc --noEmit && pnpm --filter @writarc/web build` | **PASS (exit 0)** | 15 Next.js routes built cleanly |
 
 ---
 

@@ -5,16 +5,16 @@ Generated from actual repository builds, Vitest suites, Foundry tests, and live 
 ## Commands Executed
 - `PATH="$HOME/.foundry/bin:$PATH" pnpm test:contracts` -> **19/19 PASS** (`GuardedProbeTest` 5, `PolicyHashTest` 1, `SettlementTest` 8, `InvariantTest` 1 [256 fuzz runs], `WorkflowCallGateTest` 4)
 - `pnpm test:compiler` -> **11/11 PASS** (`compiler.test.ts` 7, `v3-compiler.test.ts` 4)
-- `pnpm --filter @gwc/runtime test` -> **3/3 PASS** (`v3-handlers.test.ts` 3)
-- `pnpm --filter @gwc/mpc-participant test` -> **4/4 PASS** (`standalone-mpc.test.ts` 4)
+- `pnpm --filter @writarc/runtime test` -> **3/3 PASS** (`v3-handlers.test.ts` 3)
+- `pnpm --filter @writarc/mpc-participant test` -> **4/4 PASS** (`standalone-mpc.test.ts` 4)
 - `npx tsx scripts/stage4-verify.ts` -> **PASS** (SIWE, email verification/outbox, MCP stdio `initialize`/`tools/list`/`tools/call`, token rotation, revocation)
 - `npx tsx scripts/stage-a-verify.ts` -> **PASS** (V3 blank workflow, optimistic lock `409`, compile, publish without vault, 5 artifacts, manual run `COMPLETED`, idempotency `409`, repeated run)
 - `npx tsx scripts/stage-b-verify.ts` -> **PASS** (`TASK_EXECUTOR` connector pairing, `trigger.agent`, dual-prompt `agent.task` `PROMPT_A` & `PROMPT_B`, schema mismatch `400`, downstream mapping, `COMPLETED`)
 - `npx tsx scripts/stage-c-verify.ts` -> **PASS** (SSRF origin blocks, Base Sepolia `TestToken` import + `symbol()`/`decimals()`/`getLogs`, `logic.if` + `flow.wait` + `flow.stop` skip + `chain.read` `COMPLETED`)
-- `pnpm --filter @gwc/web exec tsc --noEmit && pnpm --filter @gwc/web build` -> **PASS**
+- `pnpm --filter @writarc/web exec tsc --noEmit && pnpm --filter @writarc/web build` -> **PASS**
 
 ## Provider & Environment Inventory
-- **Claude Code:** Installed (`/home/vishal/.local/bin/claude`, `2.1.319`); MCP stdio server verified directly via `@gwc/agent-connector`.
+- **Claude Code:** Installed (`/home/vishal/.local/bin/claude`, `2.1.319`); MCP stdio server verified directly via `@writarc/agent-connector`.
 - **Codex / Antigravity CLI:** `NOT_INSTALLED` on host; documented as unavailable/untested locally.
 - **Gmail SMTP:** `GMAIL_ENABLED=false` locally (no credentials in `.env`); outbox persistence and `skipped_disabled` status verified.
 
@@ -70,7 +70,7 @@ Generated from actual repository builds, Vitest suites, Foundry tests, and live 
 | W46 | **PASS** | `apps/api/src/*` (`assertMember` workspace guards across workflows, contracts, connections, agents, runs) |
 | W47 | **PASS (Local Outbox)** | `apps/api/src/runs/runs.service.ts` (`skipped_disabled`), `scripts/stage4-verify.ts`; live Gmail SMTP **NOT RUN** (`GMAIL_ENABLED=false`) |
 | W48 | **NOT RUN (Browser Wallet)** | Automated headless browser lacks MetaMask/Rabby extension; backend/on-chain settlement proven in `stage2-e2e` / `stage3-e2e` |
-| W49 | **PASS (Claude MCP) / DEFERRED (Codex/AGY)** | Claude Code installed (`2.1.319`); `@gwc/agent-connector` MCP stdio verified (`stage4-verify.ts`); Codex & Antigravity CLIs `NOT_INSTALLED` |
+| W49 | **PASS (Claude MCP) / DEFERRED (Codex/AGY)** | Claude Code installed (`2.1.319`); `@writarc/agent-connector` MCP stdio verified (`stage4-verify.ts`); Codex & Antigravity CLIs `NOT_INSTALLED` |
 | W50 | **PASS (Foundry)** | `contracts/src/WorkflowCallGate.sol`, `contracts/test/WorkflowCallGate.t.sol` (`testW50_ValidGovernedCallExecutesAndEmits`); Base Sepolia deploy **DEFERRED** until sponsor RBAC batch proof |
 | W51 | **PASS (Foundry)** | `contracts/test/WorkflowCallGate.t.sol` (`testW51_RejectsNonAccountWrongCalldataWrongSignerReplayAndRevoke`, `testW51_RevokeBlocksExecution`) |
 | W52 | **PASS (Foundry)** | `contracts/test/WorkflowCallGate.t.sol` (`testW52_TargetRevertDoesNotMarkExecuted`) |

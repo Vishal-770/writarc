@@ -1,4 +1,4 @@
-import type { CompilationResult, CompilerDiagnostic } from '@gwc/policy-ir';
+import type { CompilationResult, CompilerDiagnostic } from '@writarc/policy-ir';
 import { computeSemanticGraphHash, encodeCanonicalPolicy } from './encode.js';
 import { renderExplainReport } from './explain.js';
 import { analyzeGraph } from './graph.js';

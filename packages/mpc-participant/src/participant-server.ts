@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { hashTypedData, hexToBytes, type Address, type Hex } from 'viem';
-import { buildVaultDomain, INTENT_EIP712_TYPES, type VaultIntent } from '@gwc/policy-ir';
+import { buildVaultDomain, INTENT_EIP712_TYPES, type VaultIntent } from '@writarc/policy-ir';
 import {
   decryptKeyshare,
   deriveEthereumAddressFromPubKey,

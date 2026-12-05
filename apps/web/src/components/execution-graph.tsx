@@ -2,7 +2,7 @@
 
 import '@xyflow/react/dist/style.css';
 import { Background, Controls, Position, ReactFlow, type Edge, type Node } from '@xyflow/react';
-import type { CompiledGraphPlan } from '@gwc/policy-ir';
+import type { CompiledGraphPlan } from '@writarc/policy-ir';
 import { useTheme } from 'next-themes';
 import { StatusBadge } from '@/components/shared';
 import type { ExecutionNode } from './execution-timeline';

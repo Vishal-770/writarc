@@ -1,5 +1,5 @@
 {
-  "name": "@gwc/bloxchain-adapter",
+  "name": "@writarc/bloxchain-adapter",
   "version": "0.1.0",
   "private": true,
   "type": "module",

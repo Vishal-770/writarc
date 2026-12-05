@@ -14,7 +14,7 @@ import {
   type GraphEdge,
   type GraphNode,
   type Json,
-} from '@gwc/policy-ir';
+} from '@writarc/policy-ir';
 
 export const V3_COMPILER_VERSION = '0.3.0';
 

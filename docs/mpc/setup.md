@@ -3,7 +3,7 @@
 ## Running Two Independent Participant Processes
 Build the participant package:
 ```bash
-pnpm --filter @gwc/mpc-participant build
+pnpm --filter @writarc/mpc-participant build
 ```
 
 Start Participant 0 (agent operator share) and Participant 1 (independent co-signer share) in separate terminals:
@@ -30,7 +30,7 @@ Record the public threshold address and public key fingerprint in the agent's si
 ## Running Tests & Base Sepolia Proof
 ```bash
 # Standalone two-process DKG, signing & adversarial Vitest suite
-pnpm --filter @gwc/mpc-participant test
+pnpm --filter @writarc/mpc-participant test
 
 # Full Stage 3 MPC workflow on Base Sepolia
 pnpm stage3:e2e

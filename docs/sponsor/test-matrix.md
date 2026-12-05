@@ -37,6 +37,6 @@ Every requirement distinguishes **Local Test**, **Live RPC Readback**, **Actual 
 | **V3 API & Exhaustive Runtime** | `pnpm test:api:v3` | `v3-unified-integration.test.ts` + `v3-protected-bridge.test.ts` + `v3-runtime-exhaustive.test.ts` (parallel merge, conditional skip, `flow.wait` + cancel, error-port routing, manual retry) | **PASS** | Local Test (PostgreSQL `governance_test`) |
 | **API Security** | `pnpm test:api:security` | `phase1-security.test.ts` (SIWE, CSRF, workspace isolation, SSRF) | **PASS** | Local Test |
 | **2-of-2 DKLs23 MPC** | `pnpm test:mpc` | `standalone-mpc.test.ts` (DKG, joint sign, typed-intent verification, replay/TTL rejection) | **4/4 PASS** | Local Test |
-| **Bloxchain Adapter Sponsor** | `pnpm --filter @gwc/bloxchain-adapter test` | `sponsor-adapter.test.ts` (`S01–S06`) | **6/6 PASS** | Local + Live RPC Readback |
+| **Bloxchain Adapter Sponsor** | `pnpm --filter @writarc/bloxchain-adapter test` | `sponsor-adapter.test.ts` (`S01–S06`) | **6/6 PASS** | Local + Live RPC Readback |
 | **`WorkflowCallGate` (`chain.governedCall`)** | Local Foundry only | Not deployed on Base Sepolia; `chain.governedCall` kept `implemented: false` | **DISABLED ON TESTNET** | N/A |
 | **Sponsor Feedback Form** | `https://forms.gle/DKkTisEkeEeh7nay7` | Technical findings documented in `FEEDBACK.md` | **MANUAL PENDING** | Manual Verification |
