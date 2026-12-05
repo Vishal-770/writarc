@@ -115,7 +115,10 @@ export async function startParticipantServer(opts: ParticipantServerOptions): Pr
     { session: SignSession; address: Address; digest: Hex; usedLast: boolean; expiresAt: number }
   >();
   const completedSignSessions = new Set<string>();
-  const usedCeremonyProofKeys = new Set<string>();
+  const usedProofsFile = path.join(opts.storageDir, 'used-ceremony-proofs.json');
+  const usedCeremonyProofKeys = new Set<string>(
+    fs.existsSync(usedProofsFile) ? (JSON.parse(fs.readFileSync(usedProofsFile, 'utf8')) as string[]) : []
+  );
 
   const sharePath = (keyId: string) => path.join(opts.storageDir, `share-${opts.partyId}-${keyId}.enc.json`);
 
@@ -232,6 +235,7 @@ export async function startParticipantServer(opts: ParticipantServerOptions): Pr
               return;
             }
             usedCeremonyProofKeys.add(keyId);
+            fs.writeFileSync(usedProofsFile, JSON.stringify([...usedCeremonyProofKeys]), { mode: 0o600 });
           }
         }
         if (opts.onSignConsent) {

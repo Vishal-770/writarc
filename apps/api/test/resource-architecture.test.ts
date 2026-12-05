@@ -281,6 +281,31 @@ async function run() {
     });
     assert.equal(mpcConfirm.status, 201);
 
+    // Restart participant 0 and confirm ceremony proof replay is still rejected on disk
+    await p0.close();
+    p0 = await startParticipantServer({
+      partyId: 0,
+      host: '127.0.0.1',
+      port: 0,
+      storageDir: path.join(tmpMpc, 'p0'),
+      shareSecret: 'test-share-0',
+      hmacSecret: hmac0,
+      requireTypedIntent: true,
+    });
+    await assert.rejects(
+      () => runThresholdSignChallenge({
+        keyId,
+        message: resRec.challengeMessage,
+        ceremonyId: cer.ceremony.id,
+        profileId: cer.profile.id,
+        peer0Url: p0.url,
+        peer1Url: p1.url,
+        hmac0,
+        hmac1,
+      }),
+      /CEREMONY_PROOF_ALREADY_USED/,
+    );
+
     // 7. Signing-oracle rejection checks in @writarc/agent-connector
     const dummyProfile: ConnectorProfile = {
       profileName: 'oracle-test',
@@ -322,6 +347,19 @@ async function run() {
     await assert.rejects(
       () => executeClaimedTask(
         agClient,
+        dummyProfile,
+        dummySecrets,
+        {
+          taskId: 't-missing-allowlist',
+          kind: 'SIGN_INTENT',
+          input: { chainId: 84532, vaultAddress: intentAcc.address, intent: { policyHash: '0x' + '11'.repeat(32), runId: '0x' + '22'.repeat(32), actionIndex: 0, account: intentAcc.address, token: intentAcc.address, recipient: nativeAcc.address, amount: '100', deadline: String(Math.floor(Date.now() / 1000) + 600) } },
+        }
+      ),
+      /Missing local policyHash authorization/,
+    );
+    await assert.rejects(
+      () => executeClaimedTask(
+        agClient,
         { ...dummyProfile, trustedPolicyHashes: ['0x' + 'aa'.repeat(32)] },
         dummySecrets,
         {
@@ -332,6 +370,25 @@ async function run() {
       ),
       /Untrusted policyHash/,
     );
+
+    // Revoked installation cannot claim, renew, or complete tasks
+    await fetch(`${baseUrl}/v1/agents/${walletlessAgent.id}/installations/${ex.installationId}/revoke`, {
+      method: 'POST',
+      headers,
+      body: '{}',
+    });
+    for (const [pathSuffix, bodyObj] of [
+      [`/v1/tasks/${crypto.randomUUID()}/claim`, {}],
+      [`/v1/tasks/${crypto.randomUUID()}/heartbeat`, { generation: 1, attemptToken: 'tok' }],
+      [`/v1/tasks/${crypto.randomUUID()}/complete`, { generation: 1, attemptToken: 'tok', inputHash: '0x', result: {} }],
+    ] as const) {
+      const r = await fetch(`${baseUrl}${pathSuffix}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${cred.token}` },
+        body: JSON.stringify(bodyObj),
+      });
+      assert.equal(r.status, 401, `Revoked installation must be rejected on ${pathSuffix}`);
+    }
 
     // 7. Authorization Matrix & Profile Hardening & Workspace Isolation
     // Editing AgentProfile cannot silently change intentAddress

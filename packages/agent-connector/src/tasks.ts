@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   createPublicClient,
   createWalletClient,
+  decodeAbiParameters,
   http,
   isAddress,
   keccak256,
@@ -85,6 +86,7 @@ export async function runClaudeCodeReasoning(
   }
   args.push(prompt);
 
+  // Note: temp cwd + env scrubbing reduce accidental leakage, but do not isolate same-user filesystem/network access.
   const sandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'writarc-claude-'));
   try {
     const stdout = await new Promise<string>((resolve, reject) => {
@@ -210,6 +212,54 @@ export const INVOKE_WORKFLOW_TYPES = {
     { name: 'deadline', type: 'uint256' },
   ],
 } as const;
+
+function requireLocalAllowlist(list: string[] | undefined, value: string, label: string): void {
+  if (!list || list.length === 0) {
+    throw new Error(`SIGNING_ORACLE_REJECTED: Missing local ${label} authorization (fail-closed)`);
+  }
+  const norm = value.toLowerCase();
+  if (!list.map((v) => v.toLowerCase()).includes(norm)) {
+    throw new Error(`SIGNING_ORACLE_REJECTED: Untrusted ${label} ${value}`);
+  }
+}
+
+const SETTLE_PARAMS_ABI = [
+  {
+    type: 'tuple',
+    name: 'intent',
+    components: [
+      { name: 'policyHash', type: 'bytes32' },
+      { name: 'runId', type: 'bytes32' },
+      { name: 'actionIndex', type: 'uint8' },
+      { name: 'account', type: 'address' },
+      { name: 'token', type: 'address' },
+      { name: 'recipient', type: 'address' },
+      { name: 'amount', type: 'uint256' },
+      { name: 'deadline', type: 'uint256' },
+    ],
+  },
+  { type: 'bytes', name: 'proposerSig' },
+  {
+    type: 'tuple',
+    name: 'riskApproval',
+    components: [
+      { name: 'intentHash', type: 'bytes32' },
+      { name: 'allowed', type: 'bool' },
+      { name: 'deadline', type: 'uint256' },
+      { name: 'evidenceHash', type: 'bytes32' },
+    ],
+  },
+  { type: 'bytes', name: 'riskSig' },
+  {
+    type: 'tuple',
+    name: 'humanApproval',
+    components: [
+      { name: 'intentHash', type: 'bytes32' },
+      { name: 'deadline', type: 'uint256' },
+    ],
+  },
+  { type: 'bytes', name: 'humanSig' },
+] as const;
 
 function requireEoaPrivateKey(secrets: ConnectorSecrets): Hex {
   if (!secrets.privateKey || !/^0x[0-9a-fA-F]{64}$/.test(secrets.privateKey)) {
@@ -342,30 +392,10 @@ export async function executeClaimedTask(
     if (BigInt(inp.intent.amount) <= 0n || BigInt(inp.intent.deadline) <= nowSec) {
       throw new Error('SIGNING_ORACLE_REJECTED: Amount must be > 0 and deadline must be in the future');
     }
-    if (
-      profile.trustedPolicyHashes?.length &&
-      !profile.trustedPolicyHashes.map((h) => h.toLowerCase()).includes(String(inp.intent.policyHash).toLowerCase())
-    ) {
-      throw new Error(`SIGNING_ORACLE_REJECTED: Untrusted policyHash ${inp.intent.policyHash}`);
-    }
-    if (
-      profile.trustedVaultAddresses?.length &&
-      !profile.trustedVaultAddresses.map((v) => v.toLowerCase()).includes(String(inp.vaultAddress).toLowerCase())
-    ) {
-      throw new Error(`SIGNING_ORACLE_REJECTED: Untrusted vaultAddress ${inp.vaultAddress}`);
-    }
-    if (
-      profile.allowedRecipients?.length &&
-      !profile.allowedRecipients.map((r) => r.toLowerCase()).includes(String(inp.intent.recipient).toLowerCase())
-    ) {
-      throw new Error(`SIGNING_ORACLE_REJECTED: Recipient ${inp.intent.recipient} not in local allowlist`);
-    }
-    if (
-      profile.allowedTokens?.length &&
-      !profile.allowedTokens.map((t) => t.toLowerCase()).includes(String(inp.intent.token).toLowerCase())
-    ) {
-      throw new Error(`SIGNING_ORACLE_REJECTED: Token ${inp.intent.token} not in local allowlist`);
-    }
+    requireLocalAllowlist(profile.trustedPolicyHashes, String(inp.intent.policyHash), 'policyHash');
+    requireLocalAllowlist(profile.trustedVaultAddresses, String(inp.vaultAddress), 'vaultAddress');
+    requireLocalAllowlist(profile.allowedRecipients, String(inp.intent.recipient), 'recipient');
+    requireLocalAllowlist(profile.allowedTokens, String(inp.intent.token), 'token');
 
     let intentSigner: IntentSigner;
     if (profile.signerScheme === 'threshold-ecdsa-2of2') {
@@ -418,6 +448,12 @@ export async function executeClaimedTask(
         result: { decision: 'deny', reason: dec.reason },
       });
     }
+    requireLocalAllowlist(profile.trustedVaultAddresses, String(inp.vaultAddress), 'vaultAddress');
+    if (inp.intent) {
+      requireLocalAllowlist(profile.trustedPolicyHashes, String(inp.intent.policyHash ?? ''), 'policyHash');
+      requireLocalAllowlist(profile.allowedRecipients, String(inp.intent.recipient ?? ''), 'recipient');
+      requireLocalAllowlist(profile.allowedTokens, String(inp.intent.token ?? ''), 'token');
+    }
     const evidenceHash = keccak256(stringToHex(JSON.stringify({ taskId: task.taskId, reason: dec.reason })));
     const deadline = BigInt(inp.deadline);
     const sig = await new EoaSigner(requireEoaPrivateKey(secrets)).signRiskApproval(
@@ -458,18 +494,28 @@ export async function executeClaimedTask(
     if (BigInt(inp?.value ?? '0') !== 0n || !/^0x[0-9a-fA-F]+$/.test(String(inp?.params ?? ''))) {
       throw new Error('SIGNING_ORACLE_REJECTED: Non-zero value or malformed calldata params');
     }
-    if (
-      profile.allowedNativeAccounts?.length &&
-      !profile.allowedNativeAccounts.map((a) => a.toLowerCase()).includes(String(inp.account).toLowerCase())
-    ) {
-      throw new Error(`SIGNING_ORACLE_REJECTED: Native account ${inp.account} not in local allowlist`);
+    requireLocalAllowlist(profile.allowedNativeAccounts, String(inp.account), 'nativeAccount');
+    requireLocalAllowlist(profile.trustedVaultAddresses, String(inp.target), 'vaultAddress');
+
+    let decodedIntent: any;
+    let decodedRisk: any;
+    try {
+      const [intent, , riskApproval] = decodeAbiParameters(SETTLE_PARAMS_ABI, inp.params as Hex);
+      decodedIntent = intent;
+      decodedRisk = riskApproval;
+    } catch {
+      throw new Error('SIGNING_ORACLE_REJECTED: Unable to decode WorkflowVault.settle calldata');
     }
-    if (
-      profile.trustedVaultAddresses?.length &&
-      !profile.trustedVaultAddresses.map((v) => v.toLowerCase()).includes(String(inp.target).toLowerCase())
-    ) {
-      throw new Error(`SIGNING_ORACLE_REJECTED: Target ${inp.target} not in trusted vault allowlist`);
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    if (decodedIntent.account.toLowerCase() !== String(inp.account).toLowerCase()) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Calldata intent account mismatch');
     }
+    if (decodedIntent.amount <= 0n || decodedIntent.deadline <= nowSec || !decodedRisk.allowed) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Invalid calldata amount, deadline, or risk flag');
+    }
+    requireLocalAllowlist(profile.trustedPolicyHashes, decodedIntent.policyHash, 'policyHash');
+    requireLocalAllowlist(profile.allowedRecipients, decodedIntent.recipient, 'recipient');
+    requireLocalAllowlist(profile.allowedTokens, decodedIntent.token, 'token');
     const acc = privateKeyToAccount(requireEoaPrivateKey(secrets));
     const publicClient = createPublicClient({
       chain: baseSepolia,
