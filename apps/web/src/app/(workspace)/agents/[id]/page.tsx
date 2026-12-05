@@ -107,6 +107,7 @@ export default function AgentDetailPage() {
     try {
       const res = await apiFetch(`/agents/${agentId}/pairings`, { method: 'POST', body: '{}' });
       setPairing(res);
+      setTab('mcp');
       toast.success('Generated one-time pairing code');
       await load();
     } catch (e: any) {
@@ -293,34 +294,6 @@ export default function AgentDetailPage() {
         </Alert>
       )}
 
-      {pairing && (
-        <Alert>
-          <Terminal className="h-4 w-4" />
-          <AlertTitle>One-Time Pairing Code (expires {new Date(pairing.expiresAt).toLocaleTimeString()})</AlertTitle>
-          <AlertDescription className="mt-2 space-y-2">
-            <div>
-              <p>Install the published connector CLI once (or prefix commands with <code>npx @writarc/agent-connector@0.1.0</code>):</p>
-              <div className="mt-1 flex items-center justify-between gap-2 rounded bg-muted p-2">
-                <code className="min-w-0 break-all text-xs">npm install -g @writarc/agent-connector@0.1.0</code>
-                <CopyButton value="npm install -g @writarc/agent-connector@0.1.0" />
-              </div>
-            </div>
-            <div>
-              <p>Run the pairing command on the machine that will host the connector. Use <code>--api</code> if the API is hosted elsewhere.</p>
-              {pairCommand && <div className="mt-2 flex items-center justify-between gap-2 rounded bg-muted p-2"><code className="min-w-0 break-all text-xs">{pairCommand}</code><CopyButton value={pairCommand} /></div>}
-            </div>
-            <div>
-              <p>After the connector proves ownership, confirm here and redeem the handle printed by the connector.</p>
-              <div className="mt-2 flex items-center justify-between gap-2 rounded bg-muted p-2"><code className="min-w-0 break-all text-xs">{redeemCommand}</code><CopyButton value={redeemCommand} /></div>
-            </div>
-            <Button size="sm" variant="secondary" onClick={handleConfirmPairing}>
-              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-              Confirm Pairing
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
-
       {rotatedToken && (
         <Alert>
           <KeyRound className="h-4 w-4" />
@@ -346,7 +319,7 @@ export default function AgentDetailPage() {
       <Tabs value={tab} onValueChange={(value) => setTab(value)} className="space-y-4">
         <TabsList className="grid h-auto w-full grid-cols-2 sm:w-fit sm:grid-cols-4">
           <TabsTrigger value="overview">Overview &amp; Scopes</TabsTrigger>
-          <TabsTrigger value="mcp">MCP Setup</TabsTrigger>
+          <TabsTrigger value="mcp">Connect &amp; Run</TabsTrigger>
           <TabsTrigger value="mpc">2-of-2 MPC</TabsTrigger>
           <TabsTrigger value="installations">Installations</TabsTrigger>
         </TabsList>
@@ -422,48 +395,132 @@ export default function AgentDetailPage() {
         </TabsContent>
 
         <TabsContent value="mcp" className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Interactive MCP lets a client invoke workflows and handle tasks on demand. Ensure <code>@writarc/agent-connector@0.1.0</code> is installed globally (<code>npm install -g @writarc/agent-connector@0.1.0</code>) or use <code>npx</code>.
-          </p>
-          <div className="grid gap-4 md:grid-cols-3">
-            {[
-              {
-                title: 'Claude Code',
-                cmd: `claude mcp add writarc-agent -- ${connectorCmd}`,
-              },
-              {
-                title: 'Codex CLI (~/.codex/config.toml)',
-                cmd: `[mcp_servers.writarc_agent]\ncommand = "writarc-connector"\nargs = ["mcp", "--profile", "${profileSlug}"]`,
-              },
-              {
-                title: 'Antigravity (mcp_config.json)',
-                cmd: JSON.stringify(
-                  {
-                    mcpServers: {
-                      writarc: {
-                        command: 'writarc-connector',
-                        args: ['mcp', '--profile', profileSlug],
+          <section className="rounded-lg border bg-card p-4 space-y-2">
+            <div className="text-sm font-semibold">Step 1 · Install the Connector CLI (once)</div>
+            <p className="text-xs text-muted-foreground">
+              Install globally from npm (or run with <code>npx @writarc/agent-connector@0.1.0</code>).
+            </p>
+            <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
+              <code className="min-w-0 break-all text-xs">npm install -g @writarc/agent-connector@0.1.0</code>
+              <CopyButton value="npm install -g @writarc/agent-connector@0.1.0" />
+            </div>
+          </section>
+
+          <section className="rounded-lg border bg-card p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold">Step 2 · Pair This Machine</div>
+                <p className="text-xs text-muted-foreground">
+                  Generate a 10-minute one-time code, then run the command on your agent machine.
+                </p>
+              </div>
+              <Button size="sm" onClick={handleCreatePairing}>
+                <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                {pairing ? 'Regenerate Code' : 'Generate Pairing Code'}
+              </Button>
+            </div>
+            {pairing ? (
+              <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">
+                  Expires {new Date(pairing.expiresAt).toLocaleTimeString()} · Mode: {isWalletless ? 'Walletless (Ed25519)' : 'EOA Signer'}
+                </p>
+                {pairCommand && (
+                  <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
+                    <code className="min-w-0 break-all text-xs">{pairCommand}</code>
+                    <CopyButton value={pairCommand} />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">Click &quot;Generate Pairing Code&quot; to get your pairing command.</p>
+            )}
+          </section>
+
+          <section className="rounded-lg border bg-card p-4 space-y-3">
+            <div className="text-sm font-semibold">Step 3 · Confirm in UI &amp; Redeem Credential</div>
+            <p className="text-xs text-muted-foreground">
+              After Step 2 prints a <code>redemptionHandle</code>, click <strong>Confirm Pairing</strong> first, then run <code>redeem</code>.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" disabled={!pairing} onClick={handleConfirmPairing}>
+                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                Confirm Pairing
+              </Button>
+            </div>
+            <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
+              <code className="min-w-0 break-all text-xs">{redeemCommand}</code>
+              <CopyButton value={redeemCommand} />
+            </div>
+          </section>
+
+          <section className="rounded-lg border bg-card p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold">Step 4 · Connect via MCP or Autonomous Runner</div>
+                <p className="text-xs text-muted-foreground">
+                  Choose interactive MCP (Claude Code, Codex CLI, Antigravity) or continuous autonomous polling.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={handleTestConnection}>
+                <Activity className="mr-1.5 h-3.5 w-3.5" />
+                Test Connectivity
+              </Button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3">
+              {[
+                {
+                  title: 'Claude Code (MCP)',
+                  cmd: `claude mcp add writarc-agent -- ${connectorCmd}`,
+                },
+                {
+                  title: 'Codex CLI (~/.codex/config.toml)',
+                  cmd: `[mcp_servers.writarc_agent]\ncommand = "writarc-connector"\nargs = ["mcp", "--profile", "${profileSlug}"]`,
+                },
+                {
+                  title: 'Antigravity (mcp_config.json)',
+                  cmd: JSON.stringify(
+                    {
+                      mcpServers: {
+                        writarc: {
+                          command: 'writarc-connector',
+                          args: ['mcp', '--profile', profileSlug],
+                        },
                       },
                     },
-                  },
-                  null,
-                  2
-                ),
-              },
-            ].map((item) => (
-              <div key={item.title} className="rounded-lg border p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">{item.title}</span>
-                  <CopyButton value={item.cmd} label={`Copied ${item.title} config`} />
+                    null,
+                    2
+                  ),
+                },
+              ].map((item) => (
+                <div key={item.title} className="rounded-lg border p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">{item.title}</span>
+                    <CopyButton value={item.cmd} label={`Copied ${item.title} config`} />
+                  </div>
+                  <pre className="overflow-x-auto rounded bg-muted p-2.5 font-mono text-[11px]">{item.cmd}</pre>
                 </div>
-                <pre className="overflow-x-auto rounded bg-muted p-2.5 font-mono text-[11px]">{item.cmd}</pre>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 border-t pt-3">
+              <div className="text-xs font-semibold">Autonomous Runner (Polling)</div>
+              <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
+                <code className="min-w-0 break-all text-xs">{runnerCommand}</code>
+                <CopyButton value={runnerCommand} />
               </div>
-            ))}
-          </div>
-          <section className="space-y-2 rounded-md border bg-card p-3">
-            <h3 className="text-sm font-semibold">Automatic task runner &amp; local policy authorization</h3>
-            <p className="text-sm text-muted-foreground">Run the connector continuously to poll for supported assigned tasks and send heartbeats. For protected financial workflows, authorize the deployment locally first (<code>writarc-connector policy authorize --profile {profileSlug} --deployment &lt;deploymentId&gt;</code>).</p>
-            <div className="flex items-center justify-between gap-2 rounded bg-muted p-2"><code className="min-w-0 break-all text-xs">{runnerCommand}</code><CopyButton value={runnerCommand} /></div>
+            </div>
+          </section>
+
+          <section className="rounded-lg border bg-card p-4 space-y-2">
+            <div className="text-sm font-semibold">Step 5 · Optional: Financial Signer &amp; Local Policy Authorization</div>
+            <p className="text-xs text-muted-foreground">
+              Only required for protected financial workflows. Assign a verified EOA signer (in <strong>Overview &amp; Scopes</strong>) or enroll <strong>2-of-2 MPC</strong>, then authorize each deployment locally before signing:
+            </p>
+            <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
+              <code className="min-w-0 break-all text-xs">writarc-connector policy authorize --profile {profileSlug} --deployment &lt;deploymentId&gt;</code>
+              <CopyButton value={`writarc-connector policy authorize --profile ${profileSlug} --deployment <deploymentId>`} />
+            </div>
           </section>
         </TabsContent>
 
