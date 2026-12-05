@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { isAddress, recoverMessageAddress, type Hex } from 'viem';
 import { SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
+import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
 
 const createCeremonySchema = z
@@ -212,7 +213,7 @@ export class SignersController {
       : await this.prisma.signerProfile.count({ where: { workspaceId } });
     const keyEpoch = existingCount + 1;
     const ceremonyId = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + getEnv().MPC_CEREMONY_TTL_SECONDS * 1000);
 
     const created = await this.prisma.$transaction(async (tx) => {
       const profile = await tx.signerProfile.create({

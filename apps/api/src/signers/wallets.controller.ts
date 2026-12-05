@@ -15,6 +15,7 @@ import {
 import { isAddress, recoverMessageAddress, type Address, type Hex } from 'viem';
 import { z } from 'zod';
 import { SessionGuard } from '../auth/guards.js';
+import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
 
 const WALLET_PURPOSES = [
@@ -89,7 +90,7 @@ export class WalletsController {
 
     const address = parsed.address.toLowerCase();
     const nonce = crypto.randomBytes(16).toString('hex');
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + getEnv().WALLET_CHALLENGE_TTL_SECONDS * 1000);
 
     const wallet = await this.prisma.walletLink.upsert({
       where: {

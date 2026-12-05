@@ -4,10 +4,35 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Address, Hex } from 'viem';
 
+export interface ConnectorRuntimeConfig {
+  apiOrigin: string;
+  rpcUrl: string;
+  chainId: number;
+  pollIntervalMs: number;
+  reasoningTimeoutMs: number;
+  claudeBin: string;
+  codexBin: string;
+  configDir?: string;
+}
+
+export function resolveConnectorConfig(overrides: Partial<ConnectorRuntimeConfig> = {}): ConnectorRuntimeConfig {
+  return {
+    apiOrigin: (overrides.apiOrigin ?? process.env.WRITARC_API_ORIGIN ?? 'http://127.0.0.1:4000').replace(/\/$/, ''),
+    rpcUrl: overrides.rpcUrl ?? process.env.WRITARC_RPC_URL ?? 'https://sepolia.base.org',
+    chainId: Number(overrides.chainId ?? process.env.WRITARC_CHAIN_ID ?? 84532),
+    pollIntervalMs: Math.max(500, Number(overrides.pollIntervalMs ?? process.env.WRITARC_POLL_INTERVAL_MS ?? 3000)),
+    reasoningTimeoutMs: Math.max(5000, Number(overrides.reasoningTimeoutMs ?? process.env.WRITARC_REASONING_TIMEOUT_MS ?? 110_000)),
+    claudeBin: overrides.claudeBin ?? process.env.WRITARC_CLAUDE_BIN ?? 'claude',
+    codexBin: overrides.codexBin ?? process.env.WRITARC_CODEX_BIN ?? 'codex',
+    configDir: overrides.configDir ?? process.env.WRITARC_CONFIG_DIR,
+  };
+}
+
 export interface ConnectorProfile {
   profileName: string;
   apiOrigin: string;
   rpcUrl: string;
+  chainId?: number;
   agentId: string;
   installationId: string;
   mode?: 'walletless' | 'eoa';
@@ -56,6 +81,9 @@ function legacyConfigBaseDir(): string {
 }
 
 function configBaseDir(): string {
+  if (process.env.WRITARC_CONFIG_DIR) {
+    return process.env.WRITARC_CONFIG_DIR;
+  }
   return path.join(xdgBase(), 'writarc');
 }
 

@@ -26,7 +26,7 @@ export class AuthService {
     const nonce = crypto.randomBytes(16).toString('hex');
     const originUrl = new URL(env.APP_ORIGIN);
     const issuedAt = new Date();
-    const expiresAt = new Date(issuedAt.getTime() + 5 * 60 * 1000);
+    const expiresAt = new Date(issuedAt.getTime() + env.AUTH_CHALLENGE_TTL_SECONDS * 1000);
 
     const message = [
       `${originUrl.host} wants you to sign in with your Ethereum account:`,

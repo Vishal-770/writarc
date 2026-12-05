@@ -1,0 +1,5 @@
+Writarc (@writarc/mpc-participant) uses @silencelaboratories/dkls-wasm-ll-node (v1.2.0) as an external npm dependency.
+
+"@silencelaboratories/dkls-wasm-ll-node is licensed under the Silence Laboratories License Agreement, Copyright © Silence Laboratories Pte. Ltd. All Rights Reserved."
+
+Under the Silence Laboratories Non-Commercial Use License Agreement (SLL), any commercial use of @silencelaboratories/dkls-wasm-ll-node or programs combining it requires obtaining a Commercial Use License from Silence Laboratories Pte. Ltd. (info@silencelaboratories.com).

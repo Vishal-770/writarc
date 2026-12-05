@@ -20,6 +20,12 @@ const envSchema = z
       .regex(/^0x[0-9a-fA-F]{40}$/)
       .default('0x693e2b15488998243ad64255cba0e1f58bd7786c'),
     SESSION_TTL_SECONDS: z.coerce.number().int().min(60).default(28800),
+    AUTH_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(30).default(300),
+    WALLET_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(30).default(600),
+    AGENT_PAIRING_TTL_SECONDS: z.coerce.number().int().min(30).default(600),
+    AGENT_CREDENTIAL_TTL_SECONDS: z.coerce.number().int().min(60).default(2592000),
+    TASK_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).default(60),
+    MPC_CEREMONY_TTL_SECONDS: z.coerce.number().int().min(60).default(900),
     SESSION_TOKEN_PEPPER: z.string().min(32),
     PAYLOAD_ENCRYPTION_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/),
     BROADCASTER_PRIVATE_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),

@@ -1,7 +1,18 @@
 {
   "name": "@writarc/signers",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
+  "description": "Local EOA and 2-of-2 DKLs23 threshold coordinator signers for Writarc intents.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Writarc/writarc.git",
+    "directory": "packages/signers"
+  },
+  "homepage": "https://github.com/Writarc/writarc",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,12 +22,15 @@
       "types": "./dist/index.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@writarc/mpc-participant": "workspace:*",
     "@writarc/policy-ir": "workspace:*",
     "viem": "^2.23.0"
   },

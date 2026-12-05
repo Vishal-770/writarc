@@ -1,14 +1,52 @@
 #!/usr/bin/env node
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
-import { keccak256, toBytes, type Hex } from 'viem';
+import { createPublicClient, http, isAddress, keccak256, toBytes, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { baseSepolia } from 'viem/chains';
 import { GovernanceClient } from '@writarc/agent-sdk';
 import { EoaSigner } from '@writarc/signers';
-import { loadProfile, removeProfile, saveProfile } from './config.js';
+import { loadProfile, removeProfile, resolveConnectorConfig, saveProfile } from './config.js';
 import { startMcpServer } from './mcp.js';
 import { executeClaimedTask } from './tasks.js';
+
+function readCliVersion(): string {
+  try {
+    const pkgPath = new URL('../package.json', import.meta.url);
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return String(pkg.version ?? '0.1.0');
+  } catch {
+    return '0.1.0';
+  }
+}
+
+function printHelp(): void {
+  console.log(`writarc-connector v${readCliVersion()}
+
+Usage:
+  writarc-connector <command> [options]
+
+Commands:
+  pair            Pair local connector (--profile <name> --code <code> [--walletless | --with-wallet | --key-file <path>] [--api <url>] [--rpc <url>])
+  redeem          Redeem pairing handle (--profile <name> --handle <redemptionHandle>)
+  status          Show local profile and server connectivity (--profile <name>)
+  mcp             Start MCP stdio server (--profile <name>)
+  runner          Start autonomous polling runner (--profile <name> [--poll-ms <ms>])
+  doctor          Verify API connectivity and credentials (--profile <name>)
+  eoa-create      Generate encrypted local EOA keypair (--profile <name>)
+  sign-proof      Sign a wallet/signer ownership challenge (--profile <name> --message <text>)
+  policy list     List locally authorized policy commitments and allowlists (--profile <name>)
+  policy inspect  Fetch and verify deployed policy constraints (--profile <name> --deployment <id>)
+  policy authorize Authorize a deployed policy or explicit constraints locally (--profile <name> [--deployment <id> [--yes] | --policy-hash <0x...> --vault <0x...> --recipient <0x...> --token <0x...> --account <0x...>])
+  policy revoke   Revoke local policy authorization (--profile <name> [--policy-hash <0x...> | --all])
+  unpair          Remove local profile and encrypted secrets (--profile <name>)
+
+Options:
+  -h, --help      Show help
+  -v, --version   Show version`);
+}
 
 function arg(flag: string): string | undefined {
   const i = process.argv.indexOf(flag);
@@ -34,11 +72,24 @@ async function promptSecret(promptText: string): Promise<string> {
 
 async function main() {
   const cmd = process.argv[2];
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    printHelp();
+    return;
+  }
+  if (cmd === '--version' || cmd === '-v') {
+    console.log(readCliVersion());
+    return;
+  }
+  const cfg = resolveConnectorConfig({
+    apiOrigin: arg('--api'),
+    rpcUrl: arg('--rpc'),
+    pollIntervalMs: arg('--poll-ms') ? Number(arg('--poll-ms')) : undefined,
+  });
   const profileName = arg('--profile') ?? 'default';
 
   if (cmd === 'pair') {
-    const apiOrigin = (arg('--api') ?? 'http://127.0.0.1:4000').replace(/\/$/, '');
-    const rpcUrl = arg('--rpc') ?? 'https://sepolia.base.org';
+    const apiOrigin = cfg.apiOrigin;
+    const rpcUrl = cfg.rpcUrl;
     const code = arg('--code');
     if (arg('--private-key')) {
       throw new Error('Passing --private-key on command line is disabled. Use --key-file, CONNECTOR_PRIVATE_KEY, or --with-wallet.');
@@ -217,7 +268,7 @@ async function main() {
       } catch (err) {
         console.error(`[runner:${profileName}] Loop error:`, err instanceof Error ? err.message : err);
       }
-      await new Promise((r) => setTimeout(r, 3000));
+      await new Promise((r) => setTimeout(r, cfg.pollIntervalMs));
     }
   }
 
@@ -246,8 +297,9 @@ async function main() {
         ? { ...existingProfile, signerAddress: acc.address, signerScheme: 'eoa' }
         : {
             profileName,
-            apiOrigin: (arg('--api') ?? 'http://127.0.0.1:4000').replace(/\/$/, ''),
-            rpcUrl: arg('--rpc') ?? 'https://sepolia.base.org',
+            apiOrigin: cfg.apiOrigin,
+            rpcUrl: cfg.rpcUrl,
+            chainId: cfg.chainId,
             agentId: '',
             installationId: '',
             mode: 'eoa',
@@ -278,13 +330,144 @@ async function main() {
     return;
   }
 
+  if (cmd === 'policy') {
+    const sub = process.argv[3];
+    const { profile, secrets } = loadProfile(profileName);
+    const uniq = (xs: string[]) => Array.from(new Set(xs.map((x) => x.toLowerCase())));
+
+    if (sub === 'list') {
+      console.log(
+        JSON.stringify(
+          {
+            profileName,
+            trustedPolicyHashes: profile.trustedPolicyHashes ?? [],
+            trustedVaultAddresses: profile.trustedVaultAddresses ?? [],
+            allowedRecipients: profile.allowedRecipients ?? [],
+            allowedTokens: profile.allowedTokens ?? [],
+            allowedNativeAccounts: profile.allowedNativeAccounts ?? [],
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    if (sub === 'inspect' || sub === 'authorize') {
+      const deploymentId = arg('--deployment');
+      let policyHash = arg('--policy-hash');
+      let vault = arg('--vault');
+      let account = arg('--account');
+      let recipients = arg('--recipient') ? [arg('--recipient')!] : [];
+      let tokens = arg('--token') ? [arg('--token')!] : [];
+      let onChainVerified = false;
+
+      if (deploymentId) {
+        const client = new GovernanceClient({ apiOrigin: profile.apiOrigin, getToken: () => secrets.apiToken });
+        const wf = await client.inspectWorkflow(deploymentId);
+        policyHash = wf.policyHash;
+        vault = wf.vaultAddress;
+        account = wf.account;
+        const actions: any[] = wf.policy?.actions ?? [];
+        recipients = actions.map((a) => a.recipient).filter((v) => isAddress(v));
+        tokens = actions.map((a) => a.token).filter((v) => isAddress(v));
+        if (profile.rpcUrl && vault && isAddress(vault)) {
+          try {
+            const pc = createPublicClient({ chain: baseSepolia, transport: http(profile.rpcUrl) });
+            const code = await pc.getCode({ address: vault as Address });
+            onChainVerified = Boolean(code && code !== '0x');
+          } catch {
+            onChainVerified = false;
+          }
+        }
+      }
+
+      const summary = {
+        deploymentId: deploymentId ?? null,
+        policyHash,
+        vaultAddress: vault,
+        account,
+        recipients,
+        tokens,
+        onChainVaultDeployed: onChainVerified,
+      };
+      console.log(JSON.stringify(summary, null, 2));
+      if (sub === 'inspect') return;
+
+      if (!policyHash || !vault || !isAddress(vault) || recipients.length === 0 || tokens.length === 0) {
+        throw new Error('Missing required policy authorization fields (--deployment or --policy-hash, --vault, --recipient, --token)');
+      }
+      if (!process.argv.includes('--yes')) {
+        if (!process.stdin.isTTY) {
+          throw new Error('Pass --yes after inspecting constraints to confirm local policy authorization in non-interactive mode');
+        }
+        const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+        const ans = await new Promise<string>((r) => rl.question('Authorize these local policy constraints? (yes/no): ', r));
+        rl.close();
+        if (ans.trim().toLowerCase() !== 'yes') {
+          throw new Error('Authorization cancelled');
+        }
+      }
+
+      saveProfile(
+        {
+          ...profile,
+          trustedPolicyHashes: uniq([...(profile.trustedPolicyHashes ?? []), policyHash]),
+          trustedVaultAddresses: uniq([...(profile.trustedVaultAddresses ?? []), vault]) as Address[],
+          allowedRecipients: uniq([...(profile.allowedRecipients ?? []), ...recipients]) as Address[],
+          allowedTokens: uniq([...(profile.allowedTokens ?? []), ...tokens]) as Address[],
+          allowedNativeAccounts: account && isAddress(account)
+            ? (uniq([...(profile.allowedNativeAccounts ?? []), account]) as Address[])
+            : profile.allowedNativeAccounts,
+        },
+        secrets
+      );
+      console.log(`Authorized policy ${policyHash} in local profile "${profileName}".`);
+      return;
+    }
+
+    if (sub === 'revoke') {
+      const targetHash = arg('--policy-hash')?.toLowerCase();
+      if (process.argv.includes('--all')) {
+        saveProfile(
+          {
+            ...profile,
+            trustedPolicyHashes: [],
+            trustedVaultAddresses: [],
+            allowedRecipients: [],
+            allowedTokens: [],
+            allowedNativeAccounts: [],
+          },
+          secrets
+        );
+        console.log(`Cleared all local policy authorizations on "${profileName}".`);
+        return;
+      }
+      if (!targetHash) {
+        throw new Error('Specify --policy-hash <0x...> or --all');
+      }
+      saveProfile(
+        {
+          ...profile,
+          trustedPolicyHashes: (profile.trustedPolicyHashes ?? []).filter((h) => h.toLowerCase() !== targetHash),
+        },
+        secrets
+      );
+      console.log(`Revoked policy ${targetHash} on "${profileName}".`);
+      return;
+    }
+
+    console.error('Usage: policy <list|inspect|authorize|revoke> --profile <name> ...');
+    process.exit(1);
+  }
+
   if (cmd === 'unpair') {
     removeProfile(profileName);
     console.log(`Removed local profile "${profileName}"`);
     return;
   }
 
-  console.error('Commands: pair, redeem, status, mcp, runner, doctor, eoa-create, sign-proof, unpair');
+  console.error('Commands: pair, redeem, status, mcp, runner, doctor, eoa-create, sign-proof, policy, unpair');
   process.exit(1);
 }
 

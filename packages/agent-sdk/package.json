@@ -1,7 +1,18 @@
 {
   "name": "@writarc/agent-sdk",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
+  "description": "TypeScript SDK for connecting external agents and custom runners to Writarc governed workflows.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Writarc/writarc.git",
+    "directory": "packages/agent-sdk"
+  },
+  "homepage": "https://github.com/Writarc/writarc",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,12 +22,13 @@
       "types": "./dist/index.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@writarc/policy-ir": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

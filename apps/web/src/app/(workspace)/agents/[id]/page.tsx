@@ -205,15 +205,21 @@ export default function AgentDetailPage() {
 
   const { agent, signerProfile, allowedScopes } = data;
   const profileSlug = agentId.slice(0, 8);
-  const connectorCmd = `node packages/agent-connector/dist/cli.js mcp --profile ${profileSlug}`;
+  const apiOrigin =
+    process.env.NEXT_PUBLIC_API_ORIGIN ||
+    (typeof window !== 'undefined' ? window.location.origin : '');
+  const peer0Url = process.env.NEXT_PUBLIC_MPC_PEER0_URL || 'http://127.0.0.1:4210';
+  const peer1Url = process.env.NEXT_PUBLIC_MPC_PEER1_URL || 'http://127.0.0.1:4211';
+  const connectorCmd = `writarc-connector mcp --profile ${profileSlug}`;
   const isWalletless = !agent.intentAddress && !agent.nativeAddress;
+  const apiFlag = apiOrigin ? ` --api ${apiOrigin}` : '';
   const pairCommand =
     pairing &&
-    `node packages/agent-connector/dist/cli.js pair --profile ${profileSlug} --code ${pairing.pairingCode}${isWalletless ? ' --walletless' : ' --with-wallet'}`;
-  const redeemCommand = `node packages/agent-connector/dist/cli.js redeem --profile ${profileSlug} --handle '<redemptionHandle>'`;
-  const runnerCommand = `node packages/agent-connector/dist/cli.js runner --profile ${profileSlug}`;
+    `writarc-connector pair --profile ${profileSlug} --code ${pairing.pairingCode}${isWalletless ? ' --walletless' : ' --with-wallet'}${apiFlag}`;
+  const redeemCommand = `writarc-connector redeem --profile ${profileSlug} --handle '<redemptionHandle>'`;
+  const runnerCommand = `writarc-connector runner --profile ${profileSlug}`;
   const ceremony = signerDetail?.ceremonies?.find((entry) => entry.id === signerProfile?.ceremonyId);
-  const keygenCommand = signerProfile && `node packages/mpc-participant/dist/cli.js keygen --ceremony ${signerProfile.ceremonyId} --peer0 http://127.0.0.1:4210 --peer1 http://127.0.0.1:4211`;
+  const keygenCommand = signerProfile && `writarc-mpc keygen --ceremony ${signerProfile.ceremonyId} --peer0 ${peer0Url} --peer1 ${peer1Url}`;
   const challengeMessage =
     signerDetail?.challengeMessage ??
     (signerProfile?.ceremonyId && signerProfile?.publicAddress
@@ -221,7 +227,7 @@ export default function AgentDetailPage() {
       : '');
   const signChallengeCommand =
     signerProfile &&
-    `node packages/mpc-participant/dist/cli.js sign-challenge --ceremony ${signerProfile.ceremonyId} --profile ${signerProfile.id} --address ${signerProfile.publicAddress} --peer0 http://127.0.0.1:4210 --peer1 http://127.0.0.1:4211`;
+    `writarc-mpc sign-challenge --ceremony ${signerProfile.ceremonyId} --profile ${signerProfile.id} --address ${signerProfile.publicAddress} --peer0 ${peer0Url} --peer1 ${peer1Url}`;
 
   async function changeSigner(action: 'create' | 'record' | 'confirm' | 'revoke') {
     if (busy) return;
@@ -414,7 +420,7 @@ export default function AgentDetailPage() {
               },
               {
                 title: 'Codex CLI (~/.codex/config.toml)',
-                cmd: `[mcp_servers.writarc_agent]\ncommand = "node"\nargs = ["packages/agent-connector/dist/cli.js", "mcp", "--profile", "${profileSlug}"]`,
+                cmd: `[mcp_servers.writarc_agent]\ncommand = "writarc-connector"\nargs = ["mcp", "--profile", "${profileSlug}"]`,
               },
               {
                 title: 'Antigravity (mcp_config.json)',
@@ -422,8 +428,8 @@ export default function AgentDetailPage() {
                   {
                     mcpServers: {
                       writarc: {
-                        command: 'node',
-                        args: ['packages/agent-connector/dist/cli.js', 'mcp', '--profile', profileSlug],
+                        command: 'writarc-connector',
+                        args: ['mcp', '--profile', profileSlug],
                       },
                     },
                   },

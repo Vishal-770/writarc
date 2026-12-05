@@ -23,7 +23,7 @@ import { GovernanceClient } from '@writarc/agent-sdk';
 import { createRequest } from '@writarc/bloxchain-adapter';
 import { validateRestrictedSchema, type Json } from '@writarc/policy-ir';
 import { EoaSigner, ThresholdECDSASigner, type IntentSigner } from '@writarc/signers';
-import type { ConnectorProfile, ConnectorSecrets } from './config.js';
+import { resolveConnectorConfig, type ConnectorProfile, type ConnectorSecrets } from './config.js';
 
 export interface ReasoningAdapter {
   evaluate(
@@ -65,7 +65,11 @@ function buildReasoningPrompt(task: { taskId: string; kind: string; instructions
 function parseJsonObjectOutput(raw: string): Record<string, unknown> {
   const parsedEnvelope = JSON.parse(raw);
   if (parsedEnvelope?.is_error === true) {
-    throw new Error(`PROVIDER_ERROR: ${String(parsedEnvelope?.result ?? 'Unknown provider error').slice(0, 300)}`);
+    const msg = String(parsedEnvelope?.result ?? 'Unknown provider error').slice(0, 300);
+    if (/authenticate|oauth|login|unauthorized|api key/i.test(msg)) {
+      throw new Error(`PROVIDER_AUTH_REQUIRED: ${msg}`);
+    }
+    throw new Error(`PROVIDER_ERROR: ${msg}`);
   }
   const candidate = parsedEnvelope?.structured_output ?? parsedEnvelope?.result ?? parsedEnvelope;
   const obj = typeof candidate === 'string' ? JSON.parse(candidate) : candidate;
@@ -79,6 +83,7 @@ export async function runClaudeCodeReasoning(
   task: { taskId: string; kind: string; instructions: string; input: unknown; outputSchema?: unknown },
   signal: AbortSignal
 ): Promise<Record<string, unknown>> {
+  const cfg = resolveConnectorConfig();
   const prompt = buildReasoningPrompt(task);
   const args = ['-p', '--output-format', 'json'];
   if (task.outputSchema) {
@@ -90,7 +95,7 @@ export async function runClaudeCodeReasoning(
   const sandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'writarc-claude-'));
   try {
     const stdout = await new Promise<string>((resolve, reject) => {
-      const child = spawn('claude', args, {
+      const child = spawn(cfg.claudeBin, args, {
         cwd: sandboxDir,
         shell: false,
         env: buildScrubbedEnv(),
@@ -114,9 +119,13 @@ export async function runClaudeCodeReasoning(
       child.stderr.on('data', (d) => {
         err += d.toString('utf8');
       });
-      child.on('error', (e) => {
+      child.on('error', (e: NodeJS.ErrnoException) => {
         signal.removeEventListener('abort', onAbort);
-        reject(e);
+        if (e.code === 'ENOENT') {
+          reject(new Error(`PROVIDER_NOT_FOUND: Claude CLI "${cfg.claudeBin}" not found on PATH (or set WRITARC_CLAUDE_BIN)`));
+        } else {
+          reject(e);
+        }
       });
       child.on('close', (code) => {
         signal.removeEventListener('abort', onAbort);
@@ -139,6 +148,7 @@ export async function runCodexReasoning(
   task: { taskId: string; kind: string; instructions: string; input: unknown; outputSchema?: unknown },
   signal: AbortSignal
 ): Promise<Record<string, unknown>> {
+  const cfg = resolveConnectorConfig();
   const prompt = buildReasoningPrompt(task);
   const sandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'writarc-codex-'));
   const outputPath = path.join(sandboxDir, 'result.json');
@@ -153,7 +163,7 @@ export async function runCodexReasoning(
 
   try {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn('codex', args, {
+      const child = spawn(cfg.codexBin, args, {
         cwd: sandboxDir,
         shell: false,
         env: buildScrubbedEnv(),
@@ -172,9 +182,13 @@ export async function runCodexReasoning(
       child.stderr.on('data', (d) => {
         err += d.toString('utf8');
       });
-      child.on('error', (e) => {
+      child.on('error', (e: NodeJS.ErrnoException) => {
         signal.removeEventListener('abort', onAbort);
-        reject(e);
+        if (e.code === 'ENOENT') {
+          reject(new Error(`PROVIDER_NOT_FOUND: Codex CLI "${cfg.codexBin}" not found on PATH (or set WRITARC_CODEX_BIN)`));
+        } else {
+          reject(e);
+        }
       });
       child.on('close', (code) => {
         signal.removeEventListener('abort', onAbort);
@@ -319,8 +333,9 @@ export async function executeClaimedTask(
 ) {
   if (task.kind === 'EXECUTE_AGENT_TASK' || task.kind === 'PROPOSE_ACTION') {
     const inp = task.input ?? {};
+    const cfg = resolveConnectorConfig();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 110_000);
+    const timer = setTimeout(() => controller.abort(), cfg.reasoningTimeoutMs);
     try {
       let adapter = reasoningAdapter;
       if (!adapter && profile.provider === 'CLAUDE_CODE') {
@@ -372,7 +387,8 @@ export async function executeClaimedTask(
   if (task.kind === 'SIGN_INTENT') {
     const inp = task.input;
     const nowSec = BigInt(Math.floor(Date.now() / 1000));
-    if (Number(inp?.chainId) !== 84532) {
+    const expectedChainId = profile.chainId ?? resolveConnectorConfig().chainId;
+    if (Number(inp?.chainId) !== expectedChainId) {
       throw new Error(`SIGNING_ORACLE_REJECTED: Unsupported chainId ${inp?.chainId}`);
     }
     if (
@@ -434,7 +450,8 @@ export async function executeClaimedTask(
     const dec = riskDecision;
     const inp = task.input;
     const nowSec = BigInt(Math.floor(Date.now() / 1000));
-    if (Number(inp?.chainId) !== 84532 || !isAddress(inp?.vaultAddress) || !/^0x[0-9a-fA-F]{64}$/.test(String(inp?.intentHash ?? ''))) {
+    const expectedChainId = profile.chainId ?? resolveConnectorConfig().chainId;
+    if (Number(inp?.chainId) !== expectedChainId || !isAddress(inp?.vaultAddress) || !/^0x[0-9a-fA-F]{64}$/.test(String(inp?.intentHash ?? ''))) {
       throw new Error('SIGNING_ORACLE_REJECTED: Invalid chainId, vaultAddress, or intentHash for risk evaluation');
     }
     if (BigInt(inp.deadline) <= nowSec) {

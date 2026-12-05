@@ -10,8 +10,44 @@ function arg(flag: string): string | undefined {
   return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : undefined;
 }
 
+function readCliVersion(): string {
+  try {
+    const pkgPath = new URL('../package.json', import.meta.url);
+    return String(JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version ?? '0.1.0');
+  } catch {
+    return '0.1.0';
+  }
+}
+
+function printHelp(): void {
+  console.log(`writarc-mpc v${readCliVersion()}
+
+Usage:
+  writarc-mpc <serve|keygen|sign-challenge> [options]
+
+Commands:
+  serve           Start an independent 2-of-2 DKLs23 participant HTTP server
+                  (--party 0|1 --port <port> [--host 127.0.0.1] [--storage <dir>] [--session-ttl-ms <ms>])
+  keygen          Run distributed keygen across two participant endpoints
+                  (--ceremony <id> [--key-id <keyId>] [--peer0 <url>] [--peer1 <url>])
+  sign-challenge  Jointly sign a ceremony verification challenge
+                  (--ceremony <id> --profile <profileId> --address <0x...> [--peer0 <url>] [--peer1 <url>])
+
+Options:
+  -h, --help      Show help
+  -v, --version   Show version`);
+}
+
 async function main() {
   const cmd = process.argv[2];
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    printHelp();
+    return;
+  }
+  if (cmd === '--version' || cmd === '-v') {
+    console.log(readCliVersion());
+    return;
+  }
   const isProd = process.env.NODE_ENV === 'production';
 
   if (cmd === 'serve') {
@@ -19,10 +55,14 @@ async function main() {
     const host = arg('--host') ?? process.env.MPC_HOST ?? '127.0.0.1';
     const port = Number(arg('--port') ?? process.env.MPC_PORT ?? (partyId === 0 ? '4100' : '4101'));
     const legacyDir = path.join(os.homedir(), '.config', 'governed-workflows', 'mpc', `party-${partyId}`);
-    const defaultDir = fs.existsSync(legacyDir)
-      ? legacyDir
-      : path.join(os.homedir(), '.config', 'writarc', 'mpc', `party-${partyId}`);
+    const defaultDir =
+      process.env.WRITARC_MPC_CONFIG_DIR
+        ? path.join(process.env.WRITARC_MPC_CONFIG_DIR, `party-${partyId}`)
+        : fs.existsSync(legacyDir)
+          ? legacyDir
+          : path.join(os.homedir(), '.config', 'writarc', 'mpc', `party-${partyId}`);
     const storageDir = arg('--storage') ?? process.env.MPC_STORAGE_DIR ?? defaultDir;
+    const sessionTtlMs = Number(arg('--session-ttl-ms') ?? process.env.MPC_SESSION_TTL_MS ?? 300_000);
     const shareSecret = arg('--share-secret') ?? process.env.MPC_SHARE_SECRET ?? (isProd ? '' : 'dev-share-secret');
     const hmacSecret = arg('--hmac-secret') ?? process.env.MPC_HMAC_SECRET ?? (isProd ? '' : 'dev-hmac-secret');
 
@@ -62,6 +102,7 @@ async function main() {
       storageDir,
       shareSecret,
       hmacSecret,
+      sessionTtlMs,
       requireTypedIntent,
       onSignConsent: async ({ sessionId, digest, context }) => {
         if ((context as any)?.ceremonyProof) {

@@ -228,7 +228,7 @@ export class AgentsController {
     await this.assertMember(agent.workspaceId, req.user.id, true);
 
     const rawCode = `pair_${crypto.randomBytes(24).toString('hex')}`;
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + getEnv().AGENT_PAIRING_TTL_SECONDS * 1000);
     const pairing = await this.prisma.agentPairing.create({
       data: {
         agentId: agent.id,
@@ -564,7 +564,7 @@ export class AgentsController {
           installationId: pairing.candidateInstallationId!,
           tokenHash: sha256Hex(rawToken),
           scopes,
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          expiresAt: new Date(Date.now() + getEnv().AGENT_CREDENTIAL_TTL_SECONDS * 1000),
         },
       });
     });
@@ -703,7 +703,7 @@ export class AgentsController {
           installationId: activeInst.id,
           tokenHash: sha256Hex(rawToken),
           scopes,
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          expiresAt: new Date(Date.now() + getEnv().AGENT_CREDENTIAL_TTL_SECONDS * 1000),
         },
       });
     });
@@ -961,7 +961,8 @@ export class AgentsController {
     const now = new Date();
     const maxConcurrent = Math.max(1, Number((req.agentProfile?.config as any)?.maxConcurrentTasks ?? 1));
     const attemptToken = crypto.randomBytes(24).toString('hex');
-    const leaseUntil = new Date(now.getTime() + 60_000);
+    const leaseTtlMs = getEnv().TASK_LEASE_TTL_SECONDS * 1000;
+    const leaseUntil = new Date(now.getTime() + leaseTtlMs);
 
     const nextGen = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM agents WHERE id = ${req.agent.id}::uuid FOR UPDATE`;
@@ -1040,7 +1041,7 @@ export class AgentsController {
     if (task.attemptTokenHash !== sha256Hex(body.attemptToken)) {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Invalid attempt token' });
     }
-    const nextLease = new Date(Math.min(Date.now() + 60_000, task.deadline.getTime()));
+    const nextLease = new Date(Math.min(Date.now() + getEnv().TASK_LEASE_TTL_SECONDS * 1000, task.deadline.getTime()));
     await this.prisma.agentTask.update({ where: { id }, data: { leaseUntil: nextLease } });
     return { ok: true, leaseUntil: nextLease.toISOString() };
   }

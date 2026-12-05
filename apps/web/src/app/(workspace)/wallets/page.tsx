@@ -408,7 +408,7 @@ export default function WalletsPage() {
                       </div>
                     )}
                     <p className="text-[11px] text-muted-foreground font-mono">
-                      Run locally: node packages/agent-connector/dist/cli.js sign-proof --profile &lt;name&gt; --message &quot;...&quot;
+                      Run locally: writarc-connector sign-proof --profile &lt;name&gt; --message &quot;...&quot;
                     </p>
                     <DialogFooter>
                       <Button type="button" variant="outline" onClick={() => setEoaChallenge(null)}>Back</Button>

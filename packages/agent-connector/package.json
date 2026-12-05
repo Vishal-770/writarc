@@ -1,7 +1,18 @@
 {
   "name": "@writarc/agent-connector",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
+  "description": "Local MCP server, autonomous runner, encrypted keystore, and signing-oracle CLI for Writarc agents.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Writarc/writarc.git",
+    "directory": "packages/agent-connector"
+  },
+  "homepage": "https://github.com/Writarc/writarc",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,6 +25,10 @@
       "types": "./dist/index.d.ts"
     }
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"
