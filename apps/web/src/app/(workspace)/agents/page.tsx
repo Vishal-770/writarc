@@ -211,30 +211,53 @@ export default function AgentsPage() {
         </Alert>
       )}
 
-      {pairingInfo && (
-        <Alert>
-          <Terminal className="h-4 w-4" />
-          <AlertTitle className="flex items-center justify-between">
-            <span>One-Time Pairing Code</span>
-            <CopyButton value={pairingInfo.pairingCode} label="Copied pairing code" />
-          </AlertTitle>
-          <AlertDescription className="mt-2 space-y-2">
-            <div className="rounded bg-muted px-3 py-2 font-mono text-xs break-all">
-              node packages/agent-connector/dist/cli.js pair --profile {pairingInfo.agentId.slice(0, 8)} --code{' '}
-              {pairingInfo.pairingCode}
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">
-                After running pair locally, click Confirm Pairing before redeeming your credential.
-              </span>
-              <Button size="sm" onClick={() => confirmPairing(pairingInfo.agentId, pairingInfo.pairingId)}>
-                <Check className="mr-1.5 h-3.5 w-3.5" />
-                Confirm Pairing
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
+      {pairingInfo && (() => {
+        const pairedAgent = agents.find((a) => a.id === pairingInfo.agentId);
+        const isWalletless = !pairedAgent?.intentAddress && !pairedAgent?.nativeAddress;
+        const slug = pairingInfo.agentId.slice(0, 8);
+        const apiOrigin =
+          process.env.NEXT_PUBLIC_API_ORIGIN ||
+          (typeof window !== 'undefined'
+            ? window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+              ? `${window.location.protocol}//${window.location.hostname}:4000`
+              : window.location.origin
+            : '');
+        const fullPairCmd = `writarc-connector pair --profile ${slug} --code ${pairingInfo.pairingCode}${isWalletless ? ' --walletless' : ' --with-wallet'}${apiOrigin ? ` --api ${apiOrigin}` : ''}`;
+        const fullRedeemCmd = `writarc-connector redeem --profile ${slug} --handle '<redemptionHandle>'`;
+        return (
+          <Alert>
+            <Terminal className="h-4 w-4" />
+            <AlertTitle className="flex items-center justify-between">
+              <span>Step-by-Step Pairing ({pairedAgent?.name ?? slug})</span>
+              <Link href={`/agents/${pairingInfo.agentId}?tab=mcp`} className="text-xs font-medium text-primary-text hover:underline">
+                Open Connect &amp; Run →
+              </Link>
+            </AlertTitle>
+            <AlertDescription className="mt-2 space-y-2.5">
+              <div className="text-xs text-muted-foreground">
+                1. Install once: <code>npm install -g @writarc/agent-connector@0.1.0</code>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded bg-muted px-3 py-2 font-mono text-xs break-all">
+                <span>2. {fullPairCmd}</span>
+                <CopyButton value={fullPairCmd} label="Copied pair command" />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  3. Click <strong>Confirm Pairing</strong>, then run <code>redeem</code>:
+                </span>
+                <Button size="sm" onClick={() => confirmPairing(pairingInfo.agentId, pairingInfo.pairingId)}>
+                  <Check className="mr-1.5 h-3.5 w-3.5" />
+                  Confirm Pairing
+                </Button>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded bg-muted px-3 py-2 font-mono text-xs break-all">
+                <span>4. {fullRedeemCmd}</span>
+                <CopyButton value={fullRedeemCmd} label="Copied redeem command" />
+              </div>
+            </AlertDescription>
+          </Alert>
+        );
+      })()}
 
       {agents.length === 0 ? (
         <EmptyState

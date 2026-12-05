@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 
 const repository = 'https://github.com/Vishal-770/writarc';
 const documentation = `${repository}/blob/main/README.md`;
-const connectorCommand = 'node packages/agent-connector/dist/cli.js mcp --profile default';
+const connectorCommand = 'writarc-connector mcp --profile default';
 const capabilities = [
   { title: 'Compile', description: 'Turn a workflow into an execution plan and a policy hash you can inspect.' },
   { title: 'Approve', description: 'Separate the proposer, risk reviewer, and human approver before settlement.' },
@@ -97,7 +97,7 @@ export default function LandingPage() {
           </div>
           <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
             <div className="flex items-center justify-between border-b px-4 py-2.5"><span className="text-sm font-medium">Local MCP connector</span><CopyButton value={connectorCommand} /></div>
-            <pre className="overflow-auto border-b p-4 sm:p-6"><code className="font-mono text-xs leading-loose sm:text-sm"><span className="text-primary-text">node</span> packages/agent-connector/dist/cli.js{' \\'}{'\n'}  <span className="text-primary-text">mcp</span> --profile default</code></pre>
+            <pre className="overflow-auto border-b p-4 sm:p-6"><code className="font-mono text-xs leading-loose sm:text-sm"><span className="text-primary-text">writarc-connector</span> mcp --profile default</code></pre>
             <div className="grid gap-px bg-border sm:grid-cols-2">
               <a href={`${repository}/tree/main/docs/providers`} className="flex items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted">MCP connector guide <ArrowUpRight className="size-4 text-primary-text" /></a>
               <a href={`${repository}/blob/main/examples/custom-agent-runner.ts`} className="flex items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted">Custom runner example <ArrowUpRight className="size-4 text-primary-text" /></a>
