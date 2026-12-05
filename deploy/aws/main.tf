@@ -59,6 +59,14 @@ resource "aws_security_group" "writarc_api" {
   }
 
   ingress {
+    description = "Writarc MPC participants (party 0 & party 1)"
+    from_port   = 4210
+    to_port     = 4211
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
     description = "HTTP (Caddy)"
     from_port   = 80
     to_port     = 80

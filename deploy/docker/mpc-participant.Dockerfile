@@ -22,6 +22,7 @@ COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/policy-ir/package.json ./packages/policy-ir/
 COPY --from=builder /app/packages/policy-ir/dist ./packages/policy-ir/dist
+COPY --from=builder /app/packages/policy-ir/node_modules ./packages/policy-ir/node_modules
 COPY --from=builder /app/packages/mpc-participant/package.json ./packages/mpc-participant/
 COPY --from=builder /app/packages/mpc-participant/NOTICE ./packages/mpc-participant/NOTICE
 COPY --from=builder /app/packages/mpc-participant/dist ./packages/mpc-participant/dist
