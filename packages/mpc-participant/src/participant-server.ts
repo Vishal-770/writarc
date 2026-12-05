@@ -112,7 +112,7 @@ export async function startParticipantServer(opts: ParticipantServerOptions): Pr
       const body = rawBody ? JSON.parse(rawBody) : {};
       const url = req.url ?? '/';
 
-      if (url === '/health') {
+      if (url === '/health' || url === '/health/live') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: true, partyId: opts.partyId }));
         return;

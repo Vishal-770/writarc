@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import crypto from 'node:crypto';
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ZodError } from 'zod';
 import { AppModule } from './app.module.js';
@@ -8,6 +8,9 @@ import { getEnv } from './env.js';
 
 @Catch()
 class ApiErrorFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ApiErrorFilter.name);
+  constructor(private readonly isProd: boolean) {}
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse();
@@ -39,12 +42,12 @@ class ApiErrorFilter implements ExceptionFilter {
       return;
     }
 
-    const msg = exception instanceof Error ? exception.message : 'Internal server error';
-    console.error(`[${requestId}]`, exception);
+    const rawMsg = exception instanceof Error ? exception.message : 'Internal server error';
+    this.logger.error(`[${requestId}] ${rawMsg}`, exception instanceof Error ? exception.stack : undefined);
     res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       error: {
         code: 'INTERNAL_ERROR',
-        message: msg,
+        message: this.isProd ? 'Internal server error' : rawMsg,
         requestId,
       },
     });
@@ -53,15 +56,34 @@ class ApiErrorFilter implements ExceptionFilter {
 
 async function bootstrap() {
   const env = getEnv();
-  const app = await NestFactory.create(AppModule);
+  const logger = new Logger('Bootstrap');
+  const app = await NestFactory.create(AppModule, {
+    logger: env.LOG_LEVEL === 'verbose' ? ['log', 'error', 'warn', 'debug', 'verbose'] : [env.LOG_LEVEL, 'error', 'warn'],
+  });
+  app.enableShutdownHooks();
+  if (env.TRUST_PROXY) {
+    app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  }
   app.setGlobalPrefix('v1');
+  const allowedOrigins = env.CORS_ORIGINS
+    ? env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+    : [env.APP_ORIGIN];
   app.enableCors({
-    origin: env.APP_ORIGIN,
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
     credentials: true,
   });
-  app.useGlobalFilters(new ApiErrorFilter());
+  app.useGlobalFilters(new ApiErrorFilter(env.NODE_ENV === 'production'));
+
+  const shutdown = async (signal: string) => {
+    logger.log(`Received ${signal}, shutting down gracefully...`);
+    await app.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+
   await app.listen(env.API_PORT, env.API_HOST);
-  console.log(`API listening on http://${env.API_HOST}:${env.API_PORT}/v1`);
+  logger.log(`API listening on http://${env.API_HOST}:${env.API_PORT}/v1 (chainId=${env.CHAIN_ID})`);
 }
 
 bootstrap();

@@ -11,13 +11,29 @@ function arg(flag: string): string | undefined {
 
 async function main() {
   const cmd = process.argv[2];
+  const isProd = process.env.NODE_ENV === 'production';
+
   if (cmd === 'serve') {
-    const partyId = Number(arg('--party') ?? '0') as 0 | 1;
-    const port = Number(arg('--port') ?? (partyId === 0 ? '4100' : '4101'));
+    const partyId = Number(arg('--party') ?? process.env.MPC_PARTY_ID ?? '0') as 0 | 1;
+    const host = arg('--host') ?? process.env.MPC_HOST ?? '127.0.0.1';
+    const port = Number(arg('--port') ?? process.env.MPC_PORT ?? (partyId === 0 ? '4100' : '4101'));
     const storageDir =
-      arg('--storage') ?? path.join(os.homedir(), '.config', 'governed-workflows', 'mpc', `party-${partyId}`);
-    const shareSecret = arg('--share-secret') ?? process.env.MPC_SHARE_SECRET ?? 'dev-share-secret';
-    const hmacSecret = arg('--hmac-secret') ?? process.env.MPC_HMAC_SECRET ?? 'dev-hmac-secret';
+      arg('--storage') ??
+      process.env.MPC_STORAGE_DIR ??
+      path.join(os.homedir(), '.config', 'governed-workflows', 'mpc', `party-${partyId}`);
+    const shareSecret = arg('--share-secret') ?? process.env.MPC_SHARE_SECRET ?? (isProd ? '' : 'dev-share-secret');
+    const hmacSecret = arg('--hmac-secret') ?? process.env.MPC_HMAC_SECRET ?? (isProd ? '' : 'dev-hmac-secret');
+
+    if (
+      isProd &&
+      (!shareSecret ||
+        !hmacSecret ||
+        shareSecret.startsWith('dev-') ||
+        hmacSecret.startsWith('dev-'))
+    ) {
+      throw new Error('MPC_SHARE_SECRET and MPC_HMAC_SECRET must be set to non-development secrets in production');
+    }
+
     const requireTypedIntent = !process.argv.includes('--allow-raw-digest');
     const maxAmountStr = arg('--max-amount') ?? process.env.MPC_MAX_AMOUNT;
     const allowedRecipientsRaw = arg('--allowed-recipients') ?? process.env.MPC_ALLOWED_RECIPIENTS;
@@ -27,6 +43,7 @@ async function main() {
 
     const srv = await startParticipantServer({
       partyId,
+      host,
       port,
       storageDir,
       shareSecret,
@@ -50,22 +67,24 @@ async function main() {
       },
     });
     console.log(JSON.stringify({ ready: true, partyId, url: srv.url }));
-    process.on('SIGTERM', async () => {
+    const shutdown = async () => {
       await srv.close();
       process.exit(0);
-    });
+    };
+    process.on('SIGTERM', () => void shutdown());
+    process.on('SIGINT', () => void shutdown());
     return;
   }
 
   if (cmd === 'keygen') {
     const ceremonyId = arg('--ceremony');
     const keyId = arg('--key-id') ?? ceremonyId;
-    const peer0Url = arg('--peer0') ?? 'http://127.0.0.1:4210';
-    const peer1Url = arg('--peer1') ?? 'http://127.0.0.1:4211';
-    const hmac0 = arg('--hmac0') ?? process.env.MPC_HMAC_SECRET_0 ?? process.env.MPC_HMAC_SECRET ?? 'dev-hmac-secret';
-    const hmac1 = arg('--hmac1') ?? process.env.MPC_HMAC_SECRET_1 ?? process.env.MPC_HMAC_SECRET ?? 'dev-hmac-secret';
-    if (!ceremonyId || !keyId) {
-      console.error('Usage: cli.js keygen --ceremony <id> [--key-id <keyId>] [--peer0 http://127.0.0.1:4210] [--peer1 http://127.0.0.1:4211]');
+    const peer0Url = arg('--peer0') ?? process.env.MPC_PEER0_URL ?? 'http://127.0.0.1:4210';
+    const peer1Url = arg('--peer1') ?? process.env.MPC_PEER1_URL ?? 'http://127.0.0.1:4211';
+    const hmac0 = arg('--hmac0') ?? process.env.MPC_HMAC_SECRET_0 ?? process.env.MPC_HMAC_SECRET ?? (isProd ? '' : 'dev-hmac-secret');
+    const hmac1 = arg('--hmac1') ?? process.env.MPC_HMAC_SECRET_1 ?? process.env.MPC_HMAC_SECRET ?? (isProd ? '' : 'dev-hmac-secret');
+    if (!ceremonyId || !keyId || !hmac0 || !hmac1) {
+      console.error('Usage: cli.js keygen --ceremony <id> [--key-id <keyId>] [--peer0 <url>] [--peer1 <url>]');
       process.exit(1);
     }
     const res = await runDistributedKeygen({ ceremonyId, keyId, peer0Url, peer1Url, hmac0, hmac1 });

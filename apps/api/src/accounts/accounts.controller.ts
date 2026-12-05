@@ -181,7 +181,7 @@ export class AccountsController {
     if (!account) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Account not found' });
     await this.assertMember(account.workspaceId, req.user.id);
 
-    const tokenAddr = (process.env.TEST_TOKEN_ADDRESS ?? '0x693e2b15488998243ad64255cba0e1f58bd7786c') as Address;
+    const tokenAddr = getEnv().TEST_TOKEN_ADDRESS as Address;
     const [snap, ethBalance, tokenBalance, deployments] = await Promise.all([
       inspectAccount(
         this.chain.publicClient,

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import nodemailer from 'nodemailer';
+import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
 
 export type NotificationEventType =
@@ -15,25 +16,25 @@ export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
   isGmailEnabled(): boolean {
-    return (
-      process.env.GMAIL_ENABLED === 'true' &&
-      Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
-    );
+    const env = getEnv();
+    return env.GMAIL_ENABLED === 'true' && Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD);
   }
 
   getGmailStatus() {
-    const configured = Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+    const env = getEnv();
+    const configured = Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD);
     return {
-      enabled: process.env.GMAIL_ENABLED === 'true',
+      enabled: env.GMAIL_ENABLED === 'true',
       configured,
       authMode: 'smtp_app_password',
-      sender: process.env.GMAIL_USER ?? null,
+      sender: env.GMAIL_USER ?? null,
     };
   }
 
   private createTransport() {
-    const user = process.env.GMAIL_USER;
-    const pass = process.env.GMAIL_APP_PASSWORD;
+    const env = getEnv();
+    const user = env.GMAIL_USER;
+    const pass = env.GMAIL_APP_PASSWORD;
     if (!user || !pass) {
       throw new Error('GMAIL_USER and GMAIL_APP_PASSWORD are required for Gmail SMTP');
     }
@@ -46,12 +47,13 @@ export class NotificationsService {
   }
 
   private hashCode(code: string): string {
-    const pepper = process.env.GMAIL_CODE_PEPPER ?? 'gwc-local-email-pepper';
+    const pepper = getEnv().GMAIL_CODE_PEPPER;
     return crypto.createHash('sha256').update(`${pepper}:${code}`).digest('hex');
   }
 
   private renderTemplate(eventType: NotificationEventType, payload: Record<string, unknown>) {
-    const webBase = process.env.WEB_BASE_URL ?? 'http://localhost:3000';
+    const env = getEnv();
+    const webBase = env.WEB_BASE_URL ?? env.APP_ORIGIN;
     if (eventType === 'APPROVAL_REQUIRED') {
       return {
         subject: `[Action Required] Approval needed for run ${String(payload.runId ?? '').slice(0, 8)}`,
@@ -298,7 +300,7 @@ export class NotificationsService {
     try {
       const transporter = this.createTransport();
       await transporter.sendMail({
-        from: process.env.GMAIL_FROM ?? process.env.GMAIL_USER,
+        from: getEnv().GMAIL_FROM ?? getEnv().GMAIL_USER,
         to: params.recipient,
         subject: params.subject,
         text: params.text,
