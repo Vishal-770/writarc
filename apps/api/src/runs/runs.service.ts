@@ -385,14 +385,17 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     const dep = op.actionRun.run.deployment!;
     const vaultAbi = loadVaultAbi();
 
-    const outcome = await reconcile(
-      this.chain.publicClient,
-      baseSepolia,
-      dep.account.address as Address,
-      BigInt(op.nativeId.toString()),
-      attempt.txHash as Hex,
-      dep.account.owner as Address,
-      vaultAbi
+    const nativeId = BigInt(op.nativeId.toString());
+    const outcome = await this.chain.rpcCall('high', 30, () =>
+      reconcile(
+        this.chain.publicClient,
+        baseSepolia,
+        dep.account.address as Address,
+        nativeId,
+        attempt.txHash as Hex,
+        dep.account.owner as Address,
+        vaultAbi
+      )
     );
 
     const settleNode = op.actionRun.nodeRuns.find((n) => n.kind === 'chain.settle');

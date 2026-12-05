@@ -410,11 +410,11 @@ export default function AgentDetailPage() {
           <section className="rounded-lg border bg-card p-4 space-y-2">
             <div className="text-sm font-semibold">Step 1 · Install the Connector CLI (once)</div>
             <p className="text-xs text-muted-foreground">
-              Install globally from npm (or run with <code>npx @writarc/agent-connector@0.1.0</code>).
+              Install globally from npm (or run with <code>npx @writarc/agent-connector@0.1.1</code>).
             </p>
             <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
-              <code className="min-w-0 break-all text-xs">npm install -g @writarc/agent-connector@0.1.0</code>
-              <CopyButton value="npm install -g @writarc/agent-connector@0.1.0" />
+              <code className="min-w-0 break-all text-xs">npm install -g @writarc/agent-connector@0.1.1</code>
+              <CopyButton value="npm install -g @writarc/agent-connector@0.1.1" />
             </div>
           </section>
 

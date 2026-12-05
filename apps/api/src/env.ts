@@ -44,6 +44,8 @@ const envSchema = z
     OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
     OUTBOX_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(2),
     SESSION_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60000).max(86400000).default(3600000),
+    RPC_DAILY_CU_BUDGET: z.coerce.number().int().min(10000).max(10000000).default(800000),
+    RPC_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(2),
   })
   .superRefine((val, ctx) => {
     const isDefaultPepper =

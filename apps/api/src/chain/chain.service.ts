@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   createPublicClient,
   createWalletClient,
@@ -13,15 +13,20 @@ import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 import { resolveDeployment, type ResolvedBloxchainDeployment } from '@writarc/bloxchain-adapter';
 import { getEnv } from '../env.js';
+import { PrismaService } from '../prisma.service.js';
 
 @Injectable()
 export class ChainService {
+  private readonly logger = new Logger(ChainService.name);
   public readonly publicClient: PublicClient;
   public readonly broadcasterAccount: PrivateKeyAccount | null;
   public readonly broadcasterWallet: WalletClient | null;
   private cachedDeployment: ResolvedBloxchainDeployment | null = null;
+  private cachedChainId: number | null = null;
+  private activeRpc = 0;
+  private readonly waiters: Array<() => void> = [];
 
-  constructor() {
+  constructor(private readonly prisma: PrismaService) {
     const env = getEnv();
     this.publicClient = createPublicClient({
       chain: baseSepolia,
@@ -45,9 +50,95 @@ export class ChainService {
     }
   }
 
+  private async acquireSlot(priority: 'high' | 'low'): Promise<void> {
+    const max = getEnv().RPC_MAX_CONCURRENCY;
+    if (this.activeRpc < max) {
+      this.activeRpc += 1;
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      if (priority === 'high') this.waiters.unshift(resolve);
+      else this.waiters.push(resolve);
+    });
+    this.activeRpc += 1;
+  }
+
+  private releaseSlot(): void {
+    this.activeRpc = Math.max(0, this.activeRpc - 1);
+    const next = this.waiters.shift();
+    if (next) next();
+  }
+
+  async rpcCall<T>(priority: 'high' | 'low', cuCost: number, fn: () => Promise<T>): Promise<T> {
+    await this.acquireSlot(priority);
+    try {
+      let lastErr: unknown;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const res = await fn();
+          void this.recordCuUsage(cuCost).catch(() => undefined);
+          return res;
+        } catch (err: any) {
+          lastErr = err;
+          const msg = String(err?.message ?? err);
+          const transient = /429|rate|timeout|econn|socket|network|503|502/i.test(msg);
+          if (!transient || attempt === 3) break;
+          const backoffMs = 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+          this.logger.warn(`RPC transient error (attempt ${attempt + 1}/4), retrying in ${backoffMs}ms`);
+          await new Promise((r) => setTimeout(r, backoffMs));
+        }
+      }
+      throw lastErr;
+    } finally {
+      this.releaseSlot();
+    }
+  }
+
+  private todayStreamId(): string {
+    return `rpc-cu:${new Date().toISOString().slice(0, 10)}`;
+  }
+
+  async recordCuUsage(cu: number): Promise<void> {
+    if (cu <= 0) return;
+    const chainId = getEnv().CHAIN_ID;
+    const streamId = this.todayStreamId();
+    await this.prisma.$executeRaw`
+      INSERT INTO chain_cursors (chain_id, stream_id, block_number, block_hash)
+      VALUES (${chainId}, ${streamId}, ${BigInt(cu)}, 'budget')
+      ON CONFLICT (chain_id, stream_id)
+      DO UPDATE SET block_number = chain_cursors.block_number + ${BigInt(cu)}
+    `;
+  }
+
+  async getDailyCuUsage(): Promise<{ date: string; usedCu: number; budgetCu: number }> {
+    const env = getEnv();
+    const row = await this.prisma.chainCursor.findUnique({
+      where: { chainId_streamId: { chainId: env.CHAIN_ID, streamId: this.todayStreamId() } },
+    });
+    return {
+      date: new Date().toISOString().slice(0, 10),
+      usedCu: Number(row?.blockNumber ?? 0n),
+      budgetCu: env.RPC_DAILY_CU_BUDGET,
+    };
+  }
+
+  async hasEventBudgetRemaining(): Promise<boolean> {
+    const { usedCu, budgetCu } = await this.getDailyCuUsage();
+    return usedCu < budgetCu;
+  }
+
+  async getCachedChainId(): Promise<number> {
+    if (this.cachedChainId === null) {
+      this.cachedChainId = await this.rpcCall('high', 0, () => this.publicClient.getChainId());
+    }
+    return this.cachedChainId;
+  }
+
   async getDeployment(): Promise<ResolvedBloxchainDeployment> {
     if (!this.cachedDeployment) {
-      this.cachedDeployment = await resolveDeployment(this.publicClient, getEnv().CHAIN_ID);
+      this.cachedDeployment = await this.rpcCall('high', 50, () =>
+        resolveDeployment(this.publicClient, getEnv().CHAIN_ID)
+      );
     }
     return this.cachedDeployment;
   }

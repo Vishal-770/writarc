@@ -1,6 +1,6 @@
 {
   "name": "@writarc/policy-ir",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "description": "EIP-712 schemas, policy hashing, and restricted JSON-Schema validation for Writarc.",
   "license": "MIT",

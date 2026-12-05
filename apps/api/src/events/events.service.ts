@@ -42,8 +42,14 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (activations.length === 0) return;
 
       const targetChainId = getEnv().CHAIN_ID;
-      const chainId = await this.chain.publicClient.getChainId();
+      const chainId = await this.chain.getCachedChainId();
       if (chainId !== targetChainId) return;
+      if (!(await this.chain.hasEventBudgetRemaining())) return;
+
+      // Shared block polling & per-cycle block/log caches to minimize Alchemy CU usage
+      const latestBlock = await this.chain.rpcCall('low', 10, () => this.chain.publicClient.getBlockNumber());
+      const blockCache = new Map<bigint, any>();
+      const logsCache = new Map<string, any[]>();
 
       for (const act of activations) {
         await this.prisma
@@ -53,7 +59,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
                 SELECT pg_try_advisory_xact_lock(hashtext(${`event-act:${act.id}`})) AS locked
               `;
               if (!lockRows[0]?.locked) return;
-              await this.pollActivation(act).catch(() => undefined);
+              await this.pollActivation(act, { latestBlock, blockCache, logsCache }).catch(() => undefined);
             },
             { timeout: 60000 }
           )
@@ -64,7 +70,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async pollActivation(act: any): Promise<{ processedLogs: number; runsCreated: number; fromBlock?: string; toBlock?: string }> {
+  async pollActivation(
+    act: any,
+    shared?: { latestBlock: bigint; blockCache: Map<bigint, any>; logsCache: Map<string, any[]> }
+  ): Promise<{ processedLogs: number; runsCreated: number; fromBlock?: string; toBlock?: string }> {
     const plan = act.version.executionPlan as unknown as CompiledGraphPlan;
     const trigNode = plan.nodes.find((n) => n.id === plan.triggerNodeId);
     if (!trigNode) return { processedLogs: 0, runsCreated: 0 };
@@ -81,16 +90,27 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     );
     if (!abiItem) return { processedLogs: 0, runsCreated: 0 };
 
+    const getCachedBlock = async (blockNumber: bigint) => {
+      if (shared?.blockCache.has(blockNumber)) return shared.blockCache.get(blockNumber);
+      const blk = await this.chain.rpcCall('low', 20, () =>
+        this.chain.publicClient.getBlock({ blockNumber })
+      );
+      shared?.blockCache.set(blockNumber, blk);
+      return blk;
+    };
+
     const defaultConfirmations = getEnv().CHAIN_CONFIRMATIONS;
     const confirmations = BigInt(Math.max(1, Number(cfg.confirmations ?? defaultConfirmations)));
-    const latest = await this.chain.publicClient.getBlockNumber();
+    const latest =
+      shared?.latestBlock ??
+      (await this.chain.rpcCall('low', 10, () => this.chain.publicClient.getBlockNumber()));
     if (latest <= confirmations) return { processedLogs: 0, runsCreated: 0 };
     const safeHead = latest - confirmations;
 
     let fromBlock: bigint;
     if (act.cursorBlock !== null && act.cursorBlock !== undefined) {
       const cursorBlk = BigInt(act.cursorBlock);
-      const blk = await this.chain.publicClient.getBlock({ blockNumber: cursorBlk });
+      const blk = await getCachedBlock(cursorBlk);
       if (act.cursorHash && blk.hash !== act.cursorHash) {
         // Reorg detected: rewind to latest matching checkpoint
         const checkpoints = await this.prisma.eventCheckpoint.findMany({
@@ -100,7 +120,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         });
         let rewindBlock = cursorBlk > 10n ? cursorBlk - 10n : 0n;
         for (const cp of checkpoints) {
-          const cpBlk = await this.chain.publicClient.getBlock({ blockNumber: cp.blockNumber });
+          const cpBlk = await getCachedBlock(cp.blockNumber);
           if (cpBlk.hash === cp.blockHash) {
             rewindBlock = cp.blockNumber;
             break;
@@ -127,13 +147,47 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         ? (cfg.indexedFilter as Record<string, unknown>)
         : undefined;
 
-    const logs = await this.chain.publicClient.getLogs({
-      address: rev.address as Address,
-      event: abiItem,
-      ...(indexedArgs ? { args: indexedArgs } : {}),
-      fromBlock,
-      toBlock,
-    });
+    // Grouped event query: share raw eth_getLogs per (address, fromBlock, toBlock) when no indexedFilter
+    const groupKey = !indexedArgs ? `${rev.address.toLowerCase()}:${fromBlock}:${toBlock}` : '';
+    let logs: any[];
+    if (groupKey && shared?.logsCache.has(groupKey)) {
+      const rawLogs = shared.logsCache.get(groupKey)!;
+      logs = rawLogs.filter((l) => {
+        try {
+          decodeEventLog({ abi: [abiItem], data: l.data, topics: l.topics });
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    } else if (groupKey && shared) {
+      const rawLogs = await this.chain.rpcCall('low', 60, () =>
+        this.chain.publicClient.getLogs({
+          address: rev.address as Address,
+          fromBlock,
+          toBlock,
+        })
+      );
+      shared.logsCache.set(groupKey, rawLogs);
+      logs = rawLogs.filter((l) => {
+        try {
+          decodeEventLog({ abi: [abiItem], data: l.data, topics: l.topics });
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    } else {
+      logs = await this.chain.rpcCall('low', 60, () =>
+        this.chain.publicClient.getLogs({
+          address: rev.address as Address,
+          event: abiItem,
+          ...(indexedArgs ? { args: indexedArgs } : {}),
+          fromBlock,
+          toBlock,
+        })
+      );
+    }
 
     const sortedLogs = [...logs].sort((a, b) => {
       const bnDiff = Number((a.blockNumber ?? 0n) - (b.blockNumber ?? 0n));
@@ -303,7 +357,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       runsCreated += 1;
     }
 
-    const toBlkInfo = await this.chain.publicClient.getBlock({ blockNumber: toBlock });
+    const toBlkInfo = await getCachedBlock(toBlock);
     await this.prisma.$transaction(async (tx) => {
       await tx.activation.update({
         where: { id: act.id },

@@ -2,6 +2,8 @@
 
 The `@writarc/agent-connector` package exposes a local **MCP stdio server** (`writarc-connector mcp` or `packages/agent-connector/dist/cli.js mcp`) backed by a paired local profile (`~/.config/writarc/profiles/<profile>.json`).
 
+> **Security Boundary Notice:** Separate connector profiles under the same OS user share the same `$XDG_CONFIG_HOME/writarc` filesystem permissions and do **not** provide OS-level key isolation. Accordingly, `writarc-connector` refuses to spawn external AI CLI subprocesses (`claude` / `codex`) in a profile holding a local signing key unless explicitly opted in (`--allow-unisolated-reasoning` or `WRITARC_ALLOW_UNISOLATED_REASONING=1`). In production, run AI reasoning on a `--walletless` agent under a separate OS user or container from protected signing agents.
+
 ## Local Machine Availability (Verified)
 
 | Client | Binary on PATH | MCP Verification Status |
