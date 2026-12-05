@@ -279,6 +279,21 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     await this.refreshRunStatus(ar.runId);
   }
 
+  async withBroadcasterNonceLock<T>(
+    chainId: number,
+    broadcasterAddress: string,
+    fn: (tx: any) => Promise<T>
+  ): Promise<T> {
+    const key = `broadcaster-nonce:${chainId}:${broadcasterAddress.toLowerCase()}`;
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+        return fn(tx);
+      },
+      { timeout: 60000 }
+    );
+  }
+
   private async handleSubmitNativeApproval(nativeOpId: string) {
     const op = await this.prisma.nativeOperation.findUnique({
       where: { id: nativeOpId },
@@ -326,16 +341,19 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       },
     };
 
-    const txHash = await submitApproval(
-      this.chain.publicClient,
-      this.chain.broadcasterWallet,
-      baseSepolia,
-      dep.account.address as Address,
-      metaTx
-    );
-
     const bAddr = this.chain.getBroadcasterAddress().toLowerCase();
-    await this.prisma.$transaction(async (tx) => {
+    await this.withBroadcasterNonceLock(dep.chainId, bAddr, async (tx) => {
+      const latestOp = await tx.nativeOperation.findUnique({ where: { id: op.id } });
+      if (!latestOp || latestOp.status !== 'APPROVAL_SIGNED') return;
+
+      const txHash = await submitApproval(
+        this.chain.publicClient,
+        this.chain.broadcasterWallet!,
+        baseSepolia,
+        dep.account.address as Address,
+        metaTx
+      );
+
       await tx.txAttempt.create({
         data: {
           nativeOperationId: op.id,

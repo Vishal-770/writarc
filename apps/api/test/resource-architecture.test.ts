@@ -18,6 +18,7 @@ import { executeClaimedTask, type ConnectorProfile, type ConnectorSecrets } from
 import { runDistributedKeygen, runThresholdSignChallenge, startParticipantServer } from '@writarc/mpc-participant';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/prisma.service.js';
+import { RunsService } from '../dist/runs/runs.service.js';
 
 const ownerAcc = privateKeyToAccount('0x4444444444444444444444444444444444444444444444444444444444444444');
 const intentAcc = privateKeyToAccount('0x5555555555555555555555555555555555555555555555555555555555555555');
@@ -655,6 +656,50 @@ async function run() {
     assert.equal(emptyScopeInvoke.status, 403, 'Empty allowedAgentIds must fail closed with 403');
     const emptyScopeJson = await emptyScopeInvoke.json();
     assert.equal(emptyScopeJson.error?.code ?? emptyScopeJson.code, 'AGENT_SCOPE_DENIED');
+
+    // 9. Broadcaster validation & concurrent BROADCASTER_SUBMIT nonce lock
+    const badBroadcasterRes = await fetch(`${baseUrl}/v1/accounts/prepare`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        workspaceId: ws.id,
+        recovery: humanApproverAcc.address,
+        broadcaster: '0x1111111111111111111111111111111111111111',
+      }),
+    });
+    assert.equal(badBroadcasterRes.status, 400, 'Mismatched custom broadcaster must be rejected');
+    const badBroadcasterJson = await badBroadcasterRes.json();
+    assert.equal(badBroadcasterJson.error?.code ?? badBroadcasterJson.code, 'E_BROADCASTER_MISMATCH');
+
+    const runsService = app.get(RunsService);
+    let activeBroadcasts = 0;
+    let maxActiveBroadcasts = 0;
+    let nextNonce = 0;
+    const assignedNonces: number[] = [];
+    const testBroadcaster = broadcasterAcc.address.toLowerCase();
+
+    await Promise.all([
+      runsService.withBroadcasterNonceLock(84532, testBroadcaster, async () => {
+        activeBroadcasts += 1;
+        maxActiveBroadcasts = Math.max(maxActiveBroadcasts, activeBroadcasts);
+        const nonce = nextNonce;
+        await new Promise((r) => setTimeout(r, 80));
+        nextNonce = nonce + 1;
+        assignedNonces.push(nonce);
+        activeBroadcasts -= 1;
+      }),
+      runsService.withBroadcasterNonceLock(84532, testBroadcaster, async () => {
+        activeBroadcasts += 1;
+        maxActiveBroadcasts = Math.max(maxActiveBroadcasts, activeBroadcasts);
+        const nonce = nextNonce;
+        await new Promise((r) => setTimeout(r, 80));
+        nextNonce = nonce + 1;
+        assignedNonces.push(nonce);
+        activeBroadcasts -= 1;
+      }),
+    ]);
+    assert.equal(maxActiveBroadcasts, 1, 'Concurrent broadcaster submissions must be serialized');
+    assert.deepEqual(assignedNonces, [0, 1], 'Serialized broadcaster submissions must reserve distinct nonces');
 
     console.log('RESOURCE_ARCHITECTURE_TESTS_PASS');
   } finally {

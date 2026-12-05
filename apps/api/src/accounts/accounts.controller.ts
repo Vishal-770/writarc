@@ -92,7 +92,14 @@ export class AccountsController {
     const parsed = prepareAccountSchema.parse(body);
     await this.assertMember(parsed.workspaceId, req.user.id, true);
     const dep = await this.chain.getDeployment();
-    const broadcaster = (parsed.broadcaster ?? this.chain.getBroadcasterAddress()) as Address;
+    const backendBroadcaster = this.chain.getBroadcasterAddress();
+    if (parsed.broadcaster && parsed.broadcaster.toLowerCase() !== backendBroadcaster.toLowerCase()) {
+      throw new BadRequestException({
+        code: 'E_BROADCASTER_MISMATCH',
+        message: `Custom broadcaster ${parsed.broadcaster} does not match configured backend broadcaster ${backendBroadcaster}`,
+      });
+    }
+    const broadcaster = backendBroadcaster as Address;
     const owner = req.user.walletAddress as Address;
 
     const calldata = encodeFunctionData({
@@ -145,6 +152,15 @@ export class AccountsController {
       cloneAddr,
       req.user.walletAddress as Address
     );
+    if (this.chain.broadcasterAccount) {
+      const expectedBroadcaster = this.chain.broadcasterAccount.address.toLowerCase();
+      if (!snap.broadcasters.some((b) => b.toLowerCase() === expectedBroadcaster)) {
+        throw new BadRequestException({
+          code: 'E_BROADCASTER_MISMATCH',
+          message: `Account ${cloneAddr} does not authorize backend broadcaster ${this.chain.broadcasterAccount.address}`,
+        });
+      }
+    }
 
     const account = await this.prisma.account.upsert({
       where: { chainId_address: { chainId: dep.chainId, address: cloneAddr.toLowerCase() } },
