@@ -5,10 +5,13 @@
   "type": "module",
   "packageManager": "pnpm@12.14.0",
   "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm test:compiler && pnpm test:runtime && pnpm test:mpc && pnpm test:adapter && pnpm test:api:security && pnpm test:api:v3",
     "test:contracts": "forge test --root contracts -vvv",
     "test:compiler": "pnpm --filter @writarc/compiler test",
     "test:runtime": "pnpm --filter @writarc/runtime test",
     "test:mpc": "pnpm --filter @writarc/mpc-participant test",
+    "test:adapter": "pnpm --filter @writarc/bloxchain-adapter test",
     "test:api:security": "tsx apps/api/test/phase1-security.test.ts",
     "test:api:v3": "tsx apps/api/test/v3-unified-integration.test.ts && tsx apps/api/test/v3-protected-bridge.test.ts && tsx apps/api/test/v3-runtime-exhaustive.test.ts",
     "typecheck": "pnpm --filter @writarc/policy-ir build && pnpm --filter @writarc/compiler build && pnpm --filter @writarc/runtime build && pnpm --filter @writarc/agent-connector build && pnpm --filter @writarc/api build && pnpm --filter @writarc/web exec tsc --noEmit",
@@ -18,7 +21,9 @@
     "stage1:e2e": "tsx scripts/stage1-e2e.ts",
     "stage2:e2e": "tsx scripts/stage2-e2e.ts",
     "stage3:e2e": "tsx scripts/stage3-e2e.ts",
+    "db:generate": "pnpm --filter @writarc/database exec prisma generate --schema prisma/schema.prisma",
     "db:migrate": "pnpm --filter @writarc/database exec prisma migrate deploy",
+    "db:deploy": "pnpm --filter @writarc/database exec prisma migrate deploy",
     "dev:api": "pnpm --filter @writarc/api dev",
     "dev:web": "pnpm --filter @writarc/web dev"
   },

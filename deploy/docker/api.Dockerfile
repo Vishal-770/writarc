@@ -1,6 +1,6 @@
 FROM node:22-bookworm-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
-RUN corepack enable && corepack prepare pnpm@10.6.1 --activate
+RUN corepack enable && corepack prepare pnpm@12.14.0 --activate
 WORKDIR /app
 
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
@@ -28,9 +28,10 @@ COPY contracts/out contracts/out
 RUN pnpm --filter @writarc/database exec prisma generate --schema prisma/schema.prisma
 RUN pnpm --filter @writarc/api... build
 
-RUN chmod +x /app/apps/api/dist/main.js || true
 COPY deploy/docker/api-entrypoint.sh /usr/local/bin/api-entrypoint.sh
-RUN chmod +x /usr/local/bin/api-entrypoint.sh
+RUN chmod +x /usr/local/bin/api-entrypoint.sh && chown -R node:node /app
+
+USER node
 
 ENV NODE_ENV=production
 ENV API_HOST=0.0.0.0

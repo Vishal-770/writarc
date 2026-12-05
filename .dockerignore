@@ -8,3 +8,8 @@ apps/web/.next
 contracts/cache
 docs
 browser_evidence
+backups
+*.enc.json
+*.pem
+*.key
+.mpc
