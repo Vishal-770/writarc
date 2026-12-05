@@ -207,7 +207,11 @@ export default function AgentDetailPage() {
   const profileSlug = agentId.slice(0, 8);
   const apiOrigin =
     process.env.NEXT_PUBLIC_API_ORIGIN ||
-    (typeof window !== 'undefined' ? window.location.origin : '');
+    (typeof window !== 'undefined'
+      ? window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? `${window.location.protocol}//${window.location.hostname}:4000`
+        : window.location.origin
+      : '');
   const peer0Url = process.env.NEXT_PUBLIC_MPC_PEER0_URL || 'http://127.0.0.1:4210';
   const peer1Url = process.env.NEXT_PUBLIC_MPC_PEER1_URL || 'http://127.0.0.1:4211';
   const connectorCmd = `writarc-connector mcp --profile ${profileSlug}`;
