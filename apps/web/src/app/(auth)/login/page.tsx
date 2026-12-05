@@ -1,7 +1,7 @@
 'use client';
 
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { ArrowLeft, ArrowRight, Loader2, ShieldCheck, Wallet } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Loader2, ShieldCheck, Wallet } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -31,6 +31,7 @@ export default function LoginPage() {
   const [phase, setPhase] = useState('');
   const [error, setError] = useState('');
   const wrongNetwork = isConnected && chainId !== baseSepolia.id;
+  const signInStep = mounted && isConnected && !wrongNetwork ? 1 : 0;
 
   useEffect(() => {
     setMounted(true);
@@ -96,7 +97,17 @@ export default function LoginPage() {
             Connect your wallet and sign a message to unlock your workspace.
           </p>
 
-          <div className="mt-8 grid gap-3 sm:mt-10">
+          <ol className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-4 text-sm" aria-label="Sign-in steps">
+            {['Connect wallet', 'Sign message'].map((step, index) => (
+              <li key={step} aria-current={signInStep === index ? 'step' : undefined} className="flex items-center gap-2 text-muted-foreground aria-current:font-medium aria-current:text-foreground">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-mono text-xs">
+                  {index < signInStep ? <Check className="size-3.5 text-success" /> : index + 1}
+                </span>
+                {step}
+              </li>
+            ))}
+          </ol>
+          <div className="mt-6 grid gap-3">
             <ConnectButton.Custom>
               {({ openConnectModal, openAccountModal }) => !mounted || !isConnected
                 ? <Button size="lg" disabled={!mounted} onClick={openConnectModal} className="w-full justify-between">
@@ -118,10 +129,14 @@ export default function LoginPage() {
             {phase && <p className="text-sm text-muted-foreground" role="status">{phase}</p>}
             {error && <Alert variant="destructive" role="alert"><AlertTitle>Sign-in needs attention</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
           </div>
-          <p className="mt-5 flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary-text" />
-            Signing in proves wallet ownership and costs no gas.
-          </p>
+          <details className="group mt-5 text-sm text-muted-foreground">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <ShieldCheck className="size-4 shrink-0 text-primary-text" />
+              What am I signing?
+              <ChevronDown className="size-4 group-open:rotate-180" />
+            </summary>
+            <p className="pl-6 leading-relaxed">Your signature proves you own this wallet and opens a Writarc session. It costs no gas and grants no spending permission.</p>
+          </details>
         </section>
         <div className="relative hidden min-h-[min(680px,calc(100svh-9rem))] overflow-hidden rounded-[1.1rem] bg-[oklch(.26_.025_273)] lg:block">
           <Image src="/brand/routing-study.webp" alt="" fill priority sizes="50vw" className="object-cover object-[61%_center]" />
