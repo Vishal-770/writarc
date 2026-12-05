@@ -8,6 +8,8 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   Param,
   Post,
@@ -84,12 +86,29 @@ const invokeActivationSchema = z.object({
 
 @Controller()
 export class RunsController {
+  private readonly invokeRateWindows = new Map<string, number[]>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly chain: ChainService,
     private readonly runs: RunsService,
     private readonly notifications: NotificationsService
   ) {}
+
+  private checkAgentInvokeRateLimit(key: string) {
+    const limit = getEnv().AGENT_INVOKE_RATE_LIMIT_PER_MIN;
+    const now = Date.now();
+    const cutoff = now - 60_000;
+    const hits = (this.invokeRateWindows.get(key) ?? []).filter((ts) => ts > cutoff);
+    if (hits.length >= limit) {
+      throw new HttpException(
+        { code: 'RATE_LIMITED', message: `Agent invocation rate limit (${limit}/min) exceeded` },
+        HttpStatus.TOO_MANY_REQUESTS
+      );
+    }
+    hits.push(now);
+    this.invokeRateWindows.set(key, hits);
+  }
 
   @Post('deployments/:id/invoke')
   @HttpCode(202)
@@ -106,6 +125,12 @@ export class RunsController {
     });
     if (!dep || dep.state !== 'ACTIVE' || !dep.vaultAddress) {
       throw new BadRequestException({ code: 'E_NOT_ACTIVE', message: 'Deployment is not ACTIVE' });
+    }
+    if (dep.version.schemaVersion === 3) {
+      throw new BadRequestException({
+        code: 'E_V3_USE_ACTIVATION',
+        message: 'V3 workflows must be invoked through /v1/activations/:id/agent-invoke',
+      });
     }
     if (dep.workspaceId !== req.agent.workspaceId) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Deployment not found' });
@@ -303,10 +328,20 @@ export class RunsController {
 
     const plan = activation.version.executionPlan as unknown as CompiledGraphPlan;
     const trig = plan.nodes.find((n) => n.id === plan.triggerNodeId);
-    const allowedAgents: string[] = (trig?.config as any)?.allowedAgentIds ?? [];
-    if (allowedAgents.length > 0 && !allowedAgents.includes(req.agent.id)) {
-      throw new ForbiddenException({ code: 'AGENT_SCOPE_DENIED', message: 'Agent not allowed on this trigger' });
+    if (!trig || trig.kind !== 'trigger.agent') {
+      throw new BadRequestException({
+        code: 'INVALID_TRIGGER_KIND',
+        message: 'Activation does not use trigger.agent',
+      });
     }
+    const allowedAgents: string[] = (trig?.config as any)?.allowedAgentIds ?? [];
+    if (allowedAgents.length === 0 || !allowedAgents.includes(req.agent.id)) {
+      throw new ForbiddenException({
+        code: 'AGENT_SCOPE_DENIED',
+        message: 'Agent is not explicitly listed in trigger.agent allowedAgentIds',
+      });
+    }
+    this.checkAgentInvokeRateLimit(`${activationId}:${req.agent.id}`);
 
     const callerIdentity = `agent:${req.agent.id}`;
     const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
@@ -525,6 +560,13 @@ export class RunsController {
     }
 
     const plan = activation.version.executionPlan as unknown as CompiledGraphPlan;
+    const trig = plan.nodes.find((n) => n.id === plan.triggerNodeId);
+    if (parsed.mode === 'LIVE' && (!trig || trig.kind !== 'trigger.manual')) {
+      throw new BadRequestException({
+        code: 'INVALID_TRIGGER_KIND',
+        message: 'Manual invocation requires a trigger.manual workflow',
+      });
+    }
     const callerIdentity = `user:${req.user.id}`;
     const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
 

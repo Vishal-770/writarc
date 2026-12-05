@@ -392,4 +392,68 @@ describe('V3 Graph Compiler (Stage A)', () => {
     expect(res.ok).toBe(false);
     expect(res.diagnostics.some((d) => d.code === 'AMBIGUOUS_MERGE_WAIT_ALL')).toBe(true);
   });
+
+  it('rejects chain.protectedPayment inside a conditional logic.if branch', () => {
+    const expiryUnix = Math.floor(Date.now() / 1000) + 3600;
+    const res = compileGraph({
+      schemaVersion: 3,
+      name: 'Conditional Protected Payment Rejected',
+      financial: {
+        account: '0x0000000000000000000000000000000000000001',
+        token: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
+        proposer: '0x0000000000000000000000000000000000000003',
+        nativeRequester: '0x0000000000000000000000000000000000000003',
+        riskReviewer: '0x0000000000000000000000000000000000000004',
+        humanApprover: '0x0000000000000000000000000000000000000005',
+        broadcaster: '0x0000000000000000000000000000000000000006',
+        signerScheme: 'eoa',
+        globalCapBaseUnits: '20000000',
+        expiryUnix,
+      },
+      nodes: [
+        {
+          id: 'start',
+          kind: 'trigger.manual',
+          version: 1,
+          label: 'Start',
+          config: { inputSchema: { type: 'object' } },
+          bindings: {},
+          settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'branch',
+          kind: 'logic.if',
+          version: 1,
+          label: 'Check',
+          config: {
+            left: { kind: 'literal', value: '1' },
+            op: 'gt',
+            right: { kind: 'literal', value: '0' },
+            valueType: 'uint',
+          },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'payA',
+          kind: 'chain.protectedPayment',
+          version: 1,
+          label: 'Pay A',
+          config: {
+            actionId: 'A',
+            recipient: '0x3333333333333333333333333333333333333333',
+            maxAmountBaseUnits: '20000000',
+          },
+          bindings: {},
+          settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+      ],
+      edges: [
+        { id: 'e1', from: 'start', fromPort: 'out', to: 'branch', toPort: 'in' },
+        { id: 'e2', from: 'branch', fromPort: 'true', to: 'payA', toPort: 'in' },
+      ],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === 'UNSUPPORTED_CONDITIONAL_PROTECTED_PATH')).toBe(true);
+  });
 });

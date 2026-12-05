@@ -86,7 +86,10 @@ function collectNodeBindings(node: GraphNode): Array<{ fieldPath: string; bindin
   return out;
 }
 
-export function compileGraph(input: unknown): GraphCompilationResult {
+export function compileGraph(
+  input: unknown,
+  options: { chainId?: number } = {}
+): GraphCompilationResult {
   const parsed = graphSchema.safeParse(input);
   if (!parsed.success) {
     const diagnostics: GraphCompilerDiagnostic[] = parsed.error.issues.map((issue) => ({
@@ -703,6 +706,23 @@ export function compileGraph(input: unknown): GraphCompilationResult {
     return { ok: false, diagnostics };
   }
   if (graph.financial && paymentNodes.length > 0) {
+    for (const pn of paymentNodes) {
+      const tags = pathTags.get(pn.id);
+      if (tags && tags.size > 0) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'UNSUPPORTED_CONDITIONAL_PROTECTED_PATH',
+          nodeId: pn.id,
+          message:
+            `Protected payment "${pn.id}" lies inside a conditional IF/Switch branch. ` +
+            'WorkflowVault enforces unconditional dependency masks on-chain; move conditional checks upstream of all protected payments or into a single branch-free sequence.',
+        });
+      }
+    }
+    if (diagnostics.some((d) => d.severity === 'error')) {
+      return { ok: false, diagnostics };
+    }
+
     const fin = graph.financial;
     const paymentById = new Map(paymentNodes.map((pn) => [pn.id, pn]));
     const v1Actions = paymentNodes.map((pn) => {
@@ -720,7 +740,7 @@ export function compileGraph(input: unknown): GraphCompilationResult {
 
     const v1Res = compile({
       schemaVersion: 1,
-      chainId: 84532,
+      chainId: options.chainId ?? 84532,
       account: fin.account,
       token: fin.token,
       actors: {

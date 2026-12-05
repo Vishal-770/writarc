@@ -1122,7 +1122,7 @@ export const NODE_DEFINITIONS: NodeDefinition[] = [
     testMode: 'live-read',
     implemented: true,
     defaultConfig: {
-      addressBinding: { kind: 'literal', value: '0x0000000000000000000000000000000000000000' },
+      addressBinding: { kind: 'literal', value: '' },
       assetKind: 'native',
       decimals: 18,
     },
@@ -1183,7 +1183,7 @@ export const NODE_DEFINITIONS: NodeDefinition[] = [
     defaultConfig: {
       contractRevisionId: '',
       signature: '',
-      caller: '0x0000000000000000000000000000000000000000',
+      caller: '',
       args: [],
     },
   },
@@ -1216,7 +1216,7 @@ export const NODE_DEFINITIONS: NodeDefinition[] = [
     implemented: true,
     defaultConfig: {
       actionId: 'A',
-      recipient: '0x3333333333333333333333333333333333333333',
+      recipient: '',
       maxAmountBaseUnits: '20000000',
       riskPrompt: 'Verify invoice amount and recipient match policy.',
     },

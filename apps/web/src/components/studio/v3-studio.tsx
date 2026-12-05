@@ -1744,7 +1744,7 @@ function V3StudioInner({
                         ...prev,
                         financial: {
                           ...(prev.financial ?? {
-                            token: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
+                            token: '',
                             proposer: '',
                             riskReviewer: '',
                             humanApprover: '',
@@ -1806,10 +1806,10 @@ function V3StudioInner({
                     }
                   }}
                 >
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select PROPOSER" /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select Proposer Agent" /></SelectTrigger>
                   <SelectContent>
-                    {agents.filter((a) => a.role === 'PROPOSER').map((a) => (
-                      <SelectItem key={a.id} value={a.id}>{a.name} ({shortHex(a.intentAddress)})</SelectItem>
+                    {agents.filter((a) => a.lifecycle !== 'DISABLED' && Boolean(a.intentAddress) && a.id !== selectedRiskId).map((a) => (
+                      <SelectItem key={a.id} value={a.id}>{a.name} · {a.role} ({shortHex(a.intentAddress)})</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1830,10 +1830,10 @@ function V3StudioInner({
                     }
                   }}
                 >
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select RISK_REVIEWER" /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select Risk Reviewer Agent" /></SelectTrigger>
                   <SelectContent>
-                    {agents.filter((a) => a.role === 'RISK_REVIEWER').map((a) => (
-                      <SelectItem key={a.id} value={a.id}>{a.name} ({shortHex(a.intentAddress)})</SelectItem>
+                    {agents.filter((a) => a.lifecycle !== 'DISABLED' && Boolean(a.intentAddress) && a.id !== selectedProposerId).map((a) => (
+                      <SelectItem key={a.id} value={a.id}>{a.name} · {a.role} ({shortHex(a.intentAddress)})</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1857,7 +1857,8 @@ function V3StudioInner({
               <div className="space-y-1">
                 <Label className="text-xs">Token Address (ERC-20)</Label>
                 <Input
-                  value={graph.financial?.token ?? '0x693e2b15488998243ad64255cba0e1f58bd7786c'}
+                  value={graph.financial?.token ?? ''}
+                  placeholder="0x... (ERC-20 token address)"
                   onChange={(e) =>
                     updateGraph((prev) => ({
                       ...prev,

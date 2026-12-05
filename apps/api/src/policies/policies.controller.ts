@@ -55,6 +55,7 @@ import { NODE_DEFINITIONS, type CompiledGraphPlan } from '@writarc/policy-ir';
 import { SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
 import { ChainService } from '../chain/chain.service.js';
+import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
 
 function jsonSafe(obj: unknown): any {
@@ -308,7 +309,8 @@ export class PoliciesController {
 
     // V3 Graph Publish Path
     if ((wf.draftSource as any)?.schemaVersion === 3) {
-      const compiledV3 = compileGraph(wf.draftSource);
+      const appEnv = getEnv();
+      const compiledV3 = compileGraph(wf.draftSource, { chainId: appEnv.CHAIN_ID });
       if (!compiledV3.ok) {
         throw new BadRequestException({
           code: 'E_COMPILE_FAILED',
@@ -382,15 +384,29 @@ export class PoliciesController {
       if (!account || account.workspaceId !== wf.workspaceId) {
         throw new NotFoundException({ code: 'NOT_FOUND', message: 'Account not found in workspace' });
       }
-      if (!proposerAgent || proposerAgent.workspaceId !== wf.workspaceId || proposerAgent.role !== 'PROPOSER') {
-        throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Invalid proposer agent' });
+      if (!proposerAgent || proposerAgent.workspaceId !== wf.workspaceId || proposerAgent.lifecycle === 'DISABLED') {
+        throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Proposer agent not found or disabled' });
       }
+      if (!riskAgent || riskAgent.workspaceId !== wf.workspaceId || riskAgent.lifecycle === 'DISABLED') {
+        throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Risk reviewer agent not found or disabled' });
+      }
+      if (proposerAgent.id === riskAgent.id) {
+        throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Proposer and risk reviewer must be distinct agents' });
+      }
+
+      const finProposer = String((v3.normalizedGraph.financial as any)?.proposer ?? '').toLowerCase();
+      const finNative = String(
+        (v3.normalizedGraph.financial as any)?.nativeRequester ?? finProposer
+      ).toLowerCase();
+      const finReviewer = String((v3.normalizedGraph.financial as any)?.riskReviewer ?? '').toLowerCase();
+
       if ((v3.financialPolicy as any)?.signerScheme === 1) {
         const verifiedSigner = await this.prisma.signerProfile.findFirst({
           where: {
-            agentId: proposerAgent.id,
+            workspaceId: wf.workspaceId,
             status: 'VERIFIED',
-            publicAddress: String((v3.normalizedGraph.financial as any)?.proposer ?? '').toLowerCase(),
+            publicAddress: finProposer,
+            OR: [{ agentId: proposerAgent.id }, { id: proposerAgent.signerProfileId ?? undefined }],
           },
         });
         if (!verifiedSigner) {
@@ -399,9 +415,47 @@ export class PoliciesController {
             message: 'MPC policy requires a VERIFIED SignerProfile matching the proposer threshold address',
           });
         }
+      } else if (proposerAgent.signerProfileId) {
+        const verifiedEoa = await this.prisma.signerProfile.findUnique({
+          where: { id: proposerAgent.signerProfileId },
+        });
+        if (!verifiedEoa || verifiedEoa.status !== 'VERIFIED' || verifiedEoa.publicAddress.toLowerCase() !== finProposer) {
+          throw new BadRequestException({
+            code: 'E_PUBLISH_SIGNER',
+            message: 'Proposer agent assigned SignerProfile is not VERIFIED for the policy proposer address',
+          });
+        }
       }
-      if (!riskAgent || riskAgent.workspaceId !== wf.workspaceId || riskAgent.role !== 'RISK_REVIEWER') {
-        throw new BadRequestException({ code: 'E_AGENT_BINDING', message: 'Invalid risk agent' });
+
+      if ((proposerAgent.intentAddress ?? '').toLowerCase() !== finProposer) {
+        throw new BadRequestException({
+          code: 'E_PUBLISH_SIGNER',
+          message: 'Proposer agent signing identity does not match graph.financial.proposer',
+        });
+      }
+      const proposerNative = (proposerAgent.nativeAddress ?? proposerAgent.intentAddress ?? '').toLowerCase();
+      if (proposerNative !== finNative) {
+        throw new BadRequestException({
+          code: 'E_PUBLISH_SIGNER',
+          message: 'Proposer native requester identity does not match graph.financial.nativeRequester',
+        });
+      }
+      if ((riskAgent.intentAddress ?? '').toLowerCase() !== finReviewer) {
+        throw new BadRequestException({
+          code: 'E_PUBLISH_SIGNER',
+          message: 'Risk reviewer agent signing identity does not match graph.financial.riskReviewer',
+        });
+      }
+      if (riskAgent.signerProfileId) {
+        const verifiedRisk = await this.prisma.signerProfile.findUnique({
+          where: { id: riskAgent.signerProfileId },
+        });
+        if (!verifiedRisk || verifiedRisk.status !== 'VERIFIED') {
+          throw new BadRequestException({
+            code: 'E_PUBLISH_SIGNER',
+            message: 'Risk reviewer agent assigned SignerProfile is not VERIFIED',
+          });
+        }
       }
 
       const createdFin = await this.prisma.$transaction(async (tx) => {
@@ -429,7 +483,7 @@ export class PoliciesController {
             workspaceId: wf.workspaceId,
             versionId: ver.id,
             accountId: account.id,
-            chainId: 84532,
+            chainId: appEnv.CHAIN_ID,
             policyHash: v3.financialPolicyHash!,
             state: 'PUBLISHED',
           },
@@ -1026,7 +1080,10 @@ export class PoliciesController {
 
     const artifact = loadVaultArtifact();
     const policy = dep.version.policy as any;
-    const tokenAddr = (policy?.token ?? '0x693e2b15488998243ad64255cba0e1f58bd7786c') as Address;
+    const tokenAddr = policy?.token as Address | undefined;
+    if (!tokenAddr || !isAddress(tokenAddr)) {
+      throw new BadRequestException({ code: 'INVALID_POLICY_TOKEN', message: 'Deployment policy missing valid token address' });
+    }
     const erc20Abi = [
       {
         type: 'function',
@@ -1083,7 +1140,10 @@ export class PoliciesController {
     await this.assertMember(dep.workspaceId, req.user.id, true);
     const amount = z.string().regex(/^[1-9][0-9]*$/).parse(body.amount);
     const policy = dep.version.policy as any;
-    const tokenAddr = (policy?.token ?? '0x693e2b15488998243ad64255cba0e1f58bd7786c') as Address;
+    const tokenAddr = policy?.token as Address | undefined;
+    if (!tokenAddr || !isAddress(tokenAddr)) {
+      throw new BadRequestException({ code: 'INVALID_POLICY_TOKEN', message: 'Deployment policy missing valid token address' });
+    }
     const data = encodeFunctionData({
       abi: [
         {

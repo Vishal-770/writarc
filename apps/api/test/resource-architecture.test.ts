@@ -437,6 +437,225 @@ async function run() {
     const ws2Signers = await (await fetch(`${baseUrl}/v1/signers?workspaceId=${ws2.id}`, { headers: approverHeaders })).json();
     assert.equal(ws2Signers.signers.length, 0);
 
+    // 8. Component 2 Governance: GENERAL agents with verified signers, missing signer rejection, empty allowedAgentIds fail-closed, legacy invoke block
+    const genPropAcc = privateKeyToAccount('0x9999999999999999999999999999999999999999999999999999999999999999');
+    const genRiskAcc = privateKeyToAccount('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+    const humanApproverAcc = privateKeyToAccount('0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+    const broadcasterAcc = privateKeyToAccount('0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
+
+    const acctRow = await prisma.account.create({
+      data: {
+        workspaceId: ws.id,
+        address: ('0x' + crypto.randomBytes(20).toString('hex')).toLowerCase(),
+        chainId: 84532,
+        factory: '0x000000000000000000000000000000000000ffff',
+        owner: ownerAcc.address.toLowerCase(),
+        recovery: humanApproverAcc.address.toLowerCase(),
+        broadcaster: broadcasterAcc.address.toLowerCase(),
+        release: '1.1.0',
+        deploymentTx: '0x' + crypto.randomBytes(32).toString('hex'),
+      },
+    });
+
+    // Helper to create a verified EOA signer and assign to a GENERAL agent
+    async function createGeneralAgentWithSigner(name: string, acc: ReturnType<typeof privateKeyToAccount>) {
+      const agJson = await (await fetch(`${baseUrl}/v1/agents`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ workspaceId: ws.id, name, provider: 'CUSTOM' }),
+      })).json();
+      const ag = agJson.agent ?? agJson;
+      assert.equal(ag.role, 'GENERAL');
+      const eoa = await (await fetch(`${baseUrl}/v1/signers/eoa`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ workspaceId: ws.id, label: `${name}-eoa`, publicAddress: acc.address, nativeAddress: acc.address }),
+      })).json();
+      const ver = await fetch(`${baseUrl}/v1/signers/${eoa.profile.id}/verify-eoa`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          intentSignature: await acc.signMessage({ message: eoa.intentChallenge }),
+          ...(eoa.nativeChallenge ? { nativeSignature: await acc.signMessage({ message: eoa.nativeChallenge }) } : {}),
+        }),
+      });
+      assert.equal(ver.status, 201);
+      const asg = await fetch(`${baseUrl}/v1/agents/${ag.id}/assign-signer`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ signerProfileId: eoa.profile.id }),
+      });
+      assert.equal(asg.status, 201);
+      return ag;
+    }
+
+    const genPropAgent = await createGeneralAgentWithSigner('Gen-Proposer', genPropAcc);
+    const genRiskAgent = await createGeneralAgentWithSigner('Gen-Risk', genRiskAcc);
+    const noSignerJson = await (await fetch(`${baseUrl}/v1/agents`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ workspaceId: ws.id, name: 'Gen-NoSigner', provider: 'CUSTOM' }),
+    })).json();
+    const noSignerAgent = noSignerJson.agent ?? noSignerJson;
+
+    const expiryUnix = Math.floor(Date.now() / 1000) + 3600;
+    const finGraph = {
+      schemaVersion: 3,
+      name: 'General Agent Financial Graph',
+      financial: {
+        account: acctRow.address,
+        token: '0x693e2b15488998243ad64255cba0e1f58bd7786c',
+        proposer: genPropAcc.address.toLowerCase(),
+        nativeRequester: genPropAcc.address.toLowerCase(),
+        riskReviewer: genRiskAcc.address.toLowerCase(),
+        humanApprover: humanApproverAcc.address.toLowerCase(),
+        signerScheme: 'eoa',
+        globalCapBaseUnits: '20000000',
+        expiryUnix,
+      },
+      nodes: [
+        {
+          id: 'start',
+          kind: 'trigger.manual',
+          version: 1,
+          label: 'Start',
+          config: { inputSchema: { type: 'object' } },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'payA',
+          kind: 'chain.protectedPayment',
+          version: 1,
+          label: 'Pay A',
+          config: { actionId: 'A', recipient: '0x3333333333333333333333333333333333333333', maxAmountBaseUnits: '20000000' },
+          bindings: {},
+          settings: { timeoutMs: 30000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+      ],
+      edges: [{ id: 'e1', from: 'start', fromPort: 'out', to: 'payA', toPort: 'in' }],
+    };
+
+    const wfFin = (await (await fetch(`${baseUrl}/v1/workflows`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ workspaceId: ws.id, name: 'Gen Financial WF', source: finGraph, layout: {} }),
+    })).json()).workflow;
+
+    // 8a. GENERAL agent with verified signer + distinct GENERAL risk agent can publish FINANCIAL_V1
+    const pubGood = await fetch(`${baseUrl}/v1/workflows/${wfFin.id}/publish`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        expectedRevision: 1,
+        accountId: acctRow.id,
+        proposerAgentId: genPropAgent.id,
+        riskAgentId: genRiskAgent.id,
+      }),
+    });
+    assert.equal(pubGood.status, 201, 'GENERAL agents with verified signers must publish FINANCIAL_V1');
+    const pubGoodJson = await pubGood.json();
+
+    // 8b. GENERAL agent without verified signer is rejected (400 E_PUBLISH_SIGNER)
+    const pubBad = await fetch(`${baseUrl}/v1/workflows/${wfFin.id}/publish`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        expectedRevision: 1,
+        accountId: acctRow.id,
+        proposerAgentId: noSignerAgent.id,
+        riskAgentId: genRiskAgent.id,
+      }),
+    });
+    assert.equal(pubBad.status, 400, 'Agent without verified signer must be rejected on publish');
+    const pubBadJson = await pubBad.json();
+    assert.equal(pubBadJson.error?.code ?? pubBadJson.code, 'E_PUBLISH_SIGNER');
+
+    // Create an AgentCredential for genPropAgent (used in 8c and 8d)
+    const trigProf = await prisma.agentProfile.findFirstOrThrow({ where: { agentId: genPropAgent.id } });
+    const trigInst = await prisma.agentInstallation.create({
+      data: { agentId: genPropAgent.id, profileId: trigProf.id, transport: 'POLL_RUNNER', health: 'ONLINE' },
+    });
+    const trigTok = `agt_${crypto.randomBytes(16).toString('hex')}`;
+    await prisma.agentCredential.create({
+      data: {
+        installationId: trigInst.id,
+        tokenHash: sha256Hex(trigTok),
+        scopes: ['workflow:invoke', 'workflow:read', 'run:read:assigned'],
+        expiresAt: new Date(Date.now() + 86400_000),
+      },
+    });
+
+    // 8c. Legacy POST /v1/deployments/:id/invoke rejects V3 deployments (400 E_V3_USE_ACTIVATION)
+    await prisma.deployment.update({
+      where: { id: pubGoodJson.deployment.id },
+      data: { state: 'ACTIVE', vaultAddress: ('0x' + crypto.randomBytes(20).toString('hex')).toLowerCase() },
+    });
+    const legInvoke = await fetch(`${baseUrl}/v1/deployments/${pubGoodJson.deployment.id}/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${trigTok}` },
+      body: JSON.stringify({
+        amounts: {},
+        idempotencyKey: `leg-${Date.now()}`,
+        nonce: '0x' + '00'.repeat(31) + '01',
+        deadline: String(expiryUnix),
+        signature: '0x' + '11'.repeat(65),
+      }),
+    });
+    assert.equal(legInvoke.status, 400, 'Legacy deployment invoke must reject V3');
+    const legInvokeJson = await legInvoke.json();
+    assert.equal(legInvokeJson.error?.code ?? legInvokeJson.code, 'E_V3_USE_ACTIVATION');
+
+    // 8d. Empty allowedAgentIds: [] on trigger.agent fails closed (403 AGENT_SCOPE_DENIED)
+    const agentTrigGraph = {
+      schemaVersion: 3,
+      name: 'Empty Scope Agent Trigger',
+      nodes: [
+        {
+          id: 'start',
+          kind: 'trigger.agent',
+          version: 1,
+          label: 'Agent Trigger',
+          config: { allowedAgentIds: [], inputSchema: { type: 'object' } },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+        {
+          id: 'out1',
+          kind: 'data.output',
+          version: 1,
+          label: 'Out',
+          config: { fields: [] },
+          bindings: {},
+          settings: { timeoutMs: 10000, maxAttempts: 1, retryBackoffMs: 0, onError: 'stop' },
+        },
+      ],
+      edges: [{ id: 'e1', from: 'start', fromPort: 'out', to: 'out1', toPort: 'in' }],
+    };
+    const wfTrig = (await (await fetch(`${baseUrl}/v1/workflows`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ workspaceId: ws.id, name: 'Empty Scope WF', source: agentTrigGraph, layout: {} }),
+    })).json()).workflow;
+    const pubTrig = await (await fetch(`${baseUrl}/v1/workflows/${wfTrig.id}/publish`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ expectedRevision: 1 }),
+    })).json();
+    const actTrig = await (await fetch(`${baseUrl}/v1/activations`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ versionId: pubTrig.version.id, enabled: true }),
+    })).json();
+    const emptyScopeInvoke = await fetch(`${baseUrl}/v1/activations/${actTrig.activation.id}/agent-invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${trigTok}` },
+      body: JSON.stringify({ input: {}, idempotencyKey: `empty-scope-${Date.now()}` }),
+    });
+    assert.equal(emptyScopeInvoke.status, 403, 'Empty allowedAgentIds must fail closed with 403');
+    const emptyScopeJson = await emptyScopeInvoke.json();
+    assert.equal(emptyScopeJson.error?.code ?? emptyScopeJson.code, 'AGENT_SCOPE_DENIED');
+
     console.log('RESOURCE_ARCHITECTURE_TESTS_PASS');
   } finally {
     if (p0) await p0.close();

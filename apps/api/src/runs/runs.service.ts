@@ -70,7 +70,9 @@ function loadVaultAbi() {
 @Injectable()
 export class RunsService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
-  private busy = false;
+  private activeWorkers = 0;
+  private shuttingDown = false;
+  private readonly inFlight = new Set<Promise<void>>();
   private readonly workerId = `worker-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
 
   constructor(
@@ -80,34 +82,76 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
+    const intervalMs = getEnv().RUNS_POLL_INTERVAL_MS;
     this.timer = setInterval(() => {
       void this.tick();
-    }, 1500);
+    }, intervalMs);
   }
 
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    this.shuttingDown = true;
     if (this.timer) clearInterval(this.timer);
+    if (this.inFlight.size > 0) {
+      await Promise.allSettled([...this.inFlight]);
+    }
   }
 
   private async tick() {
-    if (this.busy) return;
-    this.busy = true;
-    try {
+    if (this.shuttingDown) return;
+    await this.sweepExpiredAgentTasks().catch(() => undefined);
+    const maxConcurrency = getEnv().RUNS_WORKER_CONCURRENCY;
+    while (!this.shuttingDown && this.activeWorkers < maxConcurrency) {
       const job = await claimNextJob(this.prisma, this.workerId);
-      if (!job) return;
-      try {
-        await this.processJob(job);
-        await completeJob(this.prisma, job.id, job.fence, this.workerId);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (job.attempts >= job.maxAttempts) {
-          await markJobDead(this.prisma, job.id, job.fence, this.workerId, msg);
-        } else {
-          await rescheduleJob(this.prisma, job.id, job.fence, this.workerId, msg, 3000);
+      if (!job) break;
+      this.activeWorkers += 1;
+      const p = (async () => {
+        try {
+          await this.processJob(job);
+          await completeJob(this.prisma, job.id, job.fence, this.workerId);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (job.attempts >= job.maxAttempts) {
+            await markJobDead(this.prisma, job.id, job.fence, this.workerId, msg);
+          } else {
+            await rescheduleJob(this.prisma, job.id, job.fence, this.workerId, msg, 3000);
+          }
+        } finally {
+          this.activeWorkers = Math.max(0, this.activeWorkers - 1);
         }
+      })();
+      this.inFlight.add(p);
+      void p.finally(() => this.inFlight.delete(p));
+    }
+  }
+
+  private async sweepExpiredAgentTasks() {
+    const now = new Date();
+    const expired = await this.prisma.agentTask.findMany({
+      where: {
+        status: { in: ['PENDING', 'LEASED'] },
+        deadline: { lt: now },
+        kind: { in: ['EXECUTE_AGENT_TASK', 'PROPOSE_ACTION'] },
+      },
+      include: { nodeRun: true },
+      take: 10,
+    });
+    for (const t of expired) {
+      const claimed = await this.prisma.agentTask.updateMany({
+        where: { id: t.id, status: { in: ['PENDING', 'LEASED'] }, deadline: { lt: now } },
+        data: { status: 'FAILED', failureCode: 'TASK_TIMEOUT' },
+      });
+      if (claimed.count === 1) {
+        await this.failV3Node(
+          t.nodeRunId,
+          t.nodeRun.runId,
+          t.nodeRun.nodeId,
+          t.nodeRun.attempts || 1,
+          0n,
+          t.input,
+          'TASK_TIMEOUT',
+          'Agent task exceeded deadline'
+        );
       }
-    } finally {
-      this.busy = false;
     }
   }
 
@@ -714,6 +758,15 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       compiledNode.settings?.onError === 'error-port' && nodeDef?.allowedErrorMode === 'error-port';
 
     await this.prisma.$transaction(async (tx) => {
+      const latestNr = await tx.nodeRun.findUnique({ where: { id: nr.id }, include: { run: true } });
+      if (
+        !latestNr ||
+        latestNr.status !== 'RUNNING' ||
+        latestNr.attempts !== attemptNo ||
+        ['CANCELLED', 'STOPPED', 'FAILED'].includes(latestNr.run.status)
+      ) {
+        return;
+      }
       if (outcome.state === 'succeeded') {
         const outputHash = keccak256(stringToHex(stableStringify(outcome.output)));
         await tx.nodeAttempt.create({
@@ -1249,6 +1302,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     const outputHash = keccak256(stringToHex(stableStringify(output)));
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`run-advance:${nr.runId}`}))`;
       await tx.nodeAttempt.create({
         data: {
           nodeRunId: nr.id,
@@ -1328,10 +1382,14 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         currentRun &&
         currentRun.status !== 'FAILED' &&
         currentRun.status !== 'CANCELLED' &&
-        topNodes.every((n) => ['SUCCEEDED', 'SKIPPED', 'FAILED', 'CANCELLED'].includes(n.status))
+        topNodes.every((n) => ['SUCCEEDED', 'SKIPPED'].includes(n.status))
       ) {
         await tx.run.update({ where: { id: nr.runId }, data: { status: 'COMPLETED' } });
-      } else {
+      } else if (
+        currentRun &&
+        currentRun.status !== 'FAILED' &&
+        currentRun.status !== 'CANCELLED'
+      ) {
         await tx.run.update({ where: { id: nr.runId }, data: { status: 'RUNNING' } });
       }
     });
@@ -1350,6 +1408,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     const endedAt = new Date();
     const inputHash = keccak256(stringToHex(stableStringify(inputData ?? {})));
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`run-advance:${runId}`}))`;
       await tx.nodeAttempt.create({
         data: {
           nodeRunId,

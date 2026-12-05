@@ -3,6 +3,7 @@ import { stableStringify } from '@writarc/compiler';
 import { type CompiledGraphPlan } from '@writarc/policy-ir';
 import { decodeEventLog, keccak256, stringToHex, toEventSignature, type Address } from 'viem';
 import { ChainService } from '../chain/chain.service.js';
+import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
 
 function jsonSafe(obj: unknown): any {
@@ -20,9 +21,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
+    const intervalMs = getEnv().EVENTS_POLL_INTERVAL_MS;
     this.timer = setInterval(() => {
       void this.pollAll().catch(() => undefined);
-    }, 10_000);
+    }, intervalMs);
   }
 
   onModuleDestroy() {
@@ -39,11 +41,22 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       });
       if (activations.length === 0) return;
 
+      const targetChainId = getEnv().CHAIN_ID;
       const chainId = await this.chain.publicClient.getChainId();
-      if (chainId !== 84532) return;
+      if (chainId !== targetChainId) return;
 
       for (const act of activations) {
-        await this.pollActivation(act).catch(() => undefined);
+        const lockRows = await this.prisma.$queryRaw<Array<{ locked: boolean }>>`
+          SELECT pg_try_advisory_lock(hashtext(${`event-act:${act.id}`})) AS locked
+        `;
+        if (!lockRows[0]?.locked) continue;
+        try {
+          await this.pollActivation(act).catch(() => undefined);
+        } finally {
+          await this.prisma.$queryRaw`
+            SELECT pg_advisory_unlock(hashtext(${`event-act:${act.id}`}))
+          `.catch(() => undefined);
+        }
       }
     } finally {
       this.busy = false;
@@ -56,10 +69,11 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     if (!trigNode) return { processedLogs: 0, runsCreated: 0 };
 
     const cfg = trigNode.config as Record<string, any>;
+    const targetChainId = getEnv().CHAIN_ID;
     const rev = await this.prisma.contractRevision.findUnique({
       where: { id: String(cfg.contractRevisionId ?? '') },
     });
-    if (!rev || rev.chainId !== 84532) return { processedLogs: 0, runsCreated: 0 };
+    if (!rev || rev.chainId !== targetChainId) return { processedLogs: 0, runsCreated: 0 };
 
     const abiItem = (rev.abi as any[]).find(
       (i) => i.type === 'event' && !i.anonymous && toEventSignature(i) === cfg.eventSignature
@@ -103,7 +117,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (fromBlock > safeHead) return { processedLogs: 0, runsCreated: 0 };
-    const toBlock = fromBlock + 99n < safeHead ? fromBlock + 99n : safeHead;
+    const maxBatch = BigInt(getEnv().EVENTS_BATCH_BLOCKS);
+    const toBlock = fromBlock + maxBatch - 1n < safeHead ? fromBlock + maxBatch - 1n : safeHead;
 
     const indexedArgs =
       cfg.indexedFilter && typeof cfg.indexedFilter === 'object' && Object.keys(cfg.indexedFilter).length > 0
@@ -135,7 +150,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         where: {
           activationId_chainId_txHash_logIndex: {
             activationId: act.id,
-            chainId: 84532,
+            chainId: targetChainId,
             txHash: log.transactionHash,
             logIndex: log.logIndex,
           },
@@ -153,7 +168,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         args: dec.args,
         eventSignature: cfg.eventSignature,
         emitter: rev.address,
-        chainId: 84532,
+        chainId: targetChainId,
         blockNumber: log.blockNumber.toString(),
         blockHash: log.blockHash,
         transactionHash: log.transactionHash,
@@ -182,7 +197,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           await this.prisma.eventInbox.create({
             data: {
               activationId: act.id,
-              chainId: 84532,
+              chainId: targetChainId,
               txHash: log.transactionHash!,
               logIndex: log.logIndex!,
               blockNumber: log.blockNumber!,
@@ -216,7 +231,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         await tx.eventInbox.create({
           data: {
             activationId: act.id,
-            chainId: 84532,
+            chainId: targetChainId,
             txHash: log.transactionHash!,
             logIndex: log.logIndex!,
             blockNumber: log.blockNumber!,

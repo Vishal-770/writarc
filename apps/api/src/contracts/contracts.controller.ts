@@ -29,6 +29,7 @@ import {
 import { z } from 'zod';
 import { SessionGuard } from '../auth/guards.js';
 import { ChainService } from '../chain/chain.service.js';
+import { getEnv } from '../env.js';
 import { PrismaService } from '../prisma.service.js';
 
 function jsonSafe(obj: unknown): any {
@@ -175,7 +176,7 @@ export class ContractsController {
         data: {
           connectionId: conn.id,
           revision: 1,
-          chainId: 84532,
+          chainId: getEnv().CHAIN_ID,
           address,
           abi: jsonSafe(parsed.abi),
           abiHash,
@@ -240,7 +241,7 @@ export class ContractsController {
         data: {
           connectionId: conn.id,
           revision: nextRevNo,
-          chainId: 84532,
+          chainId: getEnv().CHAIN_ID,
           address,
           abi: jsonSafe(parsed.abi),
           abiHash,
