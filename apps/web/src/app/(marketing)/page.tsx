@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowUpRight, Bot, Braces, Check, ChevronDown, FileCheck, Fingerprint, GitBranch, KeyRound, Landmark, Plug, ShieldCheck, Wallet } from 'lucide-react';
 import { MobileSiteNav } from '@/components/mobile-site-nav';
 import { AuthorityRoles, ExecutionRecord } from './governance';
+import { LenisScroll } from './lenis-scroll';
 import './landing.css';
 
 export const metadata = {
@@ -43,7 +44,7 @@ const questions = [
 ];
 
 export default function LandingPage() {
-  return <div className="wr-site"><a className="wr-skip" href="#content">Skip to content</a>
+  return <div className="wr-site"><LenisScroll /><a className="wr-skip" href="#content">Skip to content</a>
     <div className="wr-ink wr-hero">
       <header className="wr-wrap wr-nav">
         <Link href="/" className="wr-brand"><i className="wr-mark" />Writarc</Link>

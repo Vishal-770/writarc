@@ -35,17 +35,17 @@
 .wr-mark {width:1.55em;aspect-ratio:1;display:inline-block;background:currentColor;mask:url('/brand/writarc-mark.png') center/contain no-repeat}
 .wr-nav>nav,.wr-foot nav {gap:clamp(.7rem,2vw,2rem);font-size:.88rem}
 .wr-hero {overflow:hidden;background-image:radial-gradient(var(--line) .8px,transparent .8px);background-size:26px 26px}
-.wr-stage {position:relative;min-height:clamp(35rem,52vw,47rem);isolation:isolate}
+.wr-stage {position:relative;min-height:clamp(41rem,54vw,50rem);isolation:isolate}
 .wr-wires {position:absolute;inset:0;width:100%;height:100%;color:var(--tone);opacity:.55;z-index:-1}
 .wr-lead,.wr-proof {display:flex;flex-direction:column;align-items:center;text-align:center}
-.wr-lead {padding:clamp(2.6rem,5vw,5rem) 1rem 0}
-.wr-lead>p:not(.wr-kicker) {max-width:43ch;margin:1.15rem 0}
+.wr-lead {position:relative;z-index:2;padding:clamp(2.4rem,4.5vw,4.5rem) 1rem clamp(11rem,17vw,15rem)}
+.wr-lead>p:not(.wr-kicker) {max-width:46ch;margin:1.15rem 0}
 .wr-port,.wr-hub {position:absolute;display:grid;place-items:center;background:var(--ink);color:var(--tone);border:1px solid var(--line);transform:translate(-50%,-50%);outline:1px solid var(--line);outline-offset:.35rem}
 .wr-port {width:clamp(3rem,5.8vw,6rem);aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 0 .45rem var(--ink);background:var(--tone);color:var(--ink)}
 .wr-port:hover {outline-color:var(--tone)}
 .wr-port svg {width:45%;height:45%}
 .wr-port-0 {left:11.5%;top:34%}.wr-port-1 {left:8%;top:72%}.wr-port-2 {left:90.5%;top:69%}.wr-port-3 {left:94%;top:33%}
-.wr-hub {left:50%;top:77%;width:clamp(4.8rem,10vw,10rem);aspect-ratio:1;transform:translate(-50%,-50%) rotate(6deg)}
+.wr-hub {left:50%;top:82%;width:clamp(4.8rem,9.5vw,9.5rem);aspect-ratio:1;transform:translate(-50%,-50%) rotate(6deg)}
 .wr-hub .wr-mark {width:50%;transform:rotate(-6deg)}
 .wr-tech {flex-wrap:wrap;justify-content:space-around;padding:1.25rem 0 2rem;font-weight:550;color:var(--dim)}
 .wr-intro,.wr-split {padding-block:clamp(3rem,7vw,7rem)}
@@ -81,7 +81,7 @@
 .wr-skip:not(:focus) {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 @media(max-width:767px){
 .wr-wrap{width:90%}.wr-nav{gap:.75rem}.wr-nav>nav{display:none}.wr-nav>.wr-button{margin-left:auto}
-.wr-stage{min-height:36rem}.wr-lead{padding-top:2.8rem}.wr-wires{top:48%;height:48%}.wr-port-0,.wr-port-3{top:64%}.wr-port-1,.wr-port-2{top:82%}.wr-hub{top:85%}
+.wr-stage{min-height:40rem}.wr-lead{padding-top:2.4rem;padding-bottom:10.5rem}.wr-wires{top:48%;height:48%}.wr-port-0,.wr-port-3{top:64%}.wr-port-1,.wr-port-2{top:82%}.wr-hub{top:86%}
 .wr-tech{display:grid;grid-template-columns:1fr 1fr;text-align:center;font-size:.78rem;gap:.65rem}
 .wr-split,.wr-grid{grid-template-columns:1fr}.wr-split{gap:2rem}.wr-grid article,.wr-grid article:first-child{border-left:none;padding:1.8rem 0;border-bottom:1px dashed var(--line)}
 .wr-feature{grid-template-columns:1fr minmax(6.5rem,.65fr)}.wr-spec{padding:.65rem}.wr-foot{align-items:start;flex-wrap:wrap}.wr-events{gap:.4rem}.wr-events span{font-size:.7rem}
