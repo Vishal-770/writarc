@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Writarc — Deterministic Policy-to-Governance Compiler',
-  description: 'Build agent workflows and compile financial rules for Bloxchain on Base Sepolia.',
+  title: 'Writarc — Governed Execution Infrastructure for AI Agents',
+  description: 'Not another workflow automation tool. Programmable on-chain permissions, separation of duties, 2-of-2 DKLs23 MPC signing, and Bloxchain enforcement on Base Sepolia.',
   icons: { icon: '/brand/writarc-mark.png', apple: '/brand/writarc-mark.png' },
 };
 
