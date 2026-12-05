@@ -99,42 +99,42 @@ resource "aws_instance" "writarc_api" {
   }
 
   user_data = <<-EOF
-    #!/usr/bin/env bash
-    set -euo pipefail
+#!/usr/bin/env bash
+set -euo pipefail
 
-    # 2 GB swap for Free Tier 1 GB RAM safety
-    if [ ! -f /swapfile ]; then
-      fallocate -l 2G /swapfile
-      chmod 600 /swapfile
-      mkswap /swapfile
-      swapon /swapfile
-      echo '/swapfile none swap sw 0 0' >> /etc/fstab
-    fi
+# 2 GB swap for Free Tier 1 GB RAM safety
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
 
-    apt-get update
-    apt-get install -y ca-certificates curl
-    install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-    chmod a+r /etc/apt/keyrings/docker.asc
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
-    apt-get update
-    apt-get install -y docker-ce docker-ce-cli containerd.io
+apt-get update
+apt-get install -y ca-certificates curl
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+apt-get update
+apt-get install -y docker-ce docker-ce-cli containerd.io
 
-    mkdir -p /opt/writarc
-    cat > /opt/writarc/.env <<'ENVEOF'
+mkdir -p /opt/writarc
+cat > /opt/writarc/.env <<'ENVEOF'
 ${var.api_env_content}
 ENVEOF
-    chmod 600 /opt/writarc/.env
+chmod 600 /opt/writarc/.env
 
-    docker pull ${var.api_image}
-    docker rm -f writarc-api || true
-    docker run -d \
-      --name writarc-api \
-      --restart unless-stopped \
-      --env-file /opt/writarc/.env \
-      -p 4000:4000 \
-      ${var.api_image}
-  EOF
+docker pull ${var.api_image}
+docker rm -f writarc-api || true
+docker run -d \
+  --name writarc-api \
+  --restart unless-stopped \
+  --env-file /opt/writarc/.env \
+  -p 4000:4000 \
+  ${var.api_image}
+EOF
 
   tags = {
     Name = "${var.name_prefix}-api"
