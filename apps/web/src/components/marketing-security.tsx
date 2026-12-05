@@ -35,7 +35,9 @@ export function SigningBoundary() {
               </div>
             ))}
           </div>
-          <div aria-hidden="true" className="mx-auto h-4 w-1/2 rounded-b-lg border-x border-b border-primary/40" />
+          <div aria-hidden="true" className="mx-auto h-4 w-1/2 rounded-b-lg border-x border-b border-primary/20">
+            <div data-signing-pulse className="h-full origin-center border-b border-primary/70" />
+          </div>
           <ArrowDown aria-hidden="true" className="mx-auto mb-2 size-4 text-primary-text" />
           <div className="rounded-lg border border-primary/25 bg-primary/10 px-3 py-3 text-center">
             <p className="text-sm font-semibold">One EIP-712 intent signature</p>

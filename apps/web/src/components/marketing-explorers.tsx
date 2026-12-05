@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ArrowRight, Braces, GitBranch, Plug, ShieldCheck, Terminal } from 'lucide-react';
+import { LandingPanel } from '@/components/landing-panel';
 import { CopyButton } from '@/components/shared';
 
 const compilerViews = [
@@ -55,15 +56,17 @@ export function CompilerExplorer() {
         ))}
       </div>
       <div aria-live="polite" className="p-4 sm:p-6">
-        <p className="min-h-[3.75rem] max-w-[58ch] text-sm leading-relaxed text-muted-foreground sm:min-h-[3.5rem]">{view.description}</p>
-        <dl className="mt-4 border-t">
-          {view.rows.map(([name, value]) => (
-            <div key={name} className="grid items-baseline gap-1 border-b py-3 last:border-b-0 sm:grid-cols-[9.5rem_1fr] sm:gap-3">
-              <dt className="text-xs font-semibold sm:text-sm">{name}</dt>
-              <dd className="text-sm text-muted-foreground">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <LandingPanel step={selected}>
+          <p className="min-h-[3.75rem] max-w-[58ch] text-sm leading-relaxed text-muted-foreground sm:min-h-[3.5rem]">{view.description}</p>
+          <dl className="mt-4 border-t">
+            {view.rows.map(([name, value]) => (
+              <div key={name} className="grid items-baseline gap-1 border-b py-3 last:border-b-0 sm:grid-cols-[9.5rem_1fr] sm:gap-3">
+                <dt className="text-xs font-semibold sm:text-sm">{name}</dt>
+                <dd className="text-sm text-muted-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </LandingPanel>
       </div>
     </div>
   );
@@ -106,7 +109,9 @@ export function ConnectorExplorer({ repository }: { repository: string }) {
             </button>
           ))}
         </div>
-        <p aria-live="polite" className="mt-4 max-w-[56ch] text-sm leading-relaxed text-muted-foreground">{mode.description}</p>
+        <div aria-live="polite" className="mt-4 max-w-[56ch] text-sm leading-relaxed text-muted-foreground">
+          <LandingPanel step={selected}><p>{mode.description}</p></LandingPanel>
+        </div>
         <div className="mt-4 flex min-w-0 items-center gap-2 rounded-md border bg-background p-2 pl-3">
           <code className="min-w-0 flex-1 break-words font-mono text-xs leading-relaxed text-primary-text sm:text-sm">{mode.command}</code>
           <CopyButton value={mode.command} />

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LandingPanel } from '@/components/landing-panel';
 import { ArrowRight, Check, FileCheck, ShieldCheck, Wallet } from 'lucide-react';
 
 const stages = [
@@ -40,7 +41,7 @@ export function BloxchainExplorer() {
   const Icon = stage.icon;
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
+    <div className="settlement-explorer overflow-hidden rounded-xl border bg-card">
       <div className="grid md:grid-cols-[minmax(13rem,.65fr)_1fr]">
         <div role="group" aria-label="Protected payment steps" className="grid gap-1 border-b bg-muted/40 p-2 sm:p-3 md:border-b-0 md:border-r">
           {stages.map(({ title }, index) => (
@@ -52,12 +53,14 @@ export function BloxchainExplorer() {
             </button>
           ))}
         </div>
-        <div aria-live="polite" className="flex min-h-[16rem] flex-col items-start justify-center p-5 sm:p-7">
-          <Icon className="mb-3 size-5 text-primary-text" aria-hidden="true" />
-          <h3 className="text-xl font-semibold tracking-tight">{stage.title}</h3>
-          <p className="mt-1 text-xs font-medium text-primary-text">{stage.actor}</p>
-          <p className="mt-3 max-w-[56ch] text-sm leading-relaxed text-muted-foreground">{stage.detail}</p>
-          <p className="mt-4 border-t pt-3 text-sm font-medium leading-relaxed">{stage.result}</p>
+        <div aria-live="polite" className="grid min-h-[17rem] items-center p-5 sm:p-7">
+          <LandingPanel step={selected}>
+            <Icon className="mb-3 size-5 text-primary-text" aria-hidden="true" />
+            <h3 className="text-xl font-semibold tracking-tight">{stage.title}</h3>
+            <p className="mt-1 text-xs font-medium text-primary-text">{stage.actor}</p>
+            <p className="mt-3 max-w-[56ch] text-sm leading-relaxed text-muted-foreground">{stage.detail}</p>
+            <p className="mt-4 border-t pt-3 text-sm font-medium leading-relaxed">{stage.result}</p>
+          </LandingPanel>
         </div>
       </div>
     </div>
