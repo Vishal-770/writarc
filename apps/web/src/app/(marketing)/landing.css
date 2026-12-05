@@ -87,3 +87,6 @@
 .wr-feature{grid-template-columns:1fr minmax(6.5rem,.65fr)}.wr-spec{padding:.65rem}.wr-foot{align-items:start;flex-wrap:wrap}.wr-events{gap:.4rem}.wr-events span{font-size:.7rem}
 }
 @media(prefers-reduced-motion:no-preference){.wr-hub{animation:wr-arrive .65s ease-out}.wr-port{transition:outline-color .18s,scale .18s}.wr-port:hover{scale:1.04}@keyframes wr-arrive{from{opacity:.3;translate:0 .5rem}to{opacity:1;translate:0 0}}}
+.wr-role small {display:block;color:var(--primary);font-size:.76rem;font-weight:550;margin-bottom:.35rem}
+.wr-record {padding:2rem 0 3rem;border-top:1px dashed var(--line)}
+.wr-record p {max-width:72ch;margin:.65rem 0 1rem}
