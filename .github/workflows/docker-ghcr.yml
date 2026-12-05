@@ -38,6 +38,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install Foundry & compile contracts (for writarc-api)
+        if: matrix.name == 'writarc-api'
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Set up pnpm & Node (for OpenZeppelin contract remappings)
+        if: matrix.name == 'writarc-api'
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        if: matrix.name == 'writarc-api'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install root contract deps & build Solidity artifacts
+        if: matrix.name == 'writarc-api'
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter .
+          forge build --root contracts
+
       - name: Set lowercase owner
         id: meta_owner
         run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"

@@ -13,7 +13,7 @@ COPY packages/signers/package.json packages/signers/
 COPY packages/mpc-participant/package.json packages/mpc-participant/
 COPY apps/api/package.json apps/api/
 
-RUN pnpm install --frozen-lockfile --filter @writarc/api... --filter @writarc/database
+RUN pnpm install --frozen-lockfile --ignore-scripts --filter @writarc/api... --filter @writarc/database
 
 COPY packages/policy-ir packages/policy-ir
 COPY packages/compiler packages/compiler

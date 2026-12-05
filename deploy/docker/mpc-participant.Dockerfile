@@ -7,7 +7,7 @@ COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY packages/policy-ir/package.json packages/policy-ir/
 COPY packages/mpc-participant/package.json packages/mpc-participant/
 
-RUN pnpm install --frozen-lockfile --filter @writarc/mpc-participant...
+RUN pnpm install --frozen-lockfile --ignore-scripts --filter @writarc/mpc-participant...
 
 COPY packages/policy-ir packages/policy-ir
 COPY packages/mpc-participant packages/mpc-participant
