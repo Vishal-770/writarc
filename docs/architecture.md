@@ -1,0 +1,41 @@
+# Writarc Resource, Wallet, MPC, and Workflow Architecture
+
+## 1. Five Independently Managed Resources
+1. **Agent Hub (`Agent` / `AgentInstallation` / `AgentCredential`):**
+   - General-purpose off-chain workers (`role = 'GENERAL' | 'TASK_EXECUTOR' | 'PROPOSER' | 'RISK_REVIEWER'`).
+   - Walletless registration & pairing supported (`POST /v1/agents` without `intentAddress`/`nativeAddress`; `POST /v1/agent-pairings/exchange` without `candidateAddress`).
+   - Scoped Bearer token hashes stored in PostgreSQL; raw tokens stay on the local connector.
+2. **Wallets & Signers (`WalletLink` & `SignerProfile`):**
+   - Human wallets (`O`, `X`, `H`) verified via SIWE challenges (`POST /v1/wallets/challenge` → `/verify`).
+   - Independent Local EOA signers (`POST /v1/signers/eoa` → `/verify-eoa`) with separate ownership proofs when `intentAddress` and `nativeAddress` differ.
+   - Independent 2-of-2 DKLs23 MPC signers (`POST /v1/signers/ceremonies` → `/result` → `/confirm`), requiring **mandatory** threshold challenge signing (`runThresholdSignChallenge`) before marking `VERIFIED`.
+   - Verified signers are attached to agents via `POST /v1/agents/:id/assign-signer`.
+3. **Governed Accounts (`BasicAccount`):**
+   - Optional for general onboarding and ordinary workflows.
+   - Required only when deploying a protected financial workflow (`BasicFactory.cloneBlox`).
+4. **Workflow Studio (`Workflow` / `WorkflowVersion`):**
+   - Ordinary workflows (`Author → Compile → Publish → Activate → Execute`) require no wallet, `BasicAccount`, or `Deployment` record.
+   - Protected workflows (`chain.protectedPayment`) require verified `proposerAgent` + `riskAgent` signing identities, `BasicAccount`, `WorkflowVault` deployment, Bloxchain config/verify, and funding.
+5. **Deployments (`Deployment` / `WorkflowVault`):**
+   - Published versions are immutable; one protected run per `WorkflowVault`.
+
+## 2. Signing Identities & Key Custody
+
+| Identity | Responsibility | Key Custody |
+| :--- | :--- | :--- |
+| `O` | `BasicAccount` owner, vault deploy, Bloxchain config, `revoke`/`refund`/cancel | Browser wallet |
+| `X` | `BasicAccount` recovery authority | Separate recovery wallet |
+| `H` | `APPLICATION` (`WorkflowVault`) + `NATIVE` (`SIGN_META_APPROVE`) approvals | Browser / hardware wallet |
+| `P_intent` | EIP-712 `Intent` (`SIGN_INTENT`) | Local encrypted connector EOA |
+| `P_native` | Direct `GuardController.executeWithTimeLock` caller (`PROPOSER_ROLE`) | Local encrypted connector EOA (needs gas) |
+| `R` | Independent EIP-712 `RiskApproval` (`EVALUATE_RISK`) | Independent local EOA |
+| `M` | Optional 2-of-2 DKLs23 threshold `SIGN_INTENT` signer | Split across Party 0 & Party 1 encrypted storage |
+| `B` | Restricted meta-tx relayer (`BROADCASTER_ROLE`) | Backend secret manager (`BROADCASTER_PRIVATE_KEY`) |
+
+## 3. MPC Share Loss & Participant Replacement
+- Because 2-of-2 DKLs23 requires both encrypted shares (Party 0 and Party 1) and neither the coordinator nor PostgreSQL holds any share, **losing either share is unrecoverable for that threshold address `M`**.
+- Replacing a participant or rotating shares requires running a new DKG ceremony (`POST /v1/signers/ceremonies`), verifying the new threshold address via challenge signing, and publishing/deploying a new immutable `WorkflowVersion` + `WorkflowVault` policy referencing the new `M` (revoking/refunding any prior active vault if needed).
+
+## 4. Signing-Oracle Protections (`@writarc/agent-connector`)
+- Local connectors validate `chainId === 84532`, valid non-zero addresses, positive amounts, non-expired deadlines, valid `policyHash`/`runId`, `WorkflowVault.settle(...)` selector, and non-payable `value === 0` before signing.
+- `EVALUATE_RISK` refuses automatic approval (`RISK_DECISION_REQUIRED`), and `threshold-ecdsa-2of2` refuses silent EOA fallback.

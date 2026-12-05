@@ -27,6 +27,8 @@
   },
   "devDependencies": {
     "@writarc/agent-connector": "workspace:*",
+    "@writarc/agent-sdk": "workspace:*",
+    "@writarc/mpc-participant": "workspace:*",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^8.0.2",

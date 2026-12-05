@@ -31,7 +31,7 @@ export default function AgentsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [provider, setProvider] = useState('CLAUDE_CODE');
-  const [role, setRole] = useState('PROPOSER');
+  const [role, setRole] = useState('GENERAL');
   const [intentAddress, setIntentAddress] = useState('');
   const [pairingInfo, setPairingInfo] = useState<{ agentId: string; pairingId: string; pairingCode: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -66,6 +66,7 @@ export default function AgentsPage() {
     setErr('');
     setSubmitting(true);
     try {
+      const trimmedAddr = intentAddress.trim();
       await apiFetch('/agents', {
         method: 'POST',
         body: JSON.stringify({
@@ -73,8 +74,7 @@ export default function AgentsPage() {
           name,
           provider,
           role,
-          intentAddress,
-          nativeAddress: role === 'PROPOSER' ? intentAddress : undefined,
+          ...(trimmedAddr ? { intentAddress: trimmedAddr, nativeAddress: role === 'PROPOSER' ? trimmedAddr : undefined } : {}),
         }),
       });
       setName('');
@@ -163,25 +163,25 @@ export default function AgentsPage() {
                       </Select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Governance Role</Label>
+                      <Label>Agent Role</Label>
                       <Select value={role} onValueChange={(v) => v && setRole(v)}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="PROPOSER">PROPOSER (P)</SelectItem>
-                          <SelectItem value="RISK_REVIEWER">RISK_REVIEWER (R)</SelectItem>
-                          <SelectItem value="TASK_EXECUTOR">TASK_EXECUTOR (Ordinary BYOA)</SelectItem>
+                          <SelectItem value="GENERAL">General Worker (Walletless)</SelectItem>
+                          <SelectItem value="TASK_EXECUTOR">Task Executor (Ordinary BYOA)</SelectItem>
+                          <SelectItem value="PROPOSER">Financial Proposer (P)</SelectItem>
+                          <SelectItem value="RISK_REVIEWER">Risk Reviewer (R)</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="agent-addr">Signer Public Address (EOA)</Label>
+                    <Label htmlFor="agent-addr">Signer Public Address (Optional — for financial roles)</Label>
                     <Input
                       id="agent-addr"
-                      required
                       value={intentAddress}
                       onChange={(e) => setIntentAddress(e.target.value)}
-                      placeholder="0x..."
+                      placeholder="0x... (optional for walletless agents)"
                       className="font-mono text-xs"
                     />
                   </div>

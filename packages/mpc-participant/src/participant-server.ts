@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { hashTypedData, hexToBytes, type Address, type Hex } from 'viem';
+import { hashMessage, hashTypedData, hexToBytes, type Address, type Hex } from 'viem';
 import { buildVaultDomain, INTENT_EIP712_TYPES, type VaultIntent } from '@writarc/policy-ir';
 import {
   decryptKeyshare,
@@ -46,7 +46,28 @@ export interface ParticipantServerOptions {
   onSignConsent?: (req: { sessionId: string; digest: Hex; context?: unknown }) => Promise<boolean> | boolean;
 }
 
+export interface CeremonyProofContext {
+  ceremonyProof?: {
+    ceremonyId: string;
+    profileId: string;
+    message: string;
+  };
+}
+
 function verifyTypedIntentContext(digest: Hex, context: unknown): { ok: true } | { ok: false; error: string } {
+  const proofCtx = context as CeremonyProofContext | undefined;
+  if (proofCtx?.ceremonyProof) {
+    const { ceremonyId, profileId, message } = proofCtx.ceremonyProof;
+    if (
+      typeof message === 'string' &&
+      message.startsWith('Writarc MPC Ceremony Proof ') &&
+      message.includes(ceremonyId) &&
+      digest.toLowerCase() === hashMessage(message).toLowerCase()
+    ) {
+      return { ok: true };
+    }
+    return { ok: false, error: 'INVALID_CEREMONY_PROOF' };
+  }
   const ctx = context as TypedIntentContext | undefined;
   if (!ctx?.typedIntent) return { ok: false, error: 'TYPED_INTENT_REQUIRED' };
   const ti = ctx.typedIntent;

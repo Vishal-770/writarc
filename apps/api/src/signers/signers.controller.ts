@@ -18,15 +18,36 @@ import { SessionGuard } from '../auth/guards.js';
 import { sha256Hex } from '../auth/auth.service.js';
 import { PrismaService } from '../prisma.service.js';
 
-const createCeremonySchema = z.object({
-  agentId: z.string().uuid(),
-  participant0PeerId: z.string().min(1),
-  participant1PeerId: z.string().min(1),
+const createCeremonySchema = z
+  .object({
+    workspaceId: z.string().uuid().optional(),
+    agentId: z.string().uuid().optional(),
+    label: z.string().min(1).max(80).optional(),
+    participant0PeerId: z.string().min(1),
+    participant1PeerId: z.string().min(1),
+  })
+  .refine((v) => Boolean(v.workspaceId || v.agentId), 'Either workspaceId or agentId is required');
+
+const createEoaSignerSchema = z.object({
+  workspaceId: z.string().uuid(),
+  label: z.string().min(1).max(80),
+  publicAddress: z.string().refine((v) => isAddress(v)),
+  nativeAddress: z.string().refine((v) => isAddress(v)).optional(),
+});
+
+const verifyEoaSignerSchema = z.object({
+  intentSignature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+  nativeSignature: z.string().regex(/^0x[0-9a-fA-F]+$/).optional(),
 });
 
 const ceremonyResultSchema = z.object({
   publicAddress: z.string().refine((v) => isAddress(v)),
   publicKeyFingerprint: z.string().min(8),
+});
+
+const confirmCeremonySchema = z.object({
+  challengeMessage: z.string().min(1).optional(),
+  challengeSignature: z.string().regex(/^0x[0-9a-fA-F]+$/),
 });
 
 const createSigningSessionSchema = z.object({
@@ -41,15 +62,23 @@ const createSigningSessionSchema = z.object({
 export class SignersController {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async assertWorkspaceOwner(workspaceId: string, userId: string) {
+    const m = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+    });
+    if (!m || m.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workspace not found' });
+    }
+    if (m.role !== 'OWNER') {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Owner role required' });
+    }
+    return m;
+  }
+
   private async assertAgentOwner(agentId: string, userId: string) {
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId } });
     if (!agent) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Agent not found' });
-    const m = await this.prisma.membership.findUnique({
-      where: { workspaceId_userId: { workspaceId: agent.workspaceId, userId } },
-    });
-    if (!m || m.role !== 'OWNER') {
-      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Owner role required' });
-    }
+    await this.assertWorkspaceOwner(agent.workspaceId, userId);
     return agent;
   }
 
@@ -67,8 +96,14 @@ export class SignersController {
       select: { id: true, name: true, role: true, provider: true },
     });
     const agentMap = new Map(agents.map((a) => [a.id, a]));
+    const agentIds = agents.map((a) => a.id);
     const rawSigners = await this.prisma.signerProfile.findMany({
-      where: { agentId: { in: agents.map((a) => a.id) } },
+      where: {
+        OR: [
+          { workspaceId },
+          ...(agentIds.length > 0 ? [{ agentId: { in: agentIds } }] : []),
+        ],
+      },
       include: {
         participants: true,
         ceremonies: { orderBy: { createdAt: 'desc' }, take: 3 },
@@ -76,16 +111,105 @@ export class SignersController {
       },
       orderBy: { createdAt: 'desc' },
     });
-    const signers = rawSigners.map((s) => ({ ...s, agent: agentMap.get(s.agentId) ?? null }));
+    const signers = rawSigners.map((s) => ({ ...s, agent: s.agentId ? agentMap.get(s.agentId) ?? null : null }));
     return { signers };
+  }
+
+  @Post('signers/eoa')
+  async createEoaSigner(@Body() body: unknown, @Req() req: any) {
+    const parsed = createEoaSignerSchema.parse(body);
+    await this.assertWorkspaceOwner(parsed.workspaceId, req.user.id);
+    const publicAddress = parsed.publicAddress.toLowerCase();
+    const nativeAddress = parsed.nativeAddress?.toLowerCase() ?? null;
+    const nonce = crypto.randomBytes(16).toString('hex');
+
+    const profile = await this.prisma.signerProfile.create({
+      data: {
+        workspaceId: parsed.workspaceId,
+        label: parsed.label,
+        publicAddress,
+        nativeAddress,
+        scheme: 'eoa',
+        keyEpoch: 1,
+        libraryRelease: 'viem-eoa',
+        publicKeyFingerprint: `eoa:${publicAddress.slice(2, 18)}`,
+        challengeNonce: nonce,
+        status: 'AWAITING_PROOF',
+      },
+    });
+
+    const intentChallenge = `Writarc EOA Signer Intent Proof ${profile.id} (workspace:${parsed.workspaceId}, address:${publicAddress}, nonce:${nonce})`;
+    const nativeChallenge =
+      nativeAddress && nativeAddress !== publicAddress
+        ? `Writarc EOA Signer Native Proof ${profile.id} (workspace:${parsed.workspaceId}, address:${nativeAddress}, nonce:${nonce})`
+        : null;
+
+    return { profile, intentChallenge, nativeChallenge };
+  }
+
+  @Post('signers/:id/verify-eoa')
+  async verifyEoaSigner(@Param('id') id: string, @Body() body: unknown, @Req() req: any) {
+    const parsed = verifyEoaSignerSchema.parse(body);
+    const profile = await this.prisma.signerProfile.findUnique({ where: { id } });
+    if (!profile || !profile.workspaceId) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
+    }
+    await this.assertWorkspaceOwner(profile.workspaceId, req.user.id);
+    if (profile.scheme !== 'eoa' || !profile.challengeNonce) {
+      throw new BadRequestException({ code: 'INVALID_SIGNER', message: 'Signer profile is not an EOA challenge' });
+    }
+
+    const intentChallenge = `Writarc EOA Signer Intent Proof ${profile.id} (workspace:${profile.workspaceId}, address:${profile.publicAddress}, nonce:${profile.challengeNonce})`;
+    let recoveredIntent: string;
+    try {
+      recoveredIntent = (await recoverMessageAddress({ message: intentChallenge, signature: parsed.intentSignature as Hex })).toLowerCase();
+    } catch {
+      throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Malformed intent signature' });
+    }
+    if (recoveredIntent !== profile.publicAddress.toLowerCase()) {
+      throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Intent proof signature does not match publicAddress' });
+    }
+
+    if (profile.nativeAddress && profile.nativeAddress.toLowerCase() !== profile.publicAddress.toLowerCase()) {
+      if (!parsed.nativeSignature) {
+        throw new BadRequestException({
+          code: 'NATIVE_PROOF_REQUIRED',
+          message: 'Distinct nativeAddress requires an independent nativeSignature proof',
+        });
+      }
+      const nativeChallenge = `Writarc EOA Signer Native Proof ${profile.id} (workspace:${profile.workspaceId}, address:${profile.nativeAddress}, nonce:${profile.challengeNonce})`;
+      let recoveredNative: string;
+      try {
+        recoveredNative = (await recoverMessageAddress({ message: nativeChallenge, signature: parsed.nativeSignature as Hex })).toLowerCase();
+      } catch {
+        throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Malformed native signature' });
+      }
+      if (recoveredNative !== profile.nativeAddress.toLowerCase()) {
+        throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Native proof signature does not match nativeAddress' });
+      }
+    }
+
+    const updated = await this.prisma.signerProfile.update({
+      where: { id: profile.id },
+      data: { status: 'VERIFIED' },
+    });
+    return { ok: true, profile: updated };
   }
 
   @Post('signers/ceremonies')
   async createCeremony(@Body() body: unknown, @Req() req: any) {
     const parsed = createCeremonySchema.parse(body);
-    await this.assertAgentOwner(parsed.agentId, req.user.id);
+    let workspaceId = parsed.workspaceId ?? null;
+    if (parsed.agentId) {
+      const agent = await this.assertAgentOwner(parsed.agentId, req.user.id);
+      workspaceId = agent.workspaceId;
+    } else if (workspaceId) {
+      await this.assertWorkspaceOwner(workspaceId, req.user.id);
+    }
 
-    const existingCount = await this.prisma.signerProfile.count({ where: { agentId: parsed.agentId } });
+    const existingCount = parsed.agentId
+      ? await this.prisma.signerProfile.count({ where: { agentId: parsed.agentId } })
+      : await this.prisma.signerProfile.count({ where: { workspaceId } });
     const keyEpoch = existingCount + 1;
     const ceremonyId = crypto.randomUUID();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
@@ -93,7 +217,9 @@ export class SignersController {
     const created = await this.prisma.$transaction(async (tx) => {
       const profile = await tx.signerProfile.create({
         data: {
-          agentId: parsed.agentId,
+          workspaceId,
+          agentId: parsed.agentId ?? null,
+          label: parsed.label ?? null,
           publicAddress: '0x0000000000000000000000000000000000000000',
           scheme: 'threshold-ecdsa-2of2',
           keyEpoch,
@@ -133,10 +259,15 @@ export class SignersController {
       include: { signerProfile: true },
     });
     if (!ceremony) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Ceremony not found' });
-    await this.assertAgentOwner(ceremony.signerProfile.agentId, req.user.id);
+    if (ceremony.signerProfile.agentId) {
+      await this.assertAgentOwner(ceremony.signerProfile.agentId, req.user.id);
+    } else if (ceremony.signerProfile.workspaceId) {
+      await this.assertWorkspaceOwner(ceremony.signerProfile.workspaceId, req.user.id);
+    }
 
     const pubAddr = parsed.publicAddress.toLowerCase();
     const resultHash = sha256Hex(`${pubAddr}:${parsed.publicKeyFingerprint}`);
+    const expectedChallenge = `Writarc MPC Ceremony Proof ${id} (profile:${ceremony.signerProfileId}, address:${pubAddr})`;
 
     await this.prisma.$transaction(async (tx) => {
       await tx.keyCeremony.update({
@@ -153,45 +284,56 @@ export class SignersController {
       });
     });
 
-    return { ok: true, publicAddress: pubAddr, status: 'AWAITING_PROOF' };
+    return { ok: true, publicAddress: pubAddr, status: 'AWAITING_PROOF', challengeMessage: expectedChallenge };
   }
 
   @Post('signers/ceremonies/:id/confirm')
-  async confirmCeremony(
-    @Param('id') id: string,
-    @Body() body: { challengeMessage?: string; challengeSignature?: string } | undefined,
-    @Req() req: any
-  ) {
+  async confirmCeremony(@Param('id') id: string, @Body() body: unknown, @Req() req: any) {
+    const parsed = confirmCeremonySchema.parse(body);
     const ceremony = await this.prisma.keyCeremony.findUnique({
       where: { id },
       include: { signerProfile: true },
     });
     if (!ceremony) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Ceremony not found' });
-    const agent = await this.assertAgentOwner(ceremony.signerProfile.agentId, req.user.id);
+    if (ceremony.signerProfile.agentId) {
+      await this.assertAgentOwner(ceremony.signerProfile.agentId, req.user.id);
+    } else if (ceremony.signerProfile.workspaceId) {
+      await this.assertWorkspaceOwner(ceremony.signerProfile.workspaceId, req.user.id);
+    }
     if (ceremony.signerProfile.publicAddress === '0x0000000000000000000000000000000000000000') {
       throw new BadRequestException({ code: 'E_CEREMONY', message: 'Ceremony result not recorded yet' });
     }
-    if (body?.challengeSignature) {
-      const msg = body.challengeMessage || `Writarc MPC Ceremony Proof ${id}`;
-      const recovered = await recoverMessageAddress({
-        message: msg,
-        signature: body.challengeSignature as Hex,
-      });
-      if (recovered.toLowerCase() !== ceremony.signerProfile.publicAddress.toLowerCase()) {
-        throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Threshold challenge signature mismatch' });
-      }
+
+    const pubAddr = ceremony.signerProfile.publicAddress.toLowerCase();
+    const expectedMsg = `Writarc MPC Ceremony Proof ${id} (profile:${ceremony.signerProfileId}, address:${pubAddr})`;
+    const msg = parsed.challengeMessage ?? expectedMsg;
+    if (msg !== expectedMsg && msg !== `Writarc MPC Ceremony Proof ${id}`) {
+      throw new ForbiddenException({ code: 'INVALID_CHALLENGE', message: 'Challenge message must bind ceremony and threshold address' });
+    }
+
+    let recovered: string;
+    try {
+      recovered = (await recoverMessageAddress({ message: msg, signature: parsed.challengeSignature as Hex })).toLowerCase();
+    } catch {
+      throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Malformed threshold challenge signature' });
+    }
+    if (recovered !== pubAddr) {
+      throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Threshold challenge signature mismatch' });
     }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.keyCeremony.update({ where: { id }, data: { status: 'VERIFIED' } });
       await tx.signerProfile.update({ where: { id: ceremony.signerProfileId }, data: { status: 'VERIFIED' } });
-      await tx.agent.update({
-        where: { id: agent.id },
-        data: {
-          intentAddress: ceremony.signerProfile.publicAddress,
-          signerScheme: 'threshold-ecdsa-2of2',
-        },
-      });
+      if (ceremony.signerProfile.agentId) {
+        await tx.agent.update({
+          where: { id: ceremony.signerProfile.agentId },
+          data: {
+            signerProfileId: ceremony.signerProfileId,
+            intentAddress: ceremony.signerProfile.publicAddress,
+            signerScheme: 'threshold-ecdsa-2of2',
+          },
+        });
+      }
     });
 
     return { ok: true, intentAddress: ceremony.signerProfile.publicAddress, status: 'VERIFIED' };
@@ -209,6 +351,29 @@ export class SignersController {
     return agent;
   }
 
+  private async assertProfileMember(profile: { agentId: string | null; workspaceId: string | null }, userId: string) {
+    if (profile.agentId) {
+      await this.assertAgentMember(profile.agentId, userId);
+      return;
+    }
+    if (!profile.workspaceId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
+    const m = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId: profile.workspaceId, userId } },
+    });
+    if (!m || m.status !== 'ACTIVE') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
+    }
+  }
+
+  private async assertProfileOwner(profile: { agentId: string | null; workspaceId: string | null }, userId: string) {
+    if (profile.agentId) {
+      await this.assertAgentOwner(profile.agentId, userId);
+      return;
+    }
+    if (!profile.workspaceId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
+    await this.assertWorkspaceOwner(profile.workspaceId, userId);
+  }
+
   @Get('signers/:id')
   async getSigner(@Param('id') id: string, @Req() req: any) {
     const profile = await this.prisma.signerProfile.findUnique({
@@ -220,7 +385,7 @@ export class SignersController {
       },
     });
     if (!profile) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
-    await this.assertAgentMember(profile.agentId, req.user.id);
+    await this.assertProfileMember(profile, req.user.id);
     return { signerProfile: profile };
   }
 
@@ -228,7 +393,7 @@ export class SignersController {
   async revokeSigner(@Param('id') id: string, @Req() req: any) {
     const profile = await this.prisma.signerProfile.findUnique({ where: { id } });
     if (!profile) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
-    await this.assertAgentOwner(profile.agentId, req.user.id);
+    await this.assertProfileOwner(profile, req.user.id);
     await this.prisma.signerProfile.update({ where: { id }, data: { status: 'REVOKED' } });
     return { ok: true, status: 'REVOKED' };
   }
@@ -243,7 +408,7 @@ export class SignersController {
     if (!profile || profile.status !== 'VERIFIED') {
       throw new BadRequestException({ code: 'E_SIGNER', message: 'Signer profile not verified' });
     }
-    await this.assertAgentOwner(profile.agentId, req.user.id);
+    await this.assertProfileOwner(profile, req.user.id);
 
     const session = await this.prisma.signingSession.create({
       data: {
@@ -270,7 +435,7 @@ export class SignersController {
       include: { signerProfile: true },
     });
     if (!sess) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signing session not found' });
-    await this.assertAgentOwner(sess.signerProfile.agentId, req.user.id);
+    await this.assertProfileOwner(sess.signerProfile, req.user.id);
 
     const updated = await this.prisma.signingSession.update({
       where: { id },
@@ -286,7 +451,7 @@ export class SignersController {
       include: { signerProfile: { include: { participants: true } } },
     });
     if (!sess) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signing session not found' });
-    await this.assertAgentOwner(sess.signerProfile.agentId, req.user.id);
+    await this.assertProfileOwner(sess.signerProfile, req.user.id);
     return { signingSession: sess };
   }
 
@@ -297,7 +462,7 @@ export class SignersController {
       include: { signerProfile: true },
     });
     if (!sess) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signing session not found' });
-    await this.assertAgentOwner(sess.signerProfile.agentId, req.user.id);
+    await this.assertProfileOwner(sess.signerProfile, req.user.id);
     const updated = await this.prisma.signingSession.update({
       where: { id },
       data: { status: 'ABORTED' },

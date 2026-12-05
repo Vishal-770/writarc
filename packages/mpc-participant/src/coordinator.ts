@@ -1,5 +1,5 @@
 import { signHmac } from './participant-server.js';
-import type { Address, Hex } from 'viem';
+import { hashMessage, type Address, type Hex } from 'viem';
 
 async function rpc(url: string, path: string, body: unknown, hmacSecret: string) {
   const raw = JSON.stringify(body);
@@ -103,4 +103,35 @@ export async function runDistributedSign(params: {
     throw new Error('Signature mismatch between threshold participants');
   }
   return { signature: c0.signature, address: c0.address };
+}
+
+export async function runThresholdSignChallenge(opts: {
+  sessionId?: string;
+  keyId: string;
+  message: string;
+  ceremonyId: string;
+  profileId: string;
+  peer0Url: string;
+  peer1Url: string;
+  hmac0: string;
+  hmac1: string;
+}) {
+  const sessionId = opts.sessionId ?? `ceremony-proof-${opts.ceremonyId}-${Date.now()}`;
+  const digest = hashMessage(opts.message);
+  return runDistributedSign({
+    sessionId,
+    keyId: opts.keyId,
+    digest,
+    peer0Url: opts.peer0Url,
+    peer1Url: opts.peer1Url,
+    hmac0: opts.hmac0,
+    hmac1: opts.hmac1,
+    context: {
+      ceremonyProof: {
+        ceremonyId: opts.ceremonyId,
+        profileId: opts.profileId,
+        message: opts.message,
+      },
+    },
+  });
 }

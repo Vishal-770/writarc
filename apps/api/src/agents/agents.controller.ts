@@ -57,27 +57,45 @@ const PRESET_SCOPES: Record<string, string[]> = {
     'task:claim/CONNECTION_TEST',
     'task:complete/CONNECTION_TEST',
   ],
+  GENERAL: [
+    'workflow:read',
+    'workflow:invoke',
+    'run:read:assigned',
+    'task:claim/EXECUTE_AGENT_TASK',
+    'task:complete/EXECUTE_AGENT_TASK',
+    'task:claim/PROPOSE_ACTION',
+    'task:complete/PROPOSE_ACTION',
+    'task:claim/CONNECTION_TEST',
+    'task:complete/CONNECTION_TEST',
+  ],
 };
 
 const createAgentSchema = z.object({
   workspaceId: z.string().uuid(),
   name: z.string().min(1).max(80),
   provider: z.enum(['CODEX', 'CLAUDE_CODE', 'ANTIGRAVITY', 'CUSTOM']),
-  role: z.enum(['PROPOSER', 'RISK_REVIEWER', 'TASK_EXECUTOR']),
-  intentAddress: z.string().refine((v) => isAddress(v)),
+  role: z.enum(['GENERAL', 'PROPOSER', 'RISK_REVIEWER', 'TASK_EXECUTOR']).default('GENERAL'),
+  intentAddress: z.string().refine((v) => isAddress(v)).optional(),
   nativeAddress: z.string().refine((v) => isAddress(v)).optional(),
+  signerProfileId: z.string().uuid().optional(),
   instructions: z.string().max(2000).default('Follow policy constraints strictly.'),
 });
 
 const exchangePairingSchema = z.object({
   code: z.string().min(10),
-  candidateAddress: z.string().refine((v) => isAddress(v)),
+  candidateAddress: z.string().refine((v) => isAddress(v)).optional(),
   transport: z.enum(['MCP_INTERACTIVE', 'POLL_RUNNER']).default('MCP_INTERACTIVE'),
 });
 
 const provePairingSchema = z.object({
   pairingId: z.string().uuid(),
   signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+});
+
+const assignSignerSchema = z.object({
+  signerProfileId: z.string().uuid(),
+  nativeAddress: z.string().refine((v) => isAddress(v)).optional(),
+  role: z.enum(['GENERAL', 'PROPOSER', 'RISK_REVIEWER', 'TASK_EXECUTOR']).optional(),
 });
 
 const AGENT_PAIRING_TYPES = {
@@ -138,8 +156,26 @@ export class AgentsController {
   async create(@Body() body: unknown, @Req() req: any) {
     const parsed = createAgentSchema.parse(body);
     await this.assertMember(parsed.workspaceId, req.user.id, true);
-    const intentAddress = parsed.intentAddress.toLowerCase();
-    const nativeAddress = (parsed.nativeAddress ?? (parsed.role === 'PROPOSER' ? intentAddress : null))?.toLowerCase() ?? null;
+
+    let intentAddress = parsed.intentAddress?.toLowerCase() ?? null;
+    let nativeAddress =
+      (parsed.nativeAddress ?? (parsed.role === 'PROPOSER' && intentAddress ? intentAddress : null))?.toLowerCase() ?? null;
+    let signerScheme = 'eoa';
+    let signerProfileId: string | null = null;
+
+    if (parsed.signerProfileId) {
+      const sp = await this.prisma.signerProfile.findUnique({ where: { id: parsed.signerProfileId } });
+      if (!sp || (sp.workspaceId && sp.workspaceId !== parsed.workspaceId)) {
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found in workspace' });
+      }
+      if (sp.status !== 'VERIFIED') {
+        throw new BadRequestException({ code: 'SIGNER_UNVERIFIED', message: 'Signer profile must be VERIFIED before assignment' });
+      }
+      intentAddress = sp.publicAddress.toLowerCase();
+      nativeAddress = nativeAddress ?? sp.nativeAddress?.toLowerCase() ?? (sp.scheme === 'eoa' ? intentAddress : null);
+      signerScheme = sp.scheme;
+      signerProfileId = sp.id;
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const agent = await tx.agent.create({
@@ -150,7 +186,8 @@ export class AgentsController {
           role: parsed.role,
           intentAddress,
           nativeAddress,
-          signerScheme: 'eoa',
+          signerScheme,
+          signerProfileId,
           lifecycle: 'DRAFT',
         },
       });
@@ -158,7 +195,7 @@ export class AgentsController {
         name: parsed.name,
         provider: parsed.provider,
         role: parsed.role,
-        scopes: PRESET_SCOPES[parsed.role],
+        scopes: PRESET_SCOPES[parsed.role] ?? PRESET_SCOPES.GENERAL,
         instructions: parsed.instructions,
         signerAddress: intentAddress,
       };
@@ -199,6 +236,38 @@ export class AgentsController {
     return { pairingId: pairing.id, pairingCode: rawCode, expiresAt: expiresAt.toISOString() };
   }
 
+  @Post('agents/:id/assign-signer')
+  @UseGuards(SessionGuard)
+  async assignSigner(@Param('id') id: string, @Body() body: unknown, @Req() req: any) {
+    const parsed = assignSignerSchema.parse(body);
+    const agent = await this.prisma.agent.findUnique({ where: { id } });
+    if (!agent) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Agent not found' });
+    await this.assertMember(agent.workspaceId, req.user.id, true);
+
+    const sp = await this.prisma.signerProfile.findUnique({ where: { id: parsed.signerProfileId } });
+    if (!sp || (sp.workspaceId && sp.workspaceId !== agent.workspaceId)) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found in workspace' });
+    }
+    if (sp.status !== 'VERIFIED') {
+      throw new BadRequestException({ code: 'SIGNER_UNVERIFIED', message: 'Only VERIFIED signing identities can be assigned' });
+    }
+
+    const nativeAddress =
+      (parsed.nativeAddress ?? sp.nativeAddress ?? (sp.scheme === 'eoa' ? sp.publicAddress : agent.nativeAddress))?.toLowerCase() ?? null;
+
+    const updated = await this.prisma.agent.update({
+      where: { id: agent.id },
+      data: {
+        signerProfileId: sp.id,
+        intentAddress: sp.publicAddress.toLowerCase(),
+        nativeAddress,
+        signerScheme: sp.scheme,
+        ...(parsed.role ? { role: parsed.role } : {}),
+      },
+    });
+    return { agent: updated };
+  }
+
   @Post('agent-pairings/exchange')
   async exchange(@Body() body: unknown, @Req() req: any) {
     const parsed = exchangePairingSchema.parse(body);
@@ -210,9 +279,12 @@ export class AgentsController {
     if (!pairing || pairing.consumedAt || pairing.expiresAt < new Date() || pairing.candidateInstallationId) {
       throw new BadRequestException({ code: 'E_PAIRING', message: 'Invalid, already exchanged, or expired pairing code' });
     }
-    const candidate = parsed.candidateAddress.toLowerCase();
-    if (candidate !== pairing.agent.intentAddress && candidate !== pairing.agent.nativeAddress) {
-      throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Candidate address does not match agent signer' });
+
+    const candidate = parsed.candidateAddress?.toLowerCase() ?? null;
+    if (candidate && (pairing.agent.intentAddress || pairing.agent.nativeAddress)) {
+      if (candidate !== pairing.agent.intentAddress && candidate !== pairing.agent.nativeAddress) {
+        throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Candidate address does not match agent signer' });
+      }
     }
 
     const requestOrigin = resolveRequestOrigin(req);
@@ -231,15 +303,25 @@ export class AgentsController {
         },
       });
 
-      const challenge = {
-        workspaceHash: keccak256(stringToHex(pairing.agent.workspaceId)),
-        agentHash: keccak256(stringToHex(pairing.agentId)),
-        installationHash: keccak256(stringToHex(installation.id)),
-        signer: candidate as Address,
-        nonce,
-        deadline: String(deadline),
-      };
-      const challengePayload = { ...challenge, domainSalt, chainId };
+      const mode = candidate ? 'eoa' : 'walletless';
+      const challenge = candidate
+        ? {
+            workspaceHash: keccak256(stringToHex(pairing.agent.workspaceId)),
+            agentHash: keccak256(stringToHex(pairing.agentId)),
+            installationHash: keccak256(stringToHex(installation.id)),
+            signer: candidate as Address,
+            nonce,
+            deadline: String(deadline),
+          }
+        : {
+            mode: 'walletless',
+            workspaceId: pairing.agent.workspaceId,
+            agentId: pairing.agentId,
+            installationId: installation.id,
+            nonce,
+            deadline: String(deadline),
+          };
+      const challengePayload = { ...challenge, mode, domainSalt, chainId };
 
       const claim = await tx.agentPairing.updateMany({
         where: {
@@ -258,7 +340,7 @@ export class AgentsController {
       if (claim.count !== 1) {
         throw new ConflictException({ code: 'E_PAIRING_CONFLICT', message: 'Pairing code already exchanged' });
       }
-      return { installation, challenge };
+      return { installation, challenge, mode };
     });
 
     return {
@@ -266,8 +348,9 @@ export class AgentsController {
       agentId: pairing.agentId,
       installationId: result.installation.id,
       chainId,
+      mode: result.mode,
       provider: pairing.agent.provider,
-      scopes: PRESET_SCOPES[pairing.agent.role] ?? [],
+      scopes: PRESET_SCOPES[pairing.agent.role] ?? PRESET_SCOPES.GENERAL,
       domain: {
         name: 'GovernedAgentConnector',
         version: '1',
@@ -290,19 +373,20 @@ export class AgentsController {
       pairing.consumedAt ||
       pairing.expiresAt < new Date() ||
       !pairing.candidateInstallationId ||
-      !pairing.candidateAddress ||
       !pairing.challengePayload
     ) {
       throw new BadRequestException({ code: 'E_PAIRING', message: 'Invalid or expired pairing state' });
     }
 
     const cp = pairing.challengePayload as {
+      mode?: 'eoa' | 'walletless';
       domainSalt: Hex;
       chainId?: number;
-      workspaceHash: Hex;
-      agentHash: Hex;
-      installationHash: Hex;
-      signer: Address;
+      workspaceHash?: Hex;
+      agentHash?: Hex;
+      installationHash?: Hex;
+      installationId?: string;
+      signer?: Address;
       nonce: Hex;
       deadline: string;
     };
@@ -311,37 +395,47 @@ export class AgentsController {
       throw new BadRequestException({ code: 'PAIRING_EXPIRED', message: 'Pairing challenge has expired' });
     }
 
-    const env = getEnv();
-    let recovered: Address;
-    try {
-      recovered = await recoverTypedDataAddress({
-        domain: {
-          name: 'GovernedAgentConnector',
-          version: '1',
-          chainId: cp.chainId ?? env.CHAIN_ID,
-          salt: cp.domainSalt,
-        },
-        types: AGENT_PAIRING_TYPES,
-        primaryType: 'AgentPairing',
-        message: {
-          workspaceHash: cp.workspaceHash,
-          agentHash: cp.agentHash,
-          installationHash: cp.installationHash,
-          signer: cp.signer,
-          nonce: cp.nonce,
-          deadline: BigInt(cp.deadline),
-        },
-        signature: parsed.signature as Hex,
-      });
-    } catch {
-      throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Malformed pairing signature' });
-    }
+    if (cp.mode === 'walletless') {
+      const expectedProof = `0x${sha256Hex(`${pairing.candidateInstallationId}:${cp.nonce}:${pairing.id}`)}`;
+      if (parsed.signature.toLowerCase() !== expectedProof.toLowerCase()) {
+        throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Invalid walletless installation proof' });
+      }
+    } else {
+      if (!pairing.candidateAddress || !cp.workspaceHash || !cp.agentHash || !cp.installationHash || !cp.signer) {
+        throw new BadRequestException({ code: 'E_PAIRING', message: 'Missing EOA pairing challenge fields' });
+      }
+      const env = getEnv();
+      let recovered: Address;
+      try {
+        recovered = await recoverTypedDataAddress({
+          domain: {
+            name: 'GovernedAgentConnector',
+            version: '1',
+            chainId: cp.chainId ?? env.CHAIN_ID,
+            salt: cp.domainSalt,
+          },
+          types: AGENT_PAIRING_TYPES,
+          primaryType: 'AgentPairing',
+          message: {
+            workspaceHash: cp.workspaceHash,
+            agentHash: cp.agentHash,
+            installationHash: cp.installationHash,
+            signer: cp.signer,
+            nonce: cp.nonce,
+            deadline: BigInt(cp.deadline),
+          },
+          signature: parsed.signature as Hex,
+        });
+      } catch {
+        throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Malformed pairing signature' });
+      }
 
-    if (recovered.toLowerCase() !== pairing.candidateAddress.toLowerCase()) {
-      throw new ForbiddenException({
-        code: 'WRONG_SIGNER',
-        message: `Recovered signer ${recovered} does not match candidate ${pairing.candidateAddress}`,
-      });
+      if (recovered.toLowerCase() !== pairing.candidateAddress.toLowerCase()) {
+        throw new ForbiddenException({
+          code: 'WRONG_SIGNER',
+          message: `Recovered signer ${recovered} does not match candidate ${pairing.candidateAddress}`,
+        });
+      }
     }
 
     const redemptionHandle = crypto.randomBytes(24).toString('hex');

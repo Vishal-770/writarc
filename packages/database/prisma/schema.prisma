@@ -93,10 +93,11 @@ model Agent {
   workspaceId     String              @map("workspace_id") @db.Uuid
   name            String
   provider        String
-  role            String
+  role            String              @default("GENERAL")
   nativeAddress   String?             @map("native_address")
-  intentAddress   String              @map("intent_address")
+  intentAddress   String?             @map("intent_address")
   signerScheme    String              @default("eoa") @map("signer_scheme")
+  signerProfileId String?             @map("signer_profile_id") @db.Uuid
   lifecycle       String              @default("DRAFT")
   activeProfileId String?             @map("active_profile_id") @db.Uuid
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -631,13 +632,17 @@ model AuditEvent {
 
 model SignerProfile {
   id                   String              @id @default(uuid()) @db.Uuid
-  agentId              String              @map("agent_id") @db.Uuid
+  workspaceId          String?             @map("workspace_id") @db.Uuid
+  agentId              String?             @map("agent_id") @db.Uuid
+  label                String?
   publicAddress        String              @map("public_address")
+  nativeAddress        String?             @map("native_address")
   scheme               String
   keyEpoch             Int                 @default(1) @map("key_epoch")
   libraryRelease       String              @map("library_release")
   publicKeyFingerprint String              @map("public_key_fingerprint")
-  ceremonyId           String              @map("ceremony_id") @db.Uuid
+  ceremonyId           String?             @map("ceremony_id") @db.Uuid
+  challengeNonce       String?             @map("challenge_nonce")
   status               String              @default("PENDING")
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)

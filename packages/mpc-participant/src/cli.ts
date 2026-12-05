@@ -50,6 +50,10 @@ async function main() {
       hmacSecret,
       requireTypedIntent,
       onSignConsent: async ({ sessionId, digest, context }) => {
+        if ((context as any)?.ceremonyProof) {
+          console.log(`[party-${partyId}] AUTHORIZED CEREMONY PROOF ${sessionId}`);
+          return true;
+        }
         const ti = (context as TypedIntentContext | undefined)?.typedIntent;
         if (!ti) return !requireTypedIntent;
         if (maxAmountStr && BigInt(ti.amount) > BigInt(maxAmountStr)) {

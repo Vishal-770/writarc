@@ -16,7 +16,7 @@ import { baseSepolia } from 'viem/chains';
 import { GovernanceClient } from '@writarc/agent-sdk';
 import { executeClaimedTask, invokeWorkflowWithSigner } from '@writarc/agent-connector';
 import type { ConnectorProfile, ConnectorSecrets } from '@writarc/agent-connector';
-import { runDistributedKeygen } from '@writarc/mpc-participant';
+import { runDistributedKeygen, runThresholdSignChallenge } from '@writarc/mpc-participant';
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -179,11 +179,24 @@ async function main() {
     });
     console.log('2-of-2 DKLs23 DKG derived threshold address M:', dkg.address);
 
-    await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/result`, {
+    const resRec = await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/result`, {
       publicAddress: dkg.address,
       publicKeyFingerprint: dkg.publicKeyHex.slice(0, 32),
     });
-    await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/confirm`, {});
+    const proof = await runThresholdSignChallenge({
+      keyId,
+      message: resRec.challengeMessage,
+      ceremonyId: cer.ceremony.id,
+      profileId: cer.profile.id,
+      peer0Url: p0.url,
+      peer1Url: p1.url,
+      hmac0,
+      hmac1,
+    });
+    await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/confirm`, {
+      challengeMessage: resRec.challengeMessage,
+      challengeSignature: proof.signature,
+    });
 
     // Pair P_native and R
     const pairAgent = async (agId: string, candidateAddr: Address, pk: Hex, scheme: 'eoa' | 'threshold-ecdsa-2of2') => {

@@ -434,6 +434,12 @@ export class PoliciesController {
             state: 'PUBLISHED',
           },
         });
+        if (!proposerAgent.intentAddress || !riskAgent.intentAddress) {
+          throw new BadRequestException({
+            code: 'E_PUBLISH_SIGNER',
+            message: 'Protected workflow requires proposer and risk agents with verified signing identities',
+          });
+        }
         await tx.agentBinding.createMany({
           data: [
             {
@@ -535,6 +541,12 @@ export class PoliciesController {
           state: 'PUBLISHED',
         },
       });
+      if (!proposerAgent.intentAddress || !riskAgent.intentAddress) {
+        throw new BadRequestException({
+          code: 'E_PUBLISH_SIGNER',
+          message: 'Protected workflow requires proposer and risk agents with verified signing identities',
+        });
+      }
       await tx.agentBinding.createMany({
         data: [
           {

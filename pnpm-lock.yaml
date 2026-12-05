@@ -251,6 +251,12 @@ importers:
       '@writarc/agent-connector':
         specifier: workspace:*
         version: link:../../packages/agent-connector
+      '@writarc/agent-sdk':
+        specifier: workspace:*
+        version: link:../../packages/agent-sdk
+      '@writarc/mpc-participant':
+        specifier: workspace:*
+        version: link:../../packages/mpc-participant
       tsx:
         specifier: ^4.19.2
         version: 4.23.15

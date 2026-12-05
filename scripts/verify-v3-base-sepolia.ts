@@ -26,7 +26,7 @@ const AGENT_PAIRING_TYPES = {
 } as const;
 import { executeClaimedTask, invokeWorkflowWithSigner } from '@writarc/agent-connector';
 import type { ConnectorProfile, ConnectorSecrets } from '@writarc/agent-connector';
-import { runDistributedKeygen } from '@writarc/mpc-participant';
+import { runDistributedKeygen, runThresholdSignChallenge } from '@writarc/mpc-participant';
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -537,11 +537,24 @@ async function main() {
     hmac0: HMAC_SECRET,
     hmac1: HMAC_SECRET,
   });
-  await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/result`, {
+  const resRec = await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/result`, {
     publicAddress: dkg.address,
     publicKeyFingerprint: dkg.publicKeyHex.slice(0, 32),
   });
-  await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/confirm`, {});
+  const proof = await runThresholdSignChallenge({
+    keyId,
+    message: resRec.challengeMessage,
+    ceremonyId: cer.ceremony.id,
+    profileId: cer.profile.id,
+    peer0Url: P0_URL,
+    peer1Url: P1_URL,
+    hmac0: HMAC_SECRET,
+    hmac1: HMAC_SECRET,
+  });
+  await ownerHttp.req('POST', `/signers/ceremonies/${cer.ceremony.id}/confirm`, {
+    challengeMessage: resRec.challengeMessage,
+    challengeSignature: proof.signature,
+  });
   console.log('Part 2 DKLs23 MPC Address M:', dkg.address);
 
   const propMpc = await pairAgent(ownerHttp, propAgentMpc.id, proposerAcc.address, requireEnv('PROPOSER_PRIVATE_KEY') as Hex, 'threshold-ecdsa-2of2', {

@@ -1,6 +1,18 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { createPublicClient, createWalletClient, http, keccak256, stringToHex, toBytes, type Address, type Hex, type PublicClient } from 'viem';
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  isAddress,
+  keccak256,
+  stringToHex,
+  toBytes,
+  toFunctionSelector,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 import { GovernanceClient } from '@writarc/agent-sdk';
@@ -217,6 +229,28 @@ export async function executeClaimedTask(
 
   if (task.kind === 'SIGN_INTENT') {
     const inp = task.input;
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    if (Number(inp?.chainId) !== 84532) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Unsupported chainId ${inp?.chainId}`);
+    }
+    if (
+      !isAddress(inp?.vaultAddress) ||
+      !isAddress(inp?.intent?.account) ||
+      !isAddress(inp?.intent?.token) ||
+      !isAddress(inp?.intent?.recipient)
+    ) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Invalid vault, account, token, or recipient address');
+    }
+    if (
+      !/^0x[0-9a-fA-F]{64}$/.test(String(inp?.intent?.policyHash ?? '')) ||
+      !/^0x[0-9a-fA-F]{64}$/.test(String(inp?.intent?.runId ?? ''))
+    ) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Invalid policyHash or runId');
+    }
+    if (BigInt(inp.intent.amount) <= 0n || BigInt(inp.intent.deadline) <= nowSec) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Amount must be > 0 and deadline must be in the future');
+    }
+
     let intentSigner: IntentSigner;
     if (profile.signerScheme === 'threshold-ecdsa-2of2') {
       if (!profile.threshold) {
@@ -253,6 +287,13 @@ export async function executeClaimedTask(
     }
     const dec = riskDecision;
     const inp = task.input;
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    if (Number(inp?.chainId) !== 84532 || !isAddress(inp?.vaultAddress) || !/^0x[0-9a-fA-F]{64}$/.test(String(inp?.intentHash ?? ''))) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Invalid chainId, vaultAddress, or intentHash for risk evaluation');
+    }
+    if (BigInt(inp.deadline) <= nowSec) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Risk approval deadline already expired');
+    }
     if (dec.decision === 'deny') {
       return client.completeTask(task.taskId, {
         generation: task.leaseGeneration,
@@ -285,6 +326,18 @@ export async function executeClaimedTask(
 
   if (task.kind === 'CREATE_NATIVE_REQUEST') {
     const inp = task.input;
+    const settleSel = toFunctionSelector(
+      'settle((bytes32,bytes32,uint8,address,address,address,uint256,uint256),bytes,(bytes32,bool,uint256,bytes32),bytes,(bytes32,uint256),bytes)'
+    );
+    if (!isAddress(inp?.account) || !isAddress(inp?.target)) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Invalid Bloxchain account or target address');
+    }
+    if (String(inp?.selector ?? '').toLowerCase() !== settleSel.toLowerCase()) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Disallowed native selector ${inp?.selector}`);
+    }
+    if (BigInt(inp?.value ?? '0') !== 0n || !/^0x[0-9a-fA-F]+$/.test(String(inp?.params ?? ''))) {
+      throw new Error('SIGNING_ORACLE_REJECTED: Non-zero value or malformed calldata params');
+    }
     const acc = privateKeyToAccount(secrets.privateKey);
     const publicClient = createPublicClient({
       chain: baseSepolia,
