@@ -2,7 +2,7 @@ import { ArrowUpRight, ChevronDown } from 'lucide-react';
 
 const roles = [
   ['Agent proposer', 'Signs the EIP-712 payment intent', 'Proposes a token, recipient, and amount bound to a specific policy hash and workflow run. Cannot self-approve or execute funds alone.'],
-  ['Independent risk reviewer', 'Evaluates the proposal off-policy', 'Signs a separate risk decision for the same intent. Prevents proposer self-approval; an unfavorable decision blocks settlement.'],
+  ['Independent risk reviewer', 'Evaluates the proposal independently', 'Signs a separate risk decision for the same intent. Prevents proposer self-approval; an unfavorable decision blocks settlement.'],
   ['Human approver', 'Authorizes vault & Bloxchain request', 'Signs the application approval for WorkflowVault and a separate owner authorization for the pending Bloxchain meta-transaction request.'],
   ['Restricted broadcaster', 'Relays the signed transaction (not an agent wallet)', 'A restricted transaction relayer with no unilateral spending authority—it can only submit meta-transactions already authorized by the designated signers.'],
 ];
@@ -18,7 +18,7 @@ export function AuthorityRoles() {
         </div>
         <div>{roles.map(([role, action, detail]) => (
           <details className="wr-question wr-role" key={role}>
-            <summary><span><small>{role}</small>{action}</span><ChevronDown aria-hidden="true" /></summary>
+            <summary><span style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}><small>{role}</small><span>{action}</span></span><ChevronDown aria-hidden="true" /></summary>
             <p>{detail}</p>
           </details>
         ))}</div>
