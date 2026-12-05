@@ -11,6 +11,7 @@ if (devDb) {
 
 import { NestFactory } from '@nestjs/core';
 import { privateKeyToAccount } from 'viem/accounts';
+import { claimNextJob, completeJob } from '@writarc/runtime';
 import { AppModule } from '../dist/app.module.js';
 import { PrismaService } from '../dist/prisma.service.js';
 
@@ -233,6 +234,66 @@ async function run() {
     const nodes5 = d5After.run?.nodeRuns ?? [];
     const stopNode5 = nodes5.find((n: any) => n.nodeId === 'stopFail');
     assert.ok((stopNode5.attempts ?? stopNode5.nodeAttempts?.length ?? 0) >= 2);
+
+    // 6. 4-way simultaneous parallel branches into wait-all merge under concurrent workers
+    const fan4Graph = {
+      schemaVersion: 3,
+      name: '4-Way Parallel Merge',
+      nodes: [
+        { id: 'start', kind: 'trigger.manual', version: 1, label: 'Start', config: { inputSchema: { type: 'object' } }, settings: defaultSettings },
+        { id: 'b1', kind: 'data.set', version: 1, label: 'B1', config: { fields: [{ targetKey: 'v', type: 'string', valueBinding: { kind: 'literal', value: '1' } }] }, settings: defaultSettings },
+        { id: 'b2', kind: 'data.set', version: 1, label: 'B2', config: { fields: [{ targetKey: 'v', type: 'string', valueBinding: { kind: 'literal', value: '2' } }] }, settings: defaultSettings },
+        { id: 'b3', kind: 'data.set', version: 1, label: 'B3', config: { fields: [{ targetKey: 'v', type: 'string', valueBinding: { kind: 'literal', value: '3' } }] }, settings: defaultSettings },
+        { id: 'b4', kind: 'data.set', version: 1, label: 'B4', config: { fields: [{ targetKey: 'v', type: 'string', valueBinding: { kind: 'literal', value: '4' } }] }, settings: defaultSettings },
+        { id: 'merge', kind: 'data.merge', version: 1, label: 'Merge4', config: { mode: 'wait-all' }, settings: defaultSettings },
+        { id: 'out', kind: 'data.output', version: 1, label: 'Out4', config: { fields: [{ targetKey: 'merged', valueBinding: { kind: 'ref', nodeId: 'merge', port: 'out', path: ['inputs'] } }] }, settings: defaultSettings },
+      ],
+      edges: [
+        { id: 'e1', from: 'start', fromPort: 'out', to: 'b1', toPort: 'in' },
+        { id: 'e2', from: 'start', fromPort: 'out', to: 'b2', toPort: 'in' },
+        { id: 'e3', from: 'start', fromPort: 'out', to: 'b3', toPort: 'in' },
+        { id: 'e4', from: 'start', fromPort: 'out', to: 'b4', toPort: 'in' },
+        { id: 'm1', from: 'b1', fromPort: 'out', to: 'merge', toPort: 'in_1' },
+        { id: 'm2', from: 'b2', fromPort: 'out', to: 'merge', toPort: 'in_2' },
+        { id: 'm3', from: 'b3', fromPort: 'out', to: 'merge', toPort: 'in_3' },
+        { id: 'm4', from: 'b4', fromPort: 'out', to: 'merge', toPort: 'in_4' },
+        { id: 'o1', from: 'merge', fromPort: 'out', to: 'out', toPort: 'in' },
+      ],
+    };
+    const r6 = await createPublishActivateInvoke(baseUrl, headers, ws.id, '4-Way Parallel Merge', fan4Graph, {});
+    const d6 = await pollRun(baseUrl, headers, r6, ['COMPLETED', 'FAILED']);
+    assert.equal(d6.run.status, 'COMPLETED');
+    const out6 = d6.run.nodeRuns.find((n: any) => n.nodeId === 'out');
+    const outPayload6 = out6.outputRef ?? out6.outputJson ?? out6.output;
+    assert.deepEqual(outPayload6.merged, { in_1: { v: '1' }, in_2: { v: '2' }, in_3: { v: '3' }, in_4: { v: '4' } });
+
+    // 7. Expired job lease recovery, late result fence rejection, and configurable leaseSeconds
+    const leaseJob = await prisma.job.create({
+      data: {
+        kind: 'TEST_LEASE_RECOVERY',
+        resourceId: crypto.randomUUID(),
+        dedupeKey: `lease-test:${Date.now()}:${Math.random()}`,
+        state: 'READY',
+        availableAt: new Date(Date.now() - 1000),
+      },
+    });
+    const claimed1 = await claimNextJob(prisma, 'worker-1', 15);
+    assert.ok(claimed1 && claimed1.id === leaseJob.id, 'worker-1 should claim ready job');
+    assert.equal(claimed1.fence, 1n);
+
+    // Simulate worker-1 stalling past lease_until; worker-2 reclaims after expiry
+    await prisma.$executeRaw`UPDATE jobs SET lease_until = now() - interval '5 seconds' WHERE id = ${leaseJob.id}::uuid`;
+    const claimed2 = await claimNextJob(prisma, 'worker-2', 60);
+    assert.ok(claimed2 && claimed2.id === leaseJob.id, 'worker-2 should reclaim expired lease');
+    assert.equal(claimed2.fence, 2n);
+
+    // Late result from worker-1 with stale fence=1n must be rejected
+    const lateComplete = await completeJob(prisma, leaseJob.id, 1n, 'worker-1');
+    assert.equal(lateComplete, false, 'Stale fence completion must be rejected');
+
+    // Valid completion from worker-2 with fence=2n succeeds
+    const validComplete = await completeJob(prisma, leaseJob.id, 2n, 'worker-2');
+    assert.equal(validComplete, true, 'Current fence completion must succeed');
 
     console.log('V3_RUNTIME_EXHAUSTIVE_TESTS_PASS');
   } finally {

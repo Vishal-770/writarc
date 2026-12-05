@@ -86,8 +86,6 @@ const invokeActivationSchema = z.object({
 
 @Controller()
 export class RunsController {
-  private readonly invokeRateWindows = new Map<string, number[]>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly chain: ChainService,
@@ -95,19 +93,22 @@ export class RunsController {
     private readonly notifications: NotificationsService
   ) {}
 
-  private checkAgentInvokeRateLimit(key: string) {
+  private async checkAgentInvokeRateLimit(activationId: string, agentId: string) {
     const limit = getEnv().AGENT_INVOKE_RATE_LIMIT_PER_MIN;
-    const now = Date.now();
-    const cutoff = now - 60_000;
-    const hits = (this.invokeRateWindows.get(key) ?? []).filter((ts) => ts > cutoff);
-    if (hits.length >= limit) {
+    const cutoff = new Date(Date.now() - 60_000);
+    const recentCount = await this.prisma.run.count({
+      where: {
+        activationId,
+        callerAgentId: agentId,
+        createdAt: { gte: cutoff },
+      },
+    });
+    if (recentCount >= limit) {
       throw new HttpException(
         { code: 'RATE_LIMITED', message: `Agent invocation rate limit (${limit}/min) exceeded` },
         HttpStatus.TOO_MANY_REQUESTS
       );
     }
-    hits.push(now);
-    this.invokeRateWindows.set(key, hits);
   }
 
   @Post('deployments/:id/invoke')
@@ -341,7 +342,7 @@ export class RunsController {
         message: 'Agent is not explicitly listed in trigger.agent allowedAgentIds',
       });
     }
-    this.checkAgentInvokeRateLimit(`${activationId}:${req.agent.id}`);
+    await this.checkAgentInvokeRateLimit(activationId, req.agent.id);
 
     const callerIdentity = `agent:${req.agent.id}`;
     const inputHash = keccak256(stringToHex(stableStringify(parsed.input)));
@@ -947,7 +948,7 @@ export class RunsController {
       const requestOrigin = host ? `${proto}://${host}` : `http://${getEnv().API_HOST}:${getEnv().API_PORT}`;
       const expectedRequester = (proposerBinding.agent?.nativeAddress || proposerBinding.signerAddress).toLowerCase();
       const recovered = await recoverTypedDataAddress({
-        domain: { name: 'GovernedAgentConnector', version: '1', chainId: Number(taskInput.chainId ?? 84532), salt: keccak256(toBytes(requestOrigin)) },
+        domain: { name: 'GovernedAgentConnector', version: '1', chainId: Number(taskInput.chainId ?? getEnv().CHAIN_ID), salt: keccak256(toBytes(requestOrigin)) },
         types: { InvokeWorkflow: [{ name: 'deploymentHash', type: 'bytes32' }, { name: 'inputHash', type: 'bytes32' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint256' }] },
         primaryType: 'InvokeWorkflow',
         message: {

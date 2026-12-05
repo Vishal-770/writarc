@@ -46,17 +46,18 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (chainId !== targetChainId) return;
 
       for (const act of activations) {
-        const lockRows = await this.prisma.$queryRaw<Array<{ locked: boolean }>>`
-          SELECT pg_try_advisory_lock(hashtext(${`event-act:${act.id}`})) AS locked
-        `;
-        if (!lockRows[0]?.locked) continue;
-        try {
-          await this.pollActivation(act).catch(() => undefined);
-        } finally {
-          await this.prisma.$queryRaw`
-            SELECT pg_advisory_unlock(hashtext(${`event-act:${act.id}`}))
-          `.catch(() => undefined);
-        }
+        await this.prisma
+          .$transaction(
+            async (tx) => {
+              const lockRows = await tx.$queryRaw<Array<{ locked: boolean }>>`
+                SELECT pg_try_advisory_xact_lock(hashtext(${`event-act:${act.id}`})) AS locked
+              `;
+              if (!lockRows[0]?.locked) return;
+              await this.pollActivation(act).catch(() => undefined);
+            },
+            { timeout: 60000 }
+          )
+          .catch(() => undefined);
       }
     } finally {
       this.busy = false;
@@ -80,7 +81,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     );
     if (!abiItem) return { processedLogs: 0, runsCreated: 0 };
 
-    const confirmations = BigInt(Math.max(1, Number(cfg.confirmations ?? 3)));
+    const defaultConfirmations = getEnv().CHAIN_CONFIRMATIONS;
+    const confirmations = BigInt(Math.max(1, Number(cfg.confirmations ?? defaultConfirmations)));
     const latest = await this.chain.publicClient.getBlockNumber();
     if (latest <= confirmations) return { processedLogs: 0, runsCreated: 0 };
     const safeHead = latest - confirmations;

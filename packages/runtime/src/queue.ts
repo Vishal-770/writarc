@@ -1,6 +1,11 @@
 import type { PrismaClient, Job } from '@writarc/database';
 
-export async function claimNextJob(prisma: PrismaClient, workerId: string): Promise<Job | null> {
+export async function claimNextJob(
+  prisma: PrismaClient,
+  workerId: string,
+  leaseSeconds = 60
+): Promise<Job | null> {
+  const safeLeaseSecs = Math.max(10, Math.floor(leaseSeconds));
   const rows = await prisma.$queryRaw<Job[]>`
     WITH candidate AS (
       SELECT id FROM jobs
@@ -15,7 +20,7 @@ export async function claimNextJob(prisma: PrismaClient, workerId: string): Prom
     )
     UPDATE jobs AS j
     SET state = 'LEASED',
-        lease_until = now() + interval '60 seconds',
+        lease_until = now() + make_interval(secs => ${safeLeaseSecs}::int),
         lease_owner = ${workerId},
         fence = fence + 1,
         attempts = attempts + 1,

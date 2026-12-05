@@ -100,8 +100,9 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     if (this.shuttingDown) return;
     await this.sweepExpiredAgentTasks().catch(() => undefined);
     const maxConcurrency = getEnv().RUNS_WORKER_CONCURRENCY;
+    const leaseSeconds = getEnv().TASK_LEASE_TTL_SECONDS;
     while (!this.shuttingDown && this.activeWorkers < maxConcurrency) {
-      const job = await claimNextJob(this.prisma, this.workerId);
+      const job = await claimNextJob(this.prisma, this.workerId, leaseSeconds);
       if (!job) break;
       this.activeWorkers += 1;
       const p = (async () => {
@@ -644,6 +645,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
           ? new Date(cfg.untilIso)
           : new Date(Date.now() + Math.min(Number(cfg.durationSeconds ?? 5), 86400) * 1000);
       await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`run-advance:${nr.run.id}`}))`;
         await tx.nodeRun.update({
           where: { id: nr.id },
           data: { status: 'WAITING_TIMER', attempts: nr.attempts + 1, startedAt: nr.startedAt ?? new Date() },
@@ -700,7 +702,14 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         return this.executeChainSimulate(compiledNode.config as any, upstreamOutputs);
       }
       if (nr.kind === 'notify.email') {
-        return this.executeNotifyEmail(nr.run.workspaceId, nr.run.id, nr.nodeId, compiledNode.config as any, upstreamOutputs);
+        return this.executeNotifyEmail(
+          nr.run.workspaceId,
+          nr.run.id,
+          nr.nodeId,
+          nr.run.mode ?? 'LIVE',
+          compiledNode.config as any,
+          upstreamOutputs
+        );
       }
       const handler = getV3NodeHandler(nr.kind, nr.kindVersion);
       if (!handler) {
@@ -758,6 +767,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       compiledNode.settings?.onError === 'error-port' && nodeDef?.allowedErrorMode === 'error-port';
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`run-advance:${nr.run.id}`}))`;
       const latestNr = await tx.nodeRun.findUnique({ where: { id: nr.id }, include: { run: true } });
       if (
         !latestNr ||
@@ -1607,6 +1617,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     workspaceId: string,
     runId: string,
     nodeId: string,
+    mode: string,
     cfg: Record<string, any>,
     upstreamOutputs: Record<string, Record<string, Json>>
   ): Promise<NodeOutcome<Json>> {
@@ -1615,6 +1626,18 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       return { state: 'failed', code: msgRes.code, message: msgRes.message, retryable: false };
     }
     const bodyText = String(msgRes.value ?? '');
+    if (mode === 'TEST') {
+      return {
+        state: 'succeeded',
+        output: {
+          notificationId: `v3:email:${runId}:${nodeId}`,
+          status: 'preview_skipped',
+          previewOnly: true,
+          queuedAt: new Date().toISOString(),
+        },
+        activePorts: ['out'],
+      };
+    }
     const gmailStatus = this.notifications.getGmailStatus();
     const eventType =
       cfg.eventType === 'WORKFLOW_FAILURE' || cfg.eventType === 'APPROVAL_REQUIRED'
@@ -1651,6 +1674,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`run-advance:${runId}`}))`;
       await tx.run.update({ where: { id: runId }, data: { status: 'CANCELLED' } });
       const cancelIds = run.nodeRuns
         .filter((n) => ['PENDING', 'READY', 'WAITING', 'WAITING_AGENT', 'WAITING_TIMER'].includes(n.status))
@@ -1705,6 +1729,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       return { ok: false, code: 'NOT_FAILED', message: `Node status is ${nr.status}, expected FAILED` };
     }
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`run-advance:${runId}`}))`;
       await tx.nodeRun.update({ where: { id: nr.id }, data: { status: 'READY', errorCode: null } });
       await tx.run.update({ where: { id: runId }, data: { status: 'RUNNING', error: undefined } });
       await tx.job.create({
