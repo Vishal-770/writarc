@@ -3,8 +3,9 @@
 ## 1. Five Independently Managed Resources
 1. **Agent Hub (`Agent` / `AgentInstallation` / `AgentCredential`):**
    - General-purpose off-chain workers (`role = 'GENERAL' | 'TASK_EXECUTOR' | 'PROPOSER' | 'RISK_REVIEWER'`).
-   - Walletless registration & pairing supported (`POST /v1/agents` without `intentAddress`/`nativeAddress`; `POST /v1/agent-pairings/exchange` without `candidateAddress`).
-   - Scoped Bearer token hashes stored in PostgreSQL; raw tokens stay on the local connector.
+   - Walletless registration & pairing supported (`POST /v1/agents` without `intentAddress`/`nativeAddress`; `POST /v1/agent-pairings/exchange` without `candidateAddress`), using an Ed25519 installation keypair for cryptographic proof-of-possession (`crypto.verify`) in `@writarc/agent-connector` (`pair --walletless`).
+   - Scoped Bearer token hashes stored in PostgreSQL; raw tokens and installation/EOA keys stay encrypted in `$XDG_CONFIG_HOME/writarc` (with backward-compatible fallback to `$XDG_CONFIG_HOME/governed-workflows` and legacy `gwc-connector:<name>:v1` AAD).
+   - `PATCH /v1/agents/:id/profile` only updates non-financial profile config (`instructions`, `maxConcurrentTasks`) and cannot alter verified signer addresses.
 2. **Wallets & Signers (`WalletLink` & `SignerProfile`):**
    - Human wallets (`O`, `X`, `H`) verified via SIWE challenges (`POST /v1/wallets/challenge` → `/verify`).
    - Independent Local EOA signers (`POST /v1/signers/eoa` → `/verify-eoa`) with separate ownership proofs when `intentAddress` and `nativeAddress` differ.
@@ -36,6 +37,7 @@
 - Because 2-of-2 DKLs23 requires both encrypted shares (Party 0 and Party 1) and neither the coordinator nor PostgreSQL holds any share, **losing either share is unrecoverable for that threshold address `M`**.
 - Replacing a participant or rotating shares requires running a new DKG ceremony (`POST /v1/signers/ceremonies`), verifying the new threshold address via challenge signing, and publishing/deploying a new immutable `WorkflowVersion` + `WorkflowVault` policy referencing the new `M` (revoking/refunding any prior active vault if needed).
 
-## 4. Signing-Oracle Protections (`@writarc/agent-connector`)
-- Local connectors validate `chainId === 84532`, valid non-zero addresses, positive amounts, non-expired deadlines, valid `policyHash`/`runId`, `WorkflowVault.settle(...)` selector, and non-payable `value === 0` before signing.
+## 4. Signing-Oracle & Provider Execution (`@writarc/agent-connector`)
+- Local connectors validate `chainId === 84532`, valid non-zero addresses, positive amounts, non-expired deadlines, valid `policyHash`/`runId`, `WorkflowVault.settle(...)` selector, non-payable `value === 0`, and optional local policy/vault/recipient/token/native-account allowlists before signing.
 - `EVALUATE_RISK` refuses automatic approval (`RISK_DECISION_REQUIRED`), and `threshold-ecdsa-2of2` refuses silent EOA fallback.
+- MCP exposes 13 tools (including `renew_task_lease` for long-running interactive tasks). Autonomous runner supports `CLAUDE_CODE` (`claude -p`), `CODEX` (`codex exec`), and custom `ReasoningAdapter` / SDK (`@writarc/agent-sdk`), running model subprocesses in an isolated temp directory with scrubbed secret env vars; `ANTIGRAVITY` remains interactive MCP only.

@@ -13,7 +13,7 @@ export async function startMcpServer(profileName: string): Promise<void> {
   });
 
   const server = new McpServer({
-    name: 'governed-workflows',
+    name: 'writarc',
     version: '0.1.0',
   });
 
@@ -101,6 +101,20 @@ export async function startMcpServer(profileName: string): Promise<void> {
     }
   );
 
+  server.tool(
+    'renew_task_lease',
+    'Renew the lease for a claimed long-running interactive task',
+    {
+      taskId: z.string().uuid(),
+      generation: z.number().int().positive(),
+      attemptToken: z.string().min(1),
+    },
+    async ({ taskId, generation, attemptToken }) => {
+      const res = await client.renewTask(taskId, generation, attemptToken);
+      return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+    }
+  );
+
   if (hasScope('task:complete/SIGN_INTENT')) {
     server.tool(
       'sign_intent',
@@ -147,17 +161,23 @@ export async function startMcpServer(profileName: string): Promise<void> {
   if (hasScope('task:complete/EXECUTE_AGENT_TASK') || hasScope('task:complete/PROPOSE_ACTION')) {
     server.tool(
       'complete_agent_task',
-      'Claim and complete a general EXECUTE_AGENT_TASK or PROPOSE_ACTION task with schema-valid JSON output',
+      'Complete a general EXECUTE_AGENT_TASK or PROPOSE_ACTION task (uses existing lease if generation/attemptToken/inputHash provided, or claims first)',
       {
         taskId: z.string().uuid(),
         output: z.record(z.unknown()),
+        generation: z.number().int().positive().optional(),
+        attemptToken: z.string().min(1).optional(),
+        inputHash: z.string().min(1).optional(),
       },
-      async ({ taskId, output }) => {
-        const env = await client.claimTask(taskId);
+      async ({ taskId, output, generation, attemptToken, inputHash }) => {
+        const lease =
+          generation && attemptToken && inputHash
+            ? { leaseGeneration: generation, attemptToken, inputHash }
+            : await client.claimTask(taskId);
         const res = await client.completeTask(taskId, {
-          generation: env.leaseGeneration,
-          attemptToken: env.attemptToken,
-          inputHash: env.inputHash,
+          generation: lease.leaseGeneration,
+          attemptToken: lease.attemptToken,
+          inputHash: lease.inputHash,
           result: output,
         });
         return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
@@ -167,17 +187,22 @@ export async function startMcpServer(profileName: string): Promise<void> {
 
   server.tool(
     'report_task_failure',
-    'Claim a pending task and report a typed failure back to the workflow runtime',
+    'Report a typed failure back to the workflow runtime (uses existing lease if generation/attemptToken provided, or claims first)',
     {
       taskId: z.string().uuid(),
       failureCode: z.string().min(1).max(64),
       message: z.string().min(1).max(500),
+      generation: z.number().int().positive().optional(),
+      attemptToken: z.string().min(1).optional(),
     },
-    async ({ taskId, failureCode, message }) => {
-      const env = await client.claimTask(taskId);
+    async ({ taskId, failureCode, message, generation, attemptToken }) => {
+      const lease =
+        generation && attemptToken
+          ? { leaseGeneration: generation, attemptToken }
+          : await client.claimTask(taskId);
       const res = await client.failTask(taskId, {
-        generation: env.leaseGeneration,
-        attemptToken: env.attemptToken,
+        generation: lease.leaseGeneration,
+        attemptToken: lease.attemptToken,
         failureCode,
         message,
       });

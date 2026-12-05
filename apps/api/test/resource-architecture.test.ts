@@ -79,12 +79,23 @@ async function run() {
     assert.equal(walletlessAgent.intentAddress, null);
     assert.equal(walletlessAgent.nativeAddress, null);
 
-    // 2. Pair a walletless connector
+    // 2. Pair a walletless connector with Ed25519 installation proof-of-possession
     const pairInit = await (await fetch(`${baseUrl}/v1/agents/${walletlessAgent.id}/pairings`, { method: 'POST', headers, body: '{}' })).json();
-    const ex = await (await fetch(`${baseUrl}/v1/agent-pairings/exchange`, {
+    const missingKeyEx = await fetch(`${baseUrl}/v1/agent-pairings/exchange`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code: pairInit.pairingCode, transport: 'POLL_RUNNER' }),
+    });
+    assert.equal(missingKeyEx.status, 400, 'Walletless exchange without installationPublicKey must be rejected');
+
+    const { publicKey: instPubKey, privateKey: instPrivKey } = crypto.generateKeyPairSync('ed25519', {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    const ex = await (await fetch(`${baseUrl}/v1/agent-pairings/exchange`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: pairInit.pairingCode, installationPublicKey: instPubKey, transport: 'POLL_RUNNER' }),
     })).json();
     assert.equal(ex.mode, 'walletless');
 
@@ -96,8 +107,8 @@ async function run() {
     });
     assert.equal(badProve.status, 403);
 
-    // Valid installation-bound proof accepted
-    const validProof = `0x${sha256Hex(`${ex.installationId}:${ex.challenge.nonce}:${ex.pairingId}`)}`;
+    // Valid Ed25519 installation proof-of-possession accepted
+    const validProof = `0x${crypto.sign(null, Buffer.from(ex.challenge.challengeMessage, 'utf8'), instPrivKey).toString('hex')}`;
     const goodProve = await (await fetch(`${baseUrl}/v1/agent-pairings/prove`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -308,14 +319,74 @@ async function run() {
       }),
       /SIGNING_ORACLE_REJECTED/,
     );
+    await assert.rejects(
+      () => executeClaimedTask(
+        agClient,
+        { ...dummyProfile, trustedPolicyHashes: ['0x' + 'aa'.repeat(32)] },
+        dummySecrets,
+        {
+          taskId: 't-untrusted-policy',
+          kind: 'SIGN_INTENT',
+          input: { chainId: 84532, vaultAddress: intentAcc.address, intent: { policyHash: '0x' + '11'.repeat(32), runId: '0x' + '22'.repeat(32), actionIndex: 0, account: intentAcc.address, token: intentAcc.address, recipient: nativeAcc.address, amount: '100', deadline: String(Math.floor(Date.now() / 1000) + 600) } },
+        }
+      ),
+      /Untrusted policyHash/,
+    );
+
+    // 7. Authorization Matrix & Profile Hardening & Workspace Isolation
+    // Editing AgentProfile cannot silently change intentAddress
+    const beforeAgent = (await (await fetch(`${baseUrl}/v1/agents/${walletlessAgent.id}`, { headers })).json()).agent;
+    await fetch(`${baseUrl}/v1/agents/${walletlessAgent.id}/profile`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ instructions: 'Updated instructions', intentAddress: wrongAcc.address }),
+    });
+    const afterAgent = (await (await fetch(`${baseUrl}/v1/agents/${walletlessAgent.id}`, { headers })).json()).agent;
+    assert.equal(afterAgent.intentAddress, beforeAgent.intentAddress, 'updateProfile must not alter verified intentAddress');
+
+    // APPROVER membership cannot create agents or register signers
+    await fetch(`${baseUrl}/v1/workspaces/${ws.id}/members`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ walletAddress: wrongAcc.address, role: 'APPROVER' }),
+    });
+    const approverAuth = await loginSiwe(baseUrl, wrongAcc);
+    const approverHeaders = { 'content-type': 'application/json', cookie: approverAuth.cookieHeader, 'x-csrf-token': approverAuth.csrfToken };
+    const appCreateAgent = await fetch(`${baseUrl}/v1/agents`, {
+      method: 'POST',
+      headers: approverHeaders,
+      body: JSON.stringify({ workspaceId: ws.id, name: 'Illegal-Agent', provider: 'CUSTOM' }),
+    });
+    assert.equal(appCreateAgent.status, 403, 'APPROVER must not administer agents');
+    const appCreateSigner = await fetch(`${baseUrl}/v1/signers/eoa`, {
+      method: 'POST',
+      headers: approverHeaders,
+      body: JSON.stringify({ workspaceId: ws.id, label: 'Illegal', publicAddress: wrongAcc.address }),
+    });
+    assert.equal(appCreateSigner.status, 403, 'APPROVER must not administer signers');
+
+    // Cross-workspace isolation
+    const ws2 = await (await fetch(`${baseUrl}/v1/workspaces`, { method: 'POST', headers: approverHeaders, body: JSON.stringify({ name: `isolated-${Date.now()}` }) })).json();
+    const missingWs = await fetch(`${baseUrl}/v1/agents`, { headers: approverHeaders });
+    assert.equal(missingWs.status, 400, 'Missing workspaceId rejected cleanly');
+    const crossAgent = await fetch(`${baseUrl}/v1/agents/${walletlessAgent.id}`, {
+      headers: (await (async () => {
+        const stranger = privateKeyToAccount('0x8888888888888888888888888888888888888888888888888888888888888888');
+        const sa = await loginSiwe(baseUrl, stranger);
+        return { 'content-type': 'application/json', cookie: sa.cookieHeader, 'x-csrf-token': sa.csrfToken };
+      })()),
+    });
+    assert.equal(crossAgent.status, 404, 'Cross-workspace agent access rejected');
+    const ws2Signers = await (await fetch(`${baseUrl}/v1/signers?workspaceId=${ws2.id}`, { headers: approverHeaders })).json();
+    assert.equal(ws2Signers.signers.length, 0);
 
     console.log('RESOURCE_ARCHITECTURE_TESTS_PASS');
   } finally {
     if (p0) await p0.close();
     if (p1) await p1.close();
     fs.rmSync(tmpMpc, { recursive: true, force: true });
-    await prisma.$disconnect();
     await app.close();
+    await prisma.$disconnect();
   }
 }
 

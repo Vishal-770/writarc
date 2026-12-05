@@ -51,6 +51,18 @@ export default function WalletsPage() {
   const [newPurpose, setNewPurpose] = useState('HUMAN_APPROVER');
   const [pendingChallenge, setPendingChallenge] = useState<{ walletId: string; message: string } | null>(null);
   const [disableId, setDisableId] = useState<string | null>(null);
+  const [eoaOpen, setEoaOpen] = useState(false);
+  const [eoaLabel, setEoaLabel] = useState('');
+  const [eoaIntentAddr, setEoaIntentAddr] = useState('');
+  const [eoaNativeAddr, setEoaNativeAddr] = useState('');
+  const [eoaChallenge, setEoaChallenge] = useState<{
+    signerId: string;
+    intentChallenge: string;
+    nativeChallenge: string | null;
+    separateNative: boolean;
+  } | null>(null);
+  const [eoaIntentSig, setEoaIntentSig] = useState('');
+  const [eoaNativeSig, setEoaNativeSig] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -135,6 +147,76 @@ export default function WalletsPage() {
       setBusy(false);
     }
   }
+
+  async function handleCreateEoaSigner(e: React.FormEvent) {
+    e.preventDefault();
+    if (!workspaceId) return;
+    setBusy(true);
+    try {
+      const res = await apiFetch('/signers/eoa', {
+        method: 'POST',
+        body: JSON.stringify({
+          workspaceId,
+          label: eoaLabel.trim(),
+          publicAddress: eoaIntentAddr.trim(),
+          ...(eoaNativeAddr.trim() ? { nativeAddress: eoaNativeAddr.trim() } : {}),
+        }),
+      });
+      setEoaChallenge({
+        signerId: res.signerProfile.id,
+        intentChallenge: res.intentChallenge,
+        nativeChallenge: res.nativeChallenge ?? null,
+        separateNative: Boolean(res.separateNative),
+      });
+      setEoaIntentSig('');
+      setEoaNativeSig('');
+      toast.success('EOA signer challenge created — sign locally without sharing private keys');
+      await load();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerifyEoaSigner(e: React.FormEvent) {
+    e.preventDefault();
+    if (!eoaChallenge) return;
+    setBusy(true);
+    try {
+      await apiFetch(`/signers/${eoaChallenge.signerId}/verify-eoa`, {
+        method: 'POST',
+        body: JSON.stringify({
+          intentSignature: eoaIntentSig.trim(),
+          ...(eoaChallenge.separateNative ? { nativeSignature: eoaNativeSig.trim() } : {}),
+        }),
+      });
+      toast.success('EOA signer verified');
+      setEoaChallenge(null);
+      setEoaOpen(false);
+      await load();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevokeSigner(signerId: string) {
+    setBusy(true);
+    try {
+      await apiFetch(`/signers/${signerId}/revoke`, { method: 'POST', body: '{}' });
+      toast.success('Signer revoked');
+      await load();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const eoaSigners = signers.filter((s) => s.scheme === 'eoa');
+  const mpcSigners = signers.filter((s) => s.scheme !== 'eoa');
 
   return (
     <>
@@ -264,6 +346,125 @@ export default function WalletsPage() {
         </Card>
 
         <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">Local EOA Signers</CardTitle>
+              <CardDescription>Independent intent and native signing identities verified via local connector proofs.</CardDescription>
+            </div>
+            <Dialog open={eoaOpen} onOpenChange={setEoaOpen}>
+              <DialogTrigger render={<Button size="sm" variant="outline" disabled={!workspaceId} />}>
+                <Plus className="h-4 w-4 mr-1.5" />
+                Register EOA Signer
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Register Local EOA Signer</DialogTitle>
+                  <DialogDescription>
+                    Enter public addresses only. Private keys remain inside your local connector keystore (`eoa-create` / `sign-proof`).
+                  </DialogDescription>
+                </DialogHeader>
+                {!eoaChallenge ? (
+                  <form onSubmit={handleCreateEoaSigner} className="space-y-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="eoa-label" className="text-xs">Label</Label>
+                      <Input id="eoa-label" required value={eoaLabel} onChange={(e) => setEoaLabel(e.target.value)} placeholder="Proposer Local EOA" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="eoa-intent" className="text-xs">Intent Address (Public)</Label>
+                      <Input id="eoa-intent" required value={eoaIntentAddr} onChange={(e) => setEoaIntentAddr(e.target.value)} placeholder="0x..." className="font-mono text-xs" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="eoa-native" className="text-xs">Native Requester Address (optional, if separate)</Label>
+                      <Input id="eoa-native" value={eoaNativeAddr} onChange={(e) => setEoaNativeAddr(e.target.value)} placeholder="0x... (defaults to Intent Address)" className="font-mono text-xs" />
+                    </div>
+                    <DialogFooter>
+                      <Button type="submit" disabled={busy}>Create Verification Challenge</Button>
+                    </DialogFooter>
+                  </form>
+                ) : (
+                  <form onSubmit={handleVerifyEoaSigner} className="space-y-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Intent Challenge</Label>
+                      <pre className="rounded bg-muted p-2 text-[11px] font-mono whitespace-pre-wrap">{eoaChallenge.intentChallenge}</pre>
+                      <Input
+                        required
+                        value={eoaIntentSig}
+                        onChange={(e) => setEoaIntentSig(e.target.value)}
+                        placeholder="Paste intentSignature (0x...)"
+                        className="font-mono text-xs"
+                      />
+                    </div>
+                    {eoaChallenge.separateNative && eoaChallenge.nativeChallenge && (
+                      <div className="space-y-1">
+                        <Label className="text-xs">Native Address Challenge (required because native != intent)</Label>
+                        <pre className="rounded bg-muted p-2 text-[11px] font-mono whitespace-pre-wrap">{eoaChallenge.nativeChallenge}</pre>
+                        <Input
+                          required
+                          value={eoaNativeSig}
+                          onChange={(e) => setEoaNativeSig(e.target.value)}
+                          placeholder="Paste nativeSignature (0x...)"
+                          className="font-mono text-xs"
+                        />
+                      </div>
+                    )}
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      Run locally: node packages/agent-connector/dist/cli.js sign-proof --profile &lt;name&gt; --message &quot;...&quot;
+                    </p>
+                    <DialogFooter>
+                      <Button type="button" variant="outline" onClick={() => setEoaChallenge(null)}>Back</Button>
+                      <Button type="submit" disabled={busy}>Verify EOA Signer</Button>
+                    </DialogFooter>
+                  </form>
+                )}
+              </DialogContent>
+            </Dialog>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <Skeleton className="h-20 w-full" />
+            ) : eoaSigners.length === 0 ? (
+              <EmptyState icon={KeyRound} title="No EOA signer profiles" description="Register a local EOA signer to assign to proposer or reviewer agents." />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Label</TableHead>
+                    <TableHead>Intent Address</TableHead>
+                    <TableHead>Native Address</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {eoaSigners.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="font-medium">{s.label || shortHex(s.id)}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        <span className="inline-flex items-center gap-1">
+                          {shortHex(s.publicAddress)}
+                          <CopyButton value={s.publicAddress} />
+                        </span>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {s.nativeAddress ? shortHex(s.nativeAddress) : 'Same as intent'}
+                      </TableCell>
+                      <TableCell><StatusBadge status={s.status} /></TableCell>
+                      <TableCell className="text-right">
+                        {s.status !== 'REVOKED' && (
+                          <Button size="xs" variant="outline" disabled={busy} onClick={() => handleRevokeSigner(s.id)}>
+                            <ShieldOff className="h-3.5 w-3.5 mr-1" /> Revoke
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
           <CardHeader>
             <CardTitle className="text-base">2-of-2 DKLs23 MPC Signer Profiles</CardTitle>
             <CardDescription>Threshold ECDSA intent signing identities bound to proposer agents.</CardDescription>
@@ -271,7 +472,7 @@ export default function WalletsPage() {
           <CardContent>
             {loading ? (
               <Skeleton className="h-20 w-full" />
-            ) : signers.length === 0 ? (
+            ) : mpcSigners.length === 0 ? (
               <EmptyState icon={ShieldCheck} title="No MPC signer profiles" description="Start a 2-of-2 DKG ceremony from an agent's detail page." />
             ) : (
               <Table>
@@ -285,7 +486,7 @@ export default function WalletsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {signers.map((s) => (
+                  {mpcSigners.map((s) => (
                     <TableRow key={s.id}>
                       <TableCell className="font-medium">{s.agent?.name ?? shortHex(s.agentId)}</TableCell>
                       <TableCell className="font-mono text-xs">

@@ -870,6 +870,13 @@ export class RunsController {
     if (task.status !== 'LEASED' || task.generation !== body.generation || task.attemptTokenHash !== sha256Hex(body.attemptToken)) {
       throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Invalid or stale task lease' });
     }
+    const now = new Date();
+    if (task.leaseUntil && task.leaseUntil < now) {
+      throw new ConflictException({ code: 'TASK_LEASE_EXPIRED', message: 'Task lease has expired' });
+    }
+    if (task.deadline < now) {
+      throw new ConflictException({ code: 'TASK_EXPIRED', message: 'Task deadline has passed' });
+    }
 
     const completeScope = `task:complete/${task.kind}`;
     if (!req.agentScopes.includes(completeScope)) {
@@ -1255,8 +1262,14 @@ export class RunsController {
       where: { id },
       include: { nodeRun: true },
     });
-    if (!task || task.agentId !== req.agent.id || task.generation !== body.generation) {
-      throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Stale lease' });
+    if (
+      !task ||
+      task.agentId !== req.agent.id ||
+      task.status !== 'LEASED' ||
+      task.generation !== body.generation ||
+      task.attemptTokenHash !== sha256Hex(body.attemptToken)
+    ) {
+      throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Invalid or stale task lease' });
     }
     await this.prisma.agentTask.update({
       where: { id },

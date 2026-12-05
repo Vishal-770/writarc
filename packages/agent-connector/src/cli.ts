@@ -1,8 +1,9 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import { keccak256, toBytes, type Hex } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { GovernanceClient } from '@writarc/agent-sdk';
 import { EoaSigner } from '@writarc/signers';
 import { loadProfile, removeProfile, saveProfile } from './config.js';
@@ -40,15 +41,65 @@ async function main() {
     const rpcUrl = arg('--rpc') ?? 'https://sepolia.base.org';
     const code = arg('--code');
     if (arg('--private-key')) {
-      throw new Error('Passing --private-key on command line is disabled. Use --key-file, CONNECTOR_PRIVATE_KEY, or interactive prompt.');
+      throw new Error('Passing --private-key on command line is disabled. Use --key-file, CONNECTOR_PRIVATE_KEY, or --with-wallet.');
     }
+    if (!code) {
+      console.error('Usage: pair --profile <name> --code <code> [--walletless | --key-file <path> | --with-wallet] [--api http://127.0.0.1:4000]');
+      process.exit(1);
+    }
+
     const keyFile = arg('--key-file');
+    const withWallet = process.argv.includes('--with-wallet') || Boolean(keyFile) || Boolean(process.env.CONNECTOR_PRIVATE_KEY);
+    const forceWalletless = process.argv.includes('--walletless');
+
+    if (forceWalletless || !withWallet) {
+      const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      });
+      const exRes = await fetch(`${apiOrigin}/v1/agent-pairings/exchange`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code, installationPublicKey: publicKey, transport: 'MCP_INTERACTIVE' }),
+      });
+      const ex = await exRes.json();
+      if (!exRes.ok) throw new Error(`Exchange failed: ${JSON.stringify(ex)}`);
+
+      const sigBuf = crypto.sign(null, Buffer.from(ex.challenge.challengeMessage, 'utf8'), privateKey);
+      const sigHex = `0x${sigBuf.toString('hex')}`;
+      const proveRes = await fetch(`${apiOrigin}/v1/agent-pairings/prove`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pairingId: ex.pairingId, signature: sigHex }),
+      });
+      const proved = await proveRes.json();
+      if (!proveRes.ok) throw new Error(`Prove failed: ${JSON.stringify(proved)}`);
+
+      console.log('Walletless pairing proved! Owner must confirm in UI/API, then run `redeem`.');
+      console.log(JSON.stringify({ mode: 'walletless', pairingId: ex.pairingId, agentId: ex.agentId, redemptionHandle: proved.redemptionHandle }, null, 2));
+      saveProfile(
+        {
+          profileName,
+          apiOrigin,
+          rpcUrl,
+          agentId: ex.agentId,
+          installationId: ex.installationId,
+          mode: 'walletless',
+          installationPublicKey: publicKey,
+          provider: ex.provider ?? 'CUSTOM',
+          scopes: ex.scopes ?? [],
+        },
+        { apiToken: '', installationPrivateKey: privateKey }
+      );
+      return;
+    }
+
     let pk = (keyFile ? fs.readFileSync(keyFile, 'utf8').trim() : process.env.CONNECTOR_PRIVATE_KEY) as Hex | undefined;
-    if (!pk && code) {
+    if (!pk) {
       pk = (await promptSecret('Enter agent signer private key (hidden): ')) as Hex;
     }
-    if (!code || !pk) {
-      console.error('Usage: pair --profile <name> --code <code> [--key-file <path>] [--api http://127.0.0.1:4000]');
+    if (!pk) {
+      console.error('Missing private key for EOA pairing');
       process.exit(1);
     }
     const acc = privateKeyToAccount(pk);
@@ -99,7 +150,7 @@ async function main() {
     if (!proveRes.ok) throw new Error(`Prove failed: ${JSON.stringify(proved)}`);
 
     console.log('Pairing proved! Owner must confirm in UI/API, then run `redeem` or pass --redemption-handle.');
-    console.log(JSON.stringify({ pairingId: ex.pairingId, agentId: ex.agentId, redemptionHandle: proved.redemptionHandle }, null, 2));
+    console.log(JSON.stringify({ mode: 'eoa', pairingId: ex.pairingId, agentId: ex.agentId, redemptionHandle: proved.redemptionHandle }, null, 2));
     saveProfile(
       {
         profileName,
@@ -107,7 +158,9 @@ async function main() {
         rpcUrl,
         agentId: ex.agentId,
         installationId: ex.installationId,
+        mode: 'eoa',
         signerAddress: acc.address,
+        signerScheme: 'eoa',
         provider: ex.provider ?? 'CUSTOM',
         scopes: ex.scopes ?? [],
       },
@@ -151,7 +204,7 @@ async function main() {
   if (cmd === 'runner') {
     const { profile, secrets } = loadProfile(profileName);
     const client = new GovernanceClient({ apiOrigin: profile.apiOrigin, getToken: () => secrets.apiToken });
-    console.error(`[runner:${profileName}] Polling ${profile.apiOrigin} as ${profile.signerAddress}`);
+    console.error(`[runner:${profileName}] Polling ${profile.apiOrigin} as ${profile.signerAddress ?? profile.installationId}`);
     for (;;) {
       try {
         await client.heartbeat({ runner: true });
@@ -176,13 +229,62 @@ async function main() {
     return;
   }
 
+  if (cmd === 'eoa-create') {
+    const pk = generatePrivateKey();
+    const acc = privateKeyToAccount(pk);
+    let existingProfile: any = null;
+    let existingSecrets: any = null;
+    try {
+      const loaded = loadProfile(profileName);
+      existingProfile = loaded.profile;
+      existingSecrets = loaded.secrets;
+    } catch {
+      // Standalone EOA profile without pairing yet
+    }
+    saveProfile(
+      existingProfile
+        ? { ...existingProfile, signerAddress: acc.address, signerScheme: 'eoa' }
+        : {
+            profileName,
+            apiOrigin: (arg('--api') ?? 'http://127.0.0.1:4000').replace(/\/$/, ''),
+            rpcUrl: arg('--rpc') ?? 'https://sepolia.base.org',
+            agentId: '',
+            installationId: '',
+            mode: 'eoa',
+            signerAddress: acc.address,
+            signerScheme: 'eoa',
+            provider: 'CUSTOM',
+            scopes: [],
+          },
+      { ...(existingSecrets ?? { apiToken: '' }), privateKey: pk }
+    );
+    console.log(JSON.stringify({ profileName, address: acc.address, storedEncrypted: true }, null, 2));
+    return;
+  }
+
+  if (cmd === 'sign-proof') {
+    const message = arg('--message');
+    if (!message) {
+      console.error('Usage: sign-proof --profile <name> --message <challengeText>');
+      process.exit(1);
+    }
+    const { profile, secrets } = loadProfile(profileName);
+    if (!secrets.privateKey) {
+      throw new Error(`Profile "${profileName}" has no local EOA private key. Run eoa-create first.`);
+    }
+    const acc = privateKeyToAccount(secrets.privateKey);
+    const signature = await acc.signMessage({ message });
+    console.log(JSON.stringify({ profileName, address: acc.address, signerAddress: profile.signerAddress, signature }, null, 2));
+    return;
+  }
+
   if (cmd === 'unpair') {
     removeProfile(profileName);
     console.log(`Removed local profile "${profileName}"`);
     return;
   }
 
-  console.error('Commands: pair, redeem, status, mcp, runner, doctor, unpair');
+  console.error('Commands: pair, redeem, status, mcp, runner, doctor, eoa-create, sign-proof, unpair');
   process.exit(1);
 }
 

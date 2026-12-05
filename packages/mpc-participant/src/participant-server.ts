@@ -54,17 +54,18 @@ export interface CeremonyProofContext {
   };
 }
 
-function verifyTypedIntentContext(digest: Hex, context: unknown): { ok: true } | { ok: false; error: string } {
+function verifyTypedIntentContext(digest: Hex, context: unknown): { ok: true; isCeremonyProof?: boolean } | { ok: false; error: string } {
   const proofCtx = context as CeremonyProofContext | undefined;
   if (proofCtx?.ceremonyProof) {
     const { ceremonyId, profileId, message } = proofCtx.ceremonyProof;
     if (
+      typeof ceremonyId === 'string' &&
+      typeof profileId === 'string' &&
       typeof message === 'string' &&
-      message.startsWith('Writarc MPC Ceremony Proof ') &&
-      message.includes(ceremonyId) &&
+      message.startsWith(`Writarc MPC Ceremony Proof ${ceremonyId} (profile:${profileId}, address:`) &&
       digest.toLowerCase() === hashMessage(message).toLowerCase()
     ) {
-      return { ok: true };
+      return { ok: true, isCeremonyProof: true };
     }
     return { ok: false, error: 'INVALID_CEREMONY_PROOF' };
   }
@@ -114,6 +115,7 @@ export async function startParticipantServer(opts: ParticipantServerOptions): Pr
     { session: SignSession; address: Address; digest: Hex; usedLast: boolean; expiresAt: number }
   >();
   const completedSignSessions = new Set<string>();
+  const usedCeremonyProofKeys = new Set<string>();
 
   const sharePath = (keyId: string) => path.join(opts.storageDir, `share-${opts.partyId}-${keyId}.enc.json`);
 
@@ -123,7 +125,12 @@ export async function startParticipantServer(opts: ParticipantServerOptions): Pr
     const rawBody = Buffer.concat(chunks).toString('utf8');
 
     const authSig = req.headers['x-mpc-hmac'];
-    if (typeof authSig !== 'string' || authSig !== signHmac(rawBody, opts.hmacSecret)) {
+    const expectedHmac = signHmac(rawBody, opts.hmacSecret);
+    const hmacValid =
+      typeof authSig === 'string' &&
+      authSig.length === expectedHmac.length &&
+      crypto.timingSafeEqual(Buffer.from(authSig, 'hex'), Buffer.from(expectedHmac, 'hex'));
+    if (!hmacValid) {
       res.writeHead(401, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'Invalid participant HMAC' }));
       return;
@@ -211,12 +218,20 @@ export async function startParticipantServer(opts: ParticipantServerOptions): Pr
           return;
         }
         if (signSessions.has(sessionId)) throw new Error('Session already exists');
-        if (opts.requireTypedIntent || (context as TypedIntentContext | undefined)?.typedIntent) {
+        if (opts.requireTypedIntent || (context as TypedIntentContext | undefined)?.typedIntent || (context as CeremonyProofContext | undefined)?.ceremonyProof) {
           const verified = verifyTypedIntentContext(digest, context);
           if (!verified.ok) {
             res.writeHead(400, { 'content-type': 'application/json' });
             res.end(JSON.stringify({ error: verified.error }));
             return;
+          }
+          if (verified.isCeremonyProof) {
+            if (usedCeremonyProofKeys.has(keyId)) {
+              res.writeHead(409, { 'content-type': 'application/json' });
+              res.end(JSON.stringify({ error: 'CEREMONY_PROOF_ALREADY_USED' }));
+              return;
+            }
+            usedCeremonyProofKeys.add(keyId);
           }
         }
         if (opts.onSignConsent) {

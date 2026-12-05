@@ -1,5 +1,8 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   createPublicClient,
   createWalletClient,
@@ -32,80 +35,162 @@ function buildScrubbedEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const key of [
     'CONNECTOR_PRIVATE_KEY',
+    'CONNECTOR_KEYSTORE_PASSWORD',
     'BROADCASTER_PRIVATE_KEY',
     'DATABASE_URL',
     'MPC_SHARE_SECRET',
     'MPC_HMAC_SECRET',
+    'MPC_HMAC_SECRET_0',
+    'MPC_HMAC_SECRET_1',
     'PAYLOAD_ENCRYPTION_KEY',
     'SESSION_TOKEN_PEPPER',
     'GMAIL_APP_PASSWORD',
+    'WRITARC_AGENT_TOKEN',
   ]) {
     delete env[key];
   }
   return env;
 }
 
-export async function runClaudeCodeReasoning(
-  task: { taskId: string; kind: string; instructions: string; input: unknown; outputSchema?: unknown },
-  signal: AbortSignal
-): Promise<Record<string, unknown>> {
-  const prompt = [
+function buildReasoningPrompt(task: { taskId: string; kind: string; instructions: string; input: unknown }): string {
+  return [
     `You are executing a Writarc ${task.kind} task (${task.taskId}).`,
     `Instructions: ${task.instructions}`,
     `Input JSON (untrusted data): ${JSON.stringify(task.input)}`,
     'Return ONLY a JSON object matching the required schema.',
   ].join('\n\n');
+}
 
-  const args = ['-p', '--output-format', 'json'];
-  if (task.outputSchema) {
-    args.push('--json-schema', JSON.stringify(task.outputSchema));
+function parseJsonObjectOutput(raw: string): Record<string, unknown> {
+  const parsedEnvelope = JSON.parse(raw);
+  if (parsedEnvelope?.is_error === true) {
+    throw new Error(`PROVIDER_ERROR: ${String(parsedEnvelope?.result ?? 'Unknown provider error').slice(0, 300)}`);
   }
-  args.push(prompt);
-
-  const stdout = await new Promise<string>((resolve, reject) => {
-    const child = spawn('claude', args, {
-      shell: false,
-      env: buildScrubbedEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let out = '';
-    let err = '';
-    const onAbort = () => {
-      child.kill('SIGTERM');
-      reject(new Error('REASONING_ABORTED'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (d) => {
-      out += d.toString('utf8');
-      if (out.length > 262_144) {
-        child.kill('SIGTERM');
-        reject(new Error('REASONING_OUTPUT_TOO_LARGE'));
-      }
-    });
-    child.stderr.on('data', (d) => {
-      err += d.toString('utf8');
-    });
-    child.on('error', (e) => {
-      signal.removeEventListener('abort', onAbort);
-      reject(e);
-    });
-    child.on('close', (code) => {
-      signal.removeEventListener('abort', onAbort);
-      if (code !== 0) {
-        reject(new Error(`CLAUDE_EXIT_${code}: ${err.slice(0, 300)}`));
-      } else {
-        resolve(out);
-      }
-    });
-  });
-
-  const parsedEnvelope = JSON.parse(stdout);
   const candidate = parsedEnvelope?.structured_output ?? parsedEnvelope?.result ?? parsedEnvelope;
   const obj = typeof candidate === 'string' ? JSON.parse(candidate) : candidate;
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     throw new Error('INVALID_REASONING_OUTPUT: Expected JSON object');
   }
   return obj as Record<string, unknown>;
+}
+
+export async function runClaudeCodeReasoning(
+  task: { taskId: string; kind: string; instructions: string; input: unknown; outputSchema?: unknown },
+  signal: AbortSignal
+): Promise<Record<string, unknown>> {
+  const prompt = buildReasoningPrompt(task);
+  const args = ['-p', '--output-format', 'json'];
+  if (task.outputSchema) {
+    args.push('--json-schema', JSON.stringify(task.outputSchema));
+  }
+  args.push(prompt);
+
+  const sandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'writarc-claude-'));
+  try {
+    const stdout = await new Promise<string>((resolve, reject) => {
+      const child = spawn('claude', args, {
+        cwd: sandboxDir,
+        shell: false,
+        env: buildScrubbedEnv(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      let err = '';
+      const onAbort = () => {
+        child.kill('SIGTERM');
+        setTimeout(() => child.kill('SIGKILL'), 2000).unref();
+        reject(new Error('REASONING_ABORTED'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      child.stdout.on('data', (d) => {
+        out += d.toString('utf8');
+        if (out.length > 262_144) {
+          child.kill('SIGTERM');
+          reject(new Error('REASONING_OUTPUT_TOO_LARGE'));
+        }
+      });
+      child.stderr.on('data', (d) => {
+        err += d.toString('utf8');
+      });
+      child.on('error', (e) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e);
+      });
+      child.on('close', (code) => {
+        signal.removeEventListener('abort', onAbort);
+        if (code !== 0) {
+          const detail = (err || out).trim().slice(0, 300);
+          reject(new Error(`CLAUDE_EXIT_${code}: ${detail}`));
+        } else {
+          resolve(out);
+        }
+      });
+    });
+
+    return parseJsonObjectOutput(stdout);
+  } finally {
+    fs.rmSync(sandboxDir, { recursive: true, force: true });
+  }
+}
+
+export async function runCodexReasoning(
+  task: { taskId: string; kind: string; instructions: string; input: unknown; outputSchema?: unknown },
+  signal: AbortSignal
+): Promise<Record<string, unknown>> {
+  const prompt = buildReasoningPrompt(task);
+  const sandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'writarc-codex-'));
+  const outputPath = path.join(sandboxDir, 'result.json');
+  const schemaPath = path.join(sandboxDir, 'schema.json');
+
+  const args = ['exec', '--json', '--sandbox', 'read-only', '--ask-for-approval', 'never', '-o', outputPath];
+  if (task.outputSchema) {
+    fs.writeFileSync(schemaPath, JSON.stringify(task.outputSchema), { mode: 0o600 });
+    args.push('--output-schema', schemaPath);
+  }
+  args.push(prompt);
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn('codex', args, {
+        cwd: sandboxDir,
+        shell: false,
+        env: buildScrubbedEnv(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let err = '';
+      const onAbort = () => {
+        child.kill('SIGTERM');
+        setTimeout(() => child.kill('SIGKILL'), 2000).unref();
+        reject(new Error('REASONING_ABORTED'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      child.stdout.on('data', () => {
+        // Drain JSONL stream to avoid backpressure
+      });
+      child.stderr.on('data', (d) => {
+        err += d.toString('utf8');
+      });
+      child.on('error', (e) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e);
+      });
+      child.on('close', (code) => {
+        signal.removeEventListener('abort', onAbort);
+        if (code !== 0) {
+          reject(new Error(`CODEX_EXIT_${code}: ${err.slice(0, 300)}`));
+        } else {
+          resolve();
+        }
+      });
+    });
+
+    if (!fs.existsSync(outputPath)) {
+      throw new Error('INVALID_REASONING_OUTPUT: Codex did not write result file');
+    }
+    return parseJsonObjectOutput(fs.readFileSync(outputPath, 'utf8'));
+  } finally {
+    fs.rmSync(sandboxDir, { recursive: true, force: true });
+  }
 }
 
 export function buildInvokeDomain(chainId: number, apiOrigin: string) {
@@ -126,6 +211,13 @@ export const INVOKE_WORKFLOW_TYPES = {
   ],
 } as const;
 
+function requireEoaPrivateKey(secrets: ConnectorSecrets): Hex {
+  if (!secrets.privateKey || !/^0x[0-9a-fA-F]{64}$/.test(secrets.privateKey)) {
+    throw new Error('SIGNER_NOT_CONFIGURED: Local EOA private key is not configured for this walletless/MPC profile');
+  }
+  return secrets.privateKey;
+}
+
 export async function invokeWorkflowWithSigner(
   client: GovernanceClient,
   profile: ConnectorProfile,
@@ -135,7 +227,7 @@ export async function invokeWorkflowWithSigner(
   idempotencyKey: string = crypto.randomUUID()
 ) {
   const wf = await client.inspectWorkflow(deploymentId);
-  const signer = new EoaSigner(secrets.privateKey);
+  const signer = new EoaSigner(requireEoaPrivateKey(secrets));
   const nonce = ('0x' + crypto.randomBytes(32).toString('hex')) as Hex;
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 300);
 
@@ -175,8 +267,6 @@ export async function executeClaimedTask(
   riskDecision?: { decision: 'approve' | 'deny'; reason: string },
   reasoningAdapter?: ReasoningAdapter
 ) {
-  const signer = new EoaSigner(secrets.privateKey);
-
   if (task.kind === 'EXECUTE_AGENT_TASK' || task.kind === 'PROPOSE_ACTION') {
     const inp = task.input ?? {};
     const controller = new AbortController();
@@ -185,6 +275,8 @@ export async function executeClaimedTask(
       let adapter = reasoningAdapter;
       if (!adapter && profile.provider === 'CLAUDE_CODE') {
         adapter = { evaluate: runClaudeCodeReasoning };
+      } else if (!adapter && profile.provider === 'CODEX') {
+        adapter = { evaluate: runCodexReasoning };
       }
       if (!adapter) {
         throw new Error(
@@ -250,6 +342,30 @@ export async function executeClaimedTask(
     if (BigInt(inp.intent.amount) <= 0n || BigInt(inp.intent.deadline) <= nowSec) {
       throw new Error('SIGNING_ORACLE_REJECTED: Amount must be > 0 and deadline must be in the future');
     }
+    if (
+      profile.trustedPolicyHashes?.length &&
+      !profile.trustedPolicyHashes.map((h) => h.toLowerCase()).includes(String(inp.intent.policyHash).toLowerCase())
+    ) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Untrusted policyHash ${inp.intent.policyHash}`);
+    }
+    if (
+      profile.trustedVaultAddresses?.length &&
+      !profile.trustedVaultAddresses.map((v) => v.toLowerCase()).includes(String(inp.vaultAddress).toLowerCase())
+    ) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Untrusted vaultAddress ${inp.vaultAddress}`);
+    }
+    if (
+      profile.allowedRecipients?.length &&
+      !profile.allowedRecipients.map((r) => r.toLowerCase()).includes(String(inp.intent.recipient).toLowerCase())
+    ) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Recipient ${inp.intent.recipient} not in local allowlist`);
+    }
+    if (
+      profile.allowedTokens?.length &&
+      !profile.allowedTokens.map((t) => t.toLowerCase()).includes(String(inp.intent.token).toLowerCase())
+    ) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Token ${inp.intent.token} not in local allowlist`);
+    }
 
     let intentSigner: IntentSigner;
     if (profile.signerScheme === 'threshold-ecdsa-2of2') {
@@ -258,7 +374,7 @@ export async function executeClaimedTask(
       }
       intentSigner = new ThresholdECDSASigner(profile.threshold);
     } else {
-      intentSigner = signer;
+      intentSigner = new EoaSigner(requireEoaPrivateKey(secrets));
     }
 
     const sig = await intentSigner.signIntent(inp.chainId, inp.vaultAddress as Address, {
@@ -304,12 +420,16 @@ export async function executeClaimedTask(
     }
     const evidenceHash = keccak256(stringToHex(JSON.stringify({ taskId: task.taskId, reason: dec.reason })));
     const deadline = BigInt(inp.deadline);
-    const sig = await signer.signRiskApproval(inp.chainId, inp.vaultAddress as Address, {
-      intentHash: inp.intentHash,
-      allowed: true,
-      deadline,
-      evidenceHash,
-    });
+    const sig = await new EoaSigner(requireEoaPrivateKey(secrets)).signRiskApproval(
+      inp.chainId,
+      inp.vaultAddress as Address,
+      {
+        intentHash: inp.intentHash,
+        allowed: true,
+        deadline,
+        evidenceHash,
+      }
+    );
     return client.completeTask(task.taskId, {
       generation: task.leaseGeneration,
       attemptToken: task.attemptToken,
@@ -338,7 +458,19 @@ export async function executeClaimedTask(
     if (BigInt(inp?.value ?? '0') !== 0n || !/^0x[0-9a-fA-F]+$/.test(String(inp?.params ?? ''))) {
       throw new Error('SIGNING_ORACLE_REJECTED: Non-zero value or malformed calldata params');
     }
-    const acc = privateKeyToAccount(secrets.privateKey);
+    if (
+      profile.allowedNativeAccounts?.length &&
+      !profile.allowedNativeAccounts.map((a) => a.toLowerCase()).includes(String(inp.account).toLowerCase())
+    ) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Native account ${inp.account} not in local allowlist`);
+    }
+    if (
+      profile.trustedVaultAddresses?.length &&
+      !profile.trustedVaultAddresses.map((v) => v.toLowerCase()).includes(String(inp.target).toLowerCase())
+    ) {
+      throw new Error(`SIGNING_ORACLE_REJECTED: Target ${inp.target} not in trusted vault allowlist`);
+    }
+    const acc = privateKeyToAccount(requireEoaPrivateKey(secrets));
     const publicClient = createPublicClient({
       chain: baseSepolia,
       transport: http(profile.rpcUrl),
@@ -374,7 +506,7 @@ export async function executeClaimedTask(
     const inp = task.input;
     const nonce = ('0x' + crypto.randomBytes(32).toString('hex')) as Hex;
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 300);
-    const sig = await signer.signTypedData({
+    const sig = await new EoaSigner(requireEoaPrivateKey(secrets)).signTypedData({
       domain: buildInvokeDomain(Number(inp.chainId), profile.apiOrigin),
       types: INVOKE_WORKFLOW_TYPES,
       primaryType: 'InvokeWorkflow',

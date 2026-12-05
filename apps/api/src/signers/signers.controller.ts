@@ -300,6 +300,9 @@ export class SignersController {
     } else if (ceremony.signerProfile.workspaceId) {
       await this.assertWorkspaceOwner(ceremony.signerProfile.workspaceId, req.user.id);
     }
+    if (ceremony.expiresAt < new Date()) {
+      throw new BadRequestException({ code: 'CEREMONY_EXPIRED', message: 'Key ceremony has expired' });
+    }
     if (ceremony.signerProfile.publicAddress === '0x0000000000000000000000000000000000000000') {
       throw new BadRequestException({ code: 'E_CEREMONY', message: 'Ceremony result not recorded yet' });
     }
@@ -386,7 +389,11 @@ export class SignersController {
     });
     if (!profile) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Signer profile not found' });
     await this.assertProfileMember(profile, req.user.id);
-    return { signerProfile: profile };
+    const challengeMessage =
+      profile.status === 'AWAITING_PROOF' && profile.ceremonyId
+        ? `Writarc MPC Ceremony Proof ${profile.ceremonyId} (profile:${profile.id}, address:${profile.publicAddress.toLowerCase()})`
+        : null;
+    return { signerProfile: { ...profile, challengeMessage } };
   }
 
   @Post('signers/:id/revoke')

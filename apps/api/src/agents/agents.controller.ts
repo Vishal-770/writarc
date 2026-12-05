@@ -84,6 +84,7 @@ const createAgentSchema = z.object({
 const exchangePairingSchema = z.object({
   code: z.string().min(10),
   candidateAddress: z.string().refine((v) => isAddress(v)).optional(),
+  installationPublicKey: z.string().min(32).max(2048).optional(),
   transport: z.enum(['MCP_INTERACTIVE', 'POLL_RUNNER']).default('MCP_INTERACTIVE'),
 });
 
@@ -124,6 +125,9 @@ export class AgentsController {
   constructor(private readonly prisma: PrismaService) {}
 
   private async assertMember(workspaceId: string, userId: string, requireOwner = false) {
+    if (!workspaceId || typeof workspaceId !== 'string') {
+      throw new BadRequestException({ code: 'INVALID_QUERY', message: 'workspaceId is required' });
+    }
     const m = await this.prisma.membership.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
     });
@@ -286,6 +290,25 @@ export class AgentsController {
         throw new ForbiddenException({ code: 'WRONG_SIGNER', message: 'Candidate address does not match agent signer' });
       }
     }
+    if (!candidate) {
+      if (!parsed.installationPublicKey) {
+        throw new BadRequestException({
+          code: 'MISSING_INSTALLATION_KEY',
+          message: 'Walletless pairing requires an Ed25519 installationPublicKey for proof-of-possession',
+        });
+      }
+      try {
+        const keyObj = crypto.createPublicKey(parsed.installationPublicKey);
+        if (keyObj.asymmetricKeyType !== 'ed25519') {
+          throw new Error('Not Ed25519');
+        }
+      } catch {
+        throw new BadRequestException({
+          code: 'INVALID_INSTALLATION_KEY',
+          message: 'installationPublicKey must be a valid Ed25519 PEM public key',
+        });
+      }
+    }
 
     const requestOrigin = resolveRequestOrigin(req);
     const domainSalt = keccak256(toBytes(requestOrigin));
@@ -304,6 +327,17 @@ export class AgentsController {
       });
 
       const mode = candidate ? 'eoa' : 'walletless';
+      const walletlessMessage = !candidate
+        ? [
+            'Writarc Installation Pairing Proof',
+            `Workspace: ${pairing.agent.workspaceId}`,
+            `Agent: ${pairing.agentId}`,
+            `Installation: ${installation.id}`,
+            `Pairing: ${pairing.id}`,
+            `Nonce: ${nonce}`,
+            `Deadline: ${deadline}`,
+          ].join('\n')
+        : undefined;
       const challenge = candidate
         ? {
             workspaceHash: keccak256(stringToHex(pairing.agent.workspaceId)),
@@ -318,6 +352,8 @@ export class AgentsController {
             workspaceId: pairing.agent.workspaceId,
             agentId: pairing.agentId,
             installationId: installation.id,
+            installationPublicKey: parsed.installationPublicKey,
+            challengeMessage: walletlessMessage,
             nonce,
             deadline: String(deadline),
           };
@@ -386,6 +422,8 @@ export class AgentsController {
       agentHash?: Hex;
       installationHash?: Hex;
       installationId?: string;
+      installationPublicKey?: string;
+      challengeMessage?: string;
       signer?: Address;
       nonce: Hex;
       deadline: string;
@@ -396,9 +434,19 @@ export class AgentsController {
     }
 
     if (cp.mode === 'walletless') {
-      const expectedProof = `0x${sha256Hex(`${pairing.candidateInstallationId}:${cp.nonce}:${pairing.id}`)}`;
-      if (parsed.signature.toLowerCase() !== expectedProof.toLowerCase()) {
-        throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Invalid walletless installation proof' });
+      if (!cp.installationPublicKey || !cp.challengeMessage) {
+        throw new BadRequestException({ code: 'E_PAIRING', message: 'Missing walletless installation key or challenge' });
+      }
+      let ok = false;
+      try {
+        const pubKey = crypto.createPublicKey(cp.installationPublicKey);
+        const sigBuf = Buffer.from(parsed.signature.slice(2), 'hex');
+        ok = crypto.verify(null, Buffer.from(cp.challengeMessage, 'utf8'), pubKey, sigBuf);
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        throw new ForbiddenException({ code: 'INVALID_SIGNATURE', message: 'Invalid Ed25519 installation proof-of-possession' });
       }
     } else {
       if (!pairing.candidateAddress || !cp.workspaceHash || !cp.agentHash || !cp.installationHash || !cp.signer) {
@@ -467,6 +515,9 @@ export class AgentsController {
     const pairing = await this.prisma.agentPairing.findUnique({ where: { id: pairingId } });
     if (!pairing || pairing.agentId !== id || !pairing.consumedAt) {
       throw new BadRequestException({ code: 'E_PAIRING', message: 'Pairing has not been proved yet' });
+    }
+    if (pairing.expiresAt < new Date()) {
+      throw new BadRequestException({ code: 'PAIRING_EXPIRED', message: 'Pairing has expired' });
     }
 
     await this.prisma.agentPairing.update({
@@ -666,9 +717,7 @@ export class AgentsController {
     const parsed = z
       .object({
         instructions: z.string().max(2000).optional(),
-        intentAddress: z.string().refine((v) => isAddress(v)).optional(),
-        nativeAddress: z.string().refine((v) => isAddress(v)).nullable().optional(),
-        signerScheme: z.enum(['eoa', 'mpc']).optional(),
+        maxConcurrentTasks: z.number().int().min(1).max(20).optional(),
       })
       .parse(body);
 
@@ -684,6 +733,7 @@ export class AgentsController {
     const nextConfig = {
       ...prevConfig,
       ...(parsed.instructions !== undefined ? { instructions: parsed.instructions } : {}),
+      ...(parsed.maxConcurrentTasks !== undefined ? { maxConcurrentTasks: parsed.maxConcurrentTasks } : {}),
     };
     const nextVersion = (prevProfile?.version ?? 0) + 1;
 
@@ -701,11 +751,6 @@ export class AgentsController {
         where: { id },
         data: {
           activeProfileId: profile.id,
-          ...(parsed.intentAddress ? { intentAddress: parsed.intentAddress.toLowerCase() } : {}),
-          ...(parsed.nativeAddress !== undefined
-            ? { nativeAddress: parsed.nativeAddress ? parsed.nativeAddress.toLowerCase() : null }
-            : {}),
-          ...(parsed.signerScheme ? { signerScheme: parsed.signerScheme } : {}),
         },
         include: { profiles: { orderBy: { version: 'desc' }, take: 1 } },
       });
@@ -914,43 +959,54 @@ export class AgentsController {
     }
 
     const now = new Date();
-    if (task.status !== 'PENDING' && !(task.status === 'LEASED' && task.leaseUntil && task.leaseUntil < now)) {
-      throw new ConflictException({ code: 'TASK_STALE_LEASE', message: `Task is ${task.status}` });
-    }
-
     const maxConcurrent = Math.max(1, Number((req.agentProfile?.config as any)?.maxConcurrentTasks ?? 1));
-    const activeLeases = await this.prisma.agentTask.count({
-      where: {
-        agentId: req.agent.id,
-        status: 'LEASED',
-        leaseUntil: { gt: now },
-        id: { not: task.id },
-      },
-    });
-    if (activeLeases >= maxConcurrent) {
-      throw new HttpException(
-        { code: 'AGENT_CONCURRENCY_LIMIT', message: `Agent concurrency limit (${maxConcurrent}) reached` },
-        HttpStatus.TOO_MANY_REQUESTS
-      );
-    }
-
     const attemptToken = crypto.randomBytes(24).toString('hex');
     const leaseUntil = new Date(now.getTime() + 60_000);
-    const nextGen = task.generation + 1;
 
-    const updated = await this.prisma.agentTask.updateMany({
-      where: { id, generation: task.generation },
-      data: {
-        status: 'LEASED',
-        generation: nextGen,
-        leaseInstallationId: req.agentInstallation.id,
-        attemptTokenHash: sha256Hex(attemptToken),
-        leaseUntil,
-      },
+    const nextGen = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM agents WHERE id = ${req.agent.id}::uuid FOR UPDATE`;
+      const fresh = await tx.agentTask.findUnique({ where: { id } });
+      if (!fresh) {
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Task not found' });
+      }
+      if (fresh.deadline <= now) {
+        throw new ConflictException({ code: 'TASK_EXPIRED', message: 'Task deadline has passed' });
+      }
+      if (fresh.status !== 'PENDING' && !(fresh.status === 'LEASED' && fresh.leaseUntil && fresh.leaseUntil < now)) {
+        throw new ConflictException({ code: 'TASK_STALE_LEASE', message: `Task is ${fresh.status}` });
+      }
+
+      const activeLeases = await tx.agentTask.count({
+        where: {
+          agentId: req.agent.id,
+          status: 'LEASED',
+          leaseUntil: { gt: now },
+          id: { not: fresh.id },
+        },
+      });
+      if (activeLeases >= maxConcurrent) {
+        throw new HttpException(
+          { code: 'AGENT_CONCURRENCY_LIMIT', message: `Agent concurrency limit (${maxConcurrent}) reached` },
+          HttpStatus.TOO_MANY_REQUESTS
+        );
+      }
+
+      const gen = fresh.generation + 1;
+      const updated = await tx.agentTask.updateMany({
+        where: { id, generation: fresh.generation },
+        data: {
+          status: 'LEASED',
+          generation: gen,
+          leaseInstallationId: req.agentInstallation.id,
+          attemptTokenHash: sha256Hex(attemptToken),
+          leaseUntil,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Concurrent claim lost' });
+      }
+      return gen;
     });
-    if (updated.count !== 1) {
-      throw new ConflictException({ code: 'TASK_STALE_LEASE', message: 'Concurrent claim lost' });
-    }
 
     return {
       taskId: task.id,

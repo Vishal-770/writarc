@@ -48,13 +48,15 @@ export default function AgentDetailPage() {
   const [rotatedToken, setRotatedToken] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<any>(null);
   const [instructions, setInstructions] = useState('');
-  const [signerScheme, setSignerScheme] = useState<'eoa' | 'mpc'>('eoa');
+  const [workspaceSigners, setWorkspaceSigners] = useState<any[]>([]);
+  const [selectedSignerId, setSelectedSignerId] = useState('');
   const [peer0Id, setPeer0Id] = useState('party-0-operator');
   const [peer1Id, setPeer1Id] = useState('party-1-cosigner');
   const [mpcAddr, setMpcAddr] = useState('');
   const [mpcFingerprint, setMpcFingerprint] = useState('');
+  const [mpcChallengeSig, setMpcChallengeSig] = useState('');
   const [busy, setBusy] = useState(false);
-  const [signerDetail, setSignerDetail] = useState<{ ceremonies?: { id: string; expiresAt: string }[]; signingSessions?: { id: string; status: string; createdAt: string }[] }>();
+  const [signerDetail, setSignerDetail] = useState<{ challengeMessage?: string | null; ceremonies?: { id: string; expiresAt: string }[]; signingSessions?: { id: string; status: string; createdAt: string }[] }>();
   const [signerError, setSignerError] = useState('');
   const [err, setErr] = useState('');
 
@@ -63,9 +65,14 @@ export default function AgentDetailPage() {
     try {
       const res = await apiFetch(`/agents/${agentId}`);
       setData(res);
-      setSignerScheme(['mpc', 'threshold-ecdsa-2of2'].includes(res.agent?.signerScheme) ? 'mpc' : 'eoa');
+      setSelectedSignerId(res.agent?.signerProfileId ?? '');
       const latestCfg = res.agent?.profiles?.[0]?.config as any;
       setInstructions(latestCfg?.instructions ?? '');
+      if (res.agent?.workspaceId) {
+        apiFetch(`/signers?workspaceId=${res.agent.workspaceId}`)
+          .then((s) => setWorkspaceSigners((s.signers ?? []).filter((x: any) => x.status === 'VERIFIED')))
+          .catch(() => setWorkspaceSigners([]));
+      }
       setErr('');
     } catch (e: any) {
       setErr(e.message);
@@ -147,9 +154,26 @@ export default function AgentDetailPage() {
     try {
       await apiFetch(`/agents/${agentId}/profile`, {
         method: 'PATCH',
-        body: JSON.stringify({ instructions, signerScheme }),
+        body: JSON.stringify({ instructions }),
       });
       toast.success('Saved new immutable AgentProfile version');
+      await load();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAssignSigner() {
+    if (!selectedSignerId) return;
+    setBusy(true);
+    try {
+      await apiFetch(`/agents/${agentId}/assign-signer`, {
+        method: 'POST',
+        body: JSON.stringify({ signerProfileId: selectedSignerId }),
+      });
+      toast.success('Assigned verified signer to agent');
       await load();
     } catch (e: any) {
       toast.error(e.message);
@@ -182,11 +206,22 @@ export default function AgentDetailPage() {
   const { agent, signerProfile, allowedScopes } = data;
   const profileSlug = agentId.slice(0, 8);
   const connectorCmd = `node packages/agent-connector/dist/cli.js mcp --profile ${profileSlug}`;
-  const pairCommand = pairing && `node packages/agent-connector/dist/cli.js pair --profile ${profileSlug} --code ${pairing.pairingCode}`;
+  const isWalletless = !agent.intentAddress && !agent.nativeAddress;
+  const pairCommand =
+    pairing &&
+    `node packages/agent-connector/dist/cli.js pair --profile ${profileSlug} --code ${pairing.pairingCode}${isWalletless ? ' --walletless' : ' --with-wallet'}`;
   const redeemCommand = `node packages/agent-connector/dist/cli.js redeem --profile ${profileSlug} --handle '<redemptionHandle>'`;
   const runnerCommand = `node packages/agent-connector/dist/cli.js runner --profile ${profileSlug}`;
   const ceremony = signerDetail?.ceremonies?.find((entry) => entry.id === signerProfile?.ceremonyId);
-  const keygenCommand = signerProfile && `node packages/mpc-participant/dist/cli.js keygen --ceremony ${signerProfile.ceremonyId} --peer0 http://127.0.0.1:4100 --peer1 http://127.0.0.1:4101`;
+  const keygenCommand = signerProfile && `node packages/mpc-participant/dist/cli.js keygen --ceremony ${signerProfile.ceremonyId} --peer0 http://127.0.0.1:4210 --peer1 http://127.0.0.1:4211`;
+  const challengeMessage =
+    signerDetail?.challengeMessage ??
+    (signerProfile?.ceremonyId && signerProfile?.publicAddress
+      ? `Writarc MPC Ceremony Proof ${signerProfile.ceremonyId} (profile:${signerProfile.id}, address:${String(signerProfile.publicAddress).toLowerCase()})`
+      : '');
+  const signChallengeCommand =
+    signerProfile &&
+    `node packages/mpc-participant/dist/cli.js sign-challenge --ceremony ${signerProfile.ceremonyId} --profile ${signerProfile.id} --address ${signerProfile.publicAddress} --peer0 http://127.0.0.1:4210 --peer1 http://127.0.0.1:4211`;
 
   async function changeSigner(action: 'create' | 'record' | 'confirm' | 'revoke') {
     if (busy) return;
@@ -202,7 +237,13 @@ export default function AgentDetailPage() {
           method: 'POST', body: JSON.stringify({ publicAddress: mpcAddr.trim(), publicKeyFingerprint: mpcFingerprint.trim() }),
         });
       } else if (action === 'confirm') {
-        await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/confirm`, { method: 'POST', body: '{}' });
+        await apiFetch(`/signers/ceremonies/${signerProfile.ceremonyId}/confirm`, {
+          method: 'POST',
+          body: JSON.stringify({
+            challengeMessage,
+            challengeSignature: mpcChallengeSig.trim(),
+          }),
+        });
       } else {
         await apiFetch(`/signers/${signerProfile.id}/revoke`, { method: 'POST', body: '{}' });
       }
@@ -219,7 +260,7 @@ export default function AgentDetailPage() {
     <div className="space-y-6">
       <PageHeader
         title={agent.name}
-        description={`${agent.role} · ${agent.provider} · Intent Signer (${agent.signerScheme.toUpperCase()}): ${agent.intentAddress}`}
+        description={`${agent.role} · ${agent.provider} · ${agent.intentAddress ? `Intent Signer (${agent.signerScheme.toUpperCase()}): ${agent.intentAddress}` : 'Walletless Off-Chain Agent'}`}
         actions={
           <>
             <StatusBadge status={agent.lifecycle} />
@@ -295,27 +336,43 @@ export default function AgentDetailPage() {
 
         <TabsContent value="overview" className="space-y-6">
           <div className="grid gap-6 md:grid-cols-2">
-            <form onSubmit={handleSaveProfile} className="rounded-lg border p-4 space-y-4">
-              <div className="text-sm font-medium">Signer Mode &amp; Policy Instructions</div>
-              <div className="space-y-1.5">
-                <Label>Intent Signer Scheme</Label>
-                <Select value={signerScheme} onValueChange={(v) => setSignerScheme(v as 'eoa' | 'mpc')}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="eoa">EOA (Encrypted Local Keystore)</SelectItem>
-                    <SelectItem value="mpc">2-of-2 DKLs23 MPC Threshold ECDSA</SelectItem>
-                  </SelectContent>
-                </Select>
+            <div className="space-y-4">
+              <form onSubmit={handleSaveProfile} className="rounded-lg border p-4 space-y-4">
+                <div className="text-sm font-medium">Policy Instructions</div>
+                <div className="space-y-1.5">
+                  <Label>Advisory Instructions</Label>
+                  <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+                </div>
+                <Button type="submit" size="sm" disabled={busy}>
+                  {busy && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                  Save Profile Version
+                </Button>
+              </form>
+
+              <div className="rounded-lg border p-4 space-y-3">
+                <div className="text-sm font-medium">Verified Signing Identity</div>
+                <p className="text-xs text-muted-foreground">
+                  Optional for off-chain tasks. Required only when this agent authorizes financial intents.
+                </p>
+                <div className="flex gap-2">
+                  <Select value={selectedSignerId} onValueChange={(v) => setSelectedSignerId(v ?? '')}>
+                    <SelectTrigger className="font-mono text-xs">
+                      <SelectValue placeholder="Select verified EOA or MPC signer" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {workspaceSigners.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {(s.label || s.scheme)} · {shortHex(s.publicAddress)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" size="sm" variant="secondary" disabled={busy || !selectedSignerId} onClick={handleAssignSigner}>
+                    Assign Signer
+                  </Button>
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>Advisory Instructions</Label>
-                <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
-              </div>
-              <Button type="submit" size="sm" disabled={busy}>
-                {busy && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-                Save Profile Version
-              </Button>
-            </form>
+            </div>
 
             <div className="rounded-lg border p-4 space-y-4">
               <div className="text-sm font-medium">Allowed Scopes</div>
@@ -436,7 +493,32 @@ export default function AgentDetailPage() {
                   <Button size="sm" disabled={busy || !mpcAddr.trim() || !mpcFingerprint.trim()} onClick={() => changeSigner('record')}>Record public result</Button>
                 </> : <>
                   <div className="flex items-center gap-2"><span className="min-w-0 break-all font-mono text-xs">{signerProfile.publicAddress}</span><CopyButton value={signerProfile.publicAddress} /></div>
-                  {signerProfile.status === 'AWAITING_PROOF' && <Button size="sm" disabled={busy} onClick={() => changeSigner('confirm')}>Confirm address for this agent</Button>}
+                  {signerProfile.status === 'AWAITING_PROOF' && (
+                    <div className="space-y-3 pt-2">
+                      <p className="text-xs text-muted-foreground">
+                        Both MPC participants must jointly sign the ceremony verification challenge before this signer can be confirmed:
+                      </p>
+                      {signChallengeCommand && (
+                        <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
+                          <code className="min-w-0 break-all text-xs">{signChallengeCommand}</code>
+                          <CopyButton value={signChallengeCommand} />
+                        </div>
+                      )}
+                      <div className="grid gap-1">
+                        <Label htmlFor="mpc-challenge-sig">Threshold Challenge Signature (0x...)</Label>
+                        <Input
+                          id="mpc-challenge-sig"
+                          value={mpcChallengeSig}
+                          onChange={(e) => setMpcChallengeSig(e.target.value)}
+                          placeholder="0x..."
+                          className="font-mono text-xs"
+                        />
+                      </div>
+                      <Button size="sm" disabled={busy || !/^0x[0-9a-fA-F]+$/.test(mpcChallengeSig.trim())} onClick={() => changeSigner('confirm')}>
+                        Verify &amp; Confirm Threshold Address
+                      </Button>
+                    </div>
+                  )}
                 </>}
               </div>
               <div className="space-y-2 border-t pt-3">
