@@ -11,4 +11,5 @@ backups/
 browser_evidence/
 *.enc.json
 *.log
+*.tsbuildinfo
 .DS_Store
