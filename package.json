@@ -12,7 +12,7 @@
     "test:runtime": "pnpm --filter @writarc/runtime test",
     "test:mpc": "pnpm --filter @writarc/mpc-participant test",
     "test:adapter": "pnpm --filter @writarc/bloxchain-adapter test",
-    "test:api:security": "tsx apps/api/test/phase1-security.test.ts",
+    "test:api:security": "tsx apps/api/test/env-config.test.ts && tsx apps/api/test/phase1-security.test.ts",
     "test:api:v3": "tsx apps/api/test/v3-unified-integration.test.ts && tsx apps/api/test/v3-protected-bridge.test.ts && tsx apps/api/test/v3-runtime-exhaustive.test.ts",
     "typecheck": "pnpm --filter @writarc/policy-ir build && pnpm --filter @writarc/compiler build && pnpm --filter @writarc/runtime build && pnpm --filter @writarc/agent-connector build && pnpm --filter @writarc/api build && pnpm --filter @writarc/web exec tsc --noEmit",
     "policy:compile": "pnpm --filter @writarc/compiler exec tsx src/cli.ts compile",
