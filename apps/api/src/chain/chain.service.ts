@@ -50,7 +50,7 @@ export class ChainService {
     }
   }
 
-  private async acquireSlot(priority: 'high' | 'low'): Promise<void> {
+  private async acquireSlot(priority: 'high' | 'normal' | 'low'): Promise<void> {
     const max = getEnv().RPC_MAX_CONCURRENCY;
     if (this.activeRpc < max) {
       this.activeRpc += 1;
@@ -69,15 +69,21 @@ export class ChainService {
     if (next) next();
   }
 
-  async rpcCall<T>(priority: 'high' | 'low', cuCost: number, fn: () => Promise<T>): Promise<T> {
+  async rpcCall<T>(priority: 'high' | 'normal' | 'low', cuCost: number, fn: () => Promise<T>): Promise<T> {
     await this.acquireSlot(priority);
     try {
       let lastErr: unknown;
       for (let attempt = 0; attempt < 4; attempt++) {
+        if (priority === 'low' && cuCost > 0) {
+          const reserved = await this.reserveEventBudget(cuCost).catch(() => false);
+          if (!reserved) {
+            throw new Error('RPC_EVENT_BUDGET_EXHAUSTED');
+          }
+        } else if (cuCost > 0) {
+          await this.recordCuUsage(cuCost).catch(() => undefined);
+        }
         try {
-          const res = await fn();
-          void this.recordCuUsage(cuCost).catch(() => undefined);
-          return res;
+          return await fn();
         } catch (err: any) {
           lastErr = err;
           const msg = String(err?.message ?? err);
@@ -96,6 +102,23 @@ export class ChainService {
 
   private todayStreamId(): string {
     return `rpc-cu:${new Date().toISOString().slice(0, 10)}`;
+  }
+
+  async reserveEventBudget(cu: number): Promise<boolean> {
+    if (cu <= 0) return true;
+    const env = getEnv();
+    const chainId = env.CHAIN_ID;
+    const streamId = this.todayStreamId();
+    const budget = BigInt(env.RPC_DAILY_CU_BUDGET);
+    const rows = await this.prisma.$queryRaw<Array<{ block_number: bigint }>>`
+      INSERT INTO chain_cursors (chain_id, stream_id, block_number, block_hash)
+      VALUES (${chainId}, ${streamId}, ${BigInt(cu)}, 'budget')
+      ON CONFLICT (chain_id, stream_id)
+      DO UPDATE SET block_number = chain_cursors.block_number + ${BigInt(cu)}
+      WHERE chain_cursors.block_number + ${BigInt(cu)} <= ${budget}
+      RETURNING block_number
+    `;
+    return rows.length > 0;
   }
 
   async recordCuUsage(cu: number): Promise<void> {
@@ -136,7 +159,7 @@ export class ChainService {
 
   async getDeployment(): Promise<ResolvedBloxchainDeployment> {
     if (!this.cachedDeployment) {
-      this.cachedDeployment = await this.rpcCall('high', 50, () =>
+      this.cachedDeployment = await this.rpcCall('high', 78, () =>
         resolveDeployment(this.publicClient, getEnv().CHAIN_ID)
       );
     }

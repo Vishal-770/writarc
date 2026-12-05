@@ -386,7 +386,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
     const vaultAbi = loadVaultAbi();
 
     const nativeId = BigInt(op.nativeId.toString());
-    const outcome = await this.chain.rpcCall('high', 30, () =>
+    const outcome = await this.chain.rpcCall('high', 56, () =>
       reconcile(
         this.chain.publicClient,
         baseSepolia,

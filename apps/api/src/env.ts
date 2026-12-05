@@ -29,7 +29,7 @@ const envSchema = z
     RUNS_POLL_INTERVAL_MS: z.coerce.number().int().min(200).max(60000).default(1500),
     RUNS_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
     EVENTS_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).max(300000).default(10000),
-    EVENTS_BATCH_BLOCKS: z.coerce.number().int().min(1).max(2000).default(100),
+    EVENTS_BATCH_BLOCKS: z.coerce.number().int().min(1).max(2000).default(10),
     AGENT_INVOKE_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(1000).default(60),
     SESSION_TOKEN_PEPPER: z.string().min(32),
     PAYLOAD_ENCRYPTION_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/),
