@@ -11,7 +11,7 @@ description: "Zero-dependency TypeScript client for building custom Writarc agen
 import { GovernanceClient, GovernanceApiError } from '@writarc/agent-sdk';
 
 const client = new GovernanceClient({
-  apiOrigin: 'https://writarc.0xvishal.xyz/api',
+  apiOrigin: 'https://writarc.0xvishal.xyz',
   getToken: () => process.env.WRITARC_AGENT_TOKEN!,
   timeoutMs: 15000,
 });
