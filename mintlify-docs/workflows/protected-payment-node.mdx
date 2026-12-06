@@ -1,29 +1,46 @@
 ---
 title: "Protected Payment Node (chain.protectedPayment)"
-description: "Execute governed ERC-20 settlements through the 6-stage Bloxchain + WorkflowVault pipeline."
+description: "Execute governed ERC-20 settlements through the 6-stage Bloxchain and WorkflowVault pipeline."
 ---
 
-`chain.protectedPayment` (`in` → `out`, `onError: 'stop-only'`, max `4` per workflow) settles an ERC-20 transfer through an immutable `WorkflowVault` under a Bloxchain `BasicAccount`.
+`chain.protectedPayment` settles an ERC-20 transfer through an immutable `WorkflowVault` under a Bloxchain `BasicAccount`. Each workflow can contain up to `4` protected payment nodes.
 
 ## Configuration
 
-- `actionId`: Unique action identifier (e.g., `"A"`, `"B"`)
-- `recipient`: Non-zero EVM recipient address
-- `maxAmountBaseUnits`: Positive `uint256` decimal string (`^[1-9][0-9]*$`)
-- `amountBinding` (optional): Binding to an upstream amount (e.g., `propose_a.out.amountBaseUnits`). Falls back to `run.input[actionId]` → `run.input.amountBaseUnits` → `maxAmountBaseUnits`.
-- `riskPrompt` (optional): Context passed to the `RISK_REVIEWER` agent.
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `actionId` | Yes | Unique action identifier (such as `A` or `B`). |
+| `recipient` | Yes | Non-zero EVM recipient address. |
+| `maxAmountBaseUnits` | Yes | Per-action cap in token base units. |
+| `amountBinding` | No | Binding to an upstream amount (such as `propose_a.out.amountBaseUnits`). |
+| `riskPrompt` | No | Context shown to the Risk Reviewer agent. |
 
 <Warning>
-`chain.protectedPayment` cannot be placed inside a `logic.if` or `logic.switch` branch (`UNSUPPORTED_CONDITIONAL_PROTECTED_PATH`).
+Protected payment nodes cannot be placed inside `logic.if` or `logic.switch` branches.
 </Warning>
 
 ## `TEST` vs. `LIVE` Execution
 
-- **`TEST` Mode:** Skips on-chain settlement and outputs `{ previewOnly: true, actionId, recipient, amountBaseUnits, txHash: '0xPREVIEW_ONLY', status: 'PREVIEW_ONLY' }`.
-- **`LIVE` Mode (6-Stage Pipeline):**
-  1. `READY → WAITING_PROPOSER`: `PREPARE_INTENT` creates `Intent` + `SIGN_INTENT` task.
-  2. `WAITING_PROPOSER → WAITING_RISK`: Verifies Proposer EIP-712 `Intent` sig, creates `EVALUATE_RISK` task.
-  3. `WAITING_RISK → WAITING_H_INTENT`: Verifies Risk Reviewer `RiskApproval`, creates `APPLICATION` `Approval`.
-  4. `WAITING_H_INTENT → WAITING_NATIVE_REQUEST`: Human Approver signs `HumanApproval`; backend encodes `WorkflowVault.settle(...)` and creates `CREATE_NATIVE_REQUEST` task.
-  5. `WAITING_NATIVE_REQUEST → WAITING_H_NATIVE`: `P_native` submits `GuardController.executeWithTimeLock`; creates `NATIVE` `Approval`.
-  6. `WAITING_H_NATIVE → SUBMITTING → CONFIRMING → SETTLED`: Human signs `SIGN_META_APPROVE`, Broadcaster relays `approveTimeLockExecutionWithMetaTx`, and `RECONCILE_TX` confirms `WorkflowVault.ActionSettled` on Base Sepolia.
+- **`TEST` Mode:** Skips on-chain settlement and returns a preview payload (`status: "PREVIEW_ONLY"`, `txHash: "0xPREVIEW_ONLY"`).
+- **`LIVE` Mode:** Runs the 6-stage governed settlement pipeline:
+
+<Steps>
+  <Step title="1. Prepare & Sign Intent">
+    The Proposer signs an EIP-712 `Intent` (`SIGN_INTENT`) using a Local EOA or 2-of-2 DKLs23 MPC key.
+  </Step>
+  <Step title="2. Independent Risk Review">
+    The Risk Reviewer evaluates the intent and signs an EIP-712 `RiskApproval` (`EVALUATE_RISK`).
+  </Step>
+  <Step title="3. Human Application Approval">
+    The Human Approver reviews the action in **Governance → Approvals** and signs `APPLICATION` (`HumanApproval`).
+  </Step>
+  <Step title="4. Bloxchain Native Request">
+    The Proposer submits `GuardController.executeWithTimeLock` targeting `WorkflowVault.settle(...)`.
+  </Step>
+  <Step title="5. Human Native Approval">
+    The Human Approver signs `NATIVE` (`SIGN_META_APPROVE`) in **Governance → Approvals**.
+  </Step>
+  <Step title="6. On-Chain Settlement">
+    The Broadcaster relays `approveTimeLockExecutionWithMetaTx`, settling the ERC-20 transfer and emitting `ActionSettled` on Base Sepolia.
+  </Step>
+</Steps>

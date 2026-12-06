@@ -1,34 +1,69 @@
 ---
 title: "Trigger Nodes"
-description: "Configure trigger.manual, trigger.agent, and trigger.blockchainEvent entry points."
+description: "Configure manual, AI agent, and blockchain event triggers to start a workflow."
 ---
 
-Every V3 workflow must contain **exactly one** trigger node (`0` input ports, `1` output port `out`, `onError: 'stop-only'`).
+Every Writarc workflow starts with **one trigger node**. Triggers have no input ports and pass their payload through the `out` port.
 
-## `trigger.manual`
+## Manual Trigger (`trigger.manual`)
 
-Invoked manually by a workspace user via the Studio **Run** button.
+Started manually by a workspace user from **Workflow Studio** using the **Run** button.
 
-- **Config:** `{ inputSchema: Json, helpText?: string, defaultInput?: Json }`
-- **Output (`out`):**
-  ```json
-  {
-    "input": { "...": "validated triggerInput" },
-    "invocation": { "kind": "manual", "runId": "...", "initiatedBy": "...", "receivedAt": "..." }
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `inputSchema` | Yes | JSON Schema validating the input payload provided at launch. |
+| `defaultInput` | No | Pre-filled JSON input shown in the Run modal. |
+| `helpText` | No | Guidance shown to the operator before running. |
+
+**Output (`out`):**
+
+```json
+{
+  "input": { "invoiceBatch": "2026-12" },
+  "invocation": {
+    "kind": "manual",
+    "runId": "run_...",
+    "initiatedBy": "user_...",
+    "receivedAt": "2026-12-06T09:00:00.000Z"
   }
-  ```
+}
+```
 
-## `trigger.agent`
+## AI Agent Trigger (`trigger.agent`)
 
-Invoked by a paired AI agent via the MCP `invoke_workflow` tool or `@writarc/agent-sdk` `invokeActivation`.
+Started programmatically by a paired AI agent via MCP (`invoke_workflow`) or `@writarc/agent-sdk`.
 
-- **Config:** `{ allowedAgentIds?: string[], inputSchema: Json, defaultInput?: Json }`
-- **Security:** Fails closed (`AGENT_SCOPE_DENIED`) unless `allowedAgentIds` is non-empty and contains the calling agent's ID. Rate-limited per minute (`AGENT_INVOKE_RATE_LIMIT_PER_MIN`, default `60`).
-- **Output (`out`):** `{ input, invocation: { kind: 'agent', runId, initiatedBy, receivedAt } }`
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `allowedAgentIds` | Yes | Explicit allowlist of agent IDs permitted to trigger this workflow. |
+| `inputSchema` | Yes | JSON Schema validating the agent's input payload. |
+| `defaultInput` | No | Default input template. |
 
-## `trigger.blockchainEvent`
+<Note>
+If `allowedAgentIds` is empty or does not include the calling agent, Writarc rejects the invocation (`AGENT_SCOPE_DENIED`). Agent triggers are also rate-limited per minute.
+</Note>
 
-Polled automatically on Base Sepolia (`EVENTS_POLL_INTERVAL_MS`, `EVENTS_BATCH_BLOCKS`) with reorg checkpoint protection.
+## Blockchain Event Trigger (`trigger.blockchainEvent`)
 
-- **Config:** `{ contractRevisionId: string, eventSignature: string, confirmations: 1..64, startMode?: 'next-block' | 'from-block', startBlock?: string, indexedFilter?: object }`
-- **Output (`out`):** `{ args, eventSignature, emitter, chainId, blockNumber, blockHash, transactionHash, transactionIndex, logIndex, removed }`
+Automatically starts a workflow when an imported Base Sepolia smart contract emits a matching event log.
+
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `contractRevisionId` | Yes | Imported contract revision from **Resources → Contracts**. |
+| `eventSignature` | Yes | Solidity event signature to watch. |
+| `confirmations` | Yes | Block confirmations to wait before firing (`1` to `64`). |
+| `startMode` | No | `next-block` or `from-block` (`startBlock`). |
+| `indexedFilter` | No | Optional indexed topic filter object. |
+
+**Output (`out`):**
+
+```json
+{
+  "args": {},
+  "eventSignature": "Transfer(address,address,uint256)",
+  "emitter": "0x...",
+  "chainId": 84532,
+  "blockNumber": "12345678",
+  "transactionHash": "0x..."
+}
+```

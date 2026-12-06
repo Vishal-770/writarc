@@ -7,23 +7,23 @@ description: "Complete reference of all 13 MCP tools exposed by writarc-connecto
 
 ## Always-Registered Tools
 
-| Tool | Parameters | Description |
+| Tool | Arguments | Description |
 | :--- | :--- | :--- |
-| `connection_status` | `{}` | Returns the connected agent's identity, role, scopes, and online status. |
-| `list_pending_tasks` | `{ kind?: string }` | Lists pending tasks assigned to this agent. |
-| `claim_task` | `{ taskId: uuid }` | Claims a task and acquires a fenced lease (`generation`, `attemptToken`, `inputHash`). |
-| `renew_task_lease` | `{ taskId: uuid, generation: int, attemptToken: string }` | Extends an active task lease before timeout. |
-| `report_task_failure` | `{ taskId: uuid, failureCode: string, message: string, generation?, attemptToken? }` | Reports a structured failure back to the workflow run. |
+| `connection_status` | None | Returns the connected agent's identity, role, scopes, and online status. |
+| `list_pending_tasks` | `kind` (optional) | Lists pending tasks assigned to this agent. |
+| `claim_task` | `taskId` (UUID) | Claims a task and acquires a fenced lease (`generation`, `attemptToken`, `inputHash`). |
+| `renew_task_lease` | `taskId`, `generation`, `attemptToken` | Extends an active task lease before timeout. |
+| `report_task_failure` | `taskId`, `failureCode`, `message`, optional lease fields | Reports a structured failure back to the workflow run. |
 
 ## Scope-Gated Tools
 
-| Tool | Required Scope | Parameters | Description |
+| Tool | Required Scope | Arguments | Description |
 | :--- | :--- | :--- | :--- |
-| `list_workflows` | `workflow:read` | `{}` | Lists active workflows and deployments accessible to this agent. |
-| `inspect_workflow` | `workflow:read` | `{ deploymentId: uuid }` | Returns compiled policy, vault address, and action metadata. |
-| `invoke_workflow` | `workflow:invoke` | `{ deploymentId?, activationId?, amounts?, input?, idempotencyKey? }` | Triggers an active workflow activation or signed deployment. |
-| `get_run` | `run:read` or `run:read:assigned` | `{ runId: uuid }` | Polls run status, node timeline, and execution output. |
-| `sign_intent` | `task:complete/SIGN_INTENT` | `{ taskId: uuid }` | Verifies local policy allowlists and signs EIP-712 `Intent` (EOA or 2-of-2 MPC). |
-| `complete_risk_review` | `task:complete/EVALUATE_RISK` | `{ taskId: uuid, decision: 'approve' \| 'deny', reason: string }` | Signs EIP-712 `RiskApproval` (requires local EOA key if `approve`). |
-| `submit_native_request` | `task:complete/CREATE_NATIVE_REQUEST` | `{ taskId: uuid }` | Decodes `WorkflowVault.settle` calldata, checks allowlists, submits `executeWithTimeLock`. |
-| `complete_agent_task` | `task:complete/EXECUTE_AGENT_TASK` or `PROPOSE_ACTION` | `{ taskId: uuid, output: object, generation?, attemptToken?, inputHash? }` | Submits schema-validated JSON output for `agent.task` or `agent.propose`. |
+| `list_workflows` | `workflow:read` | None | Lists active workflows and deployments accessible to this agent. |
+| `inspect_workflow` | `workflow:read` | `deploymentId` (UUID) | Returns compiled policy, vault address, and action metadata. |
+| `invoke_workflow` | `workflow:invoke` | `deploymentId` or `activationId`, `amounts` / `input`, `idempotencyKey` | Triggers an active workflow activation or signed deployment. |
+| `get_run` | `run:read` or `run:read:assigned` | `runId` (UUID) | Polls run status, node timeline, and execution output. |
+| `sign_intent` | `task:complete/SIGN_INTENT` | `taskId` (UUID) | Verifies local policy allowlists and signs EIP-712 `Intent` (EOA or 2-of-2 MPC). |
+| `complete_risk_review` | `task:complete/EVALUATE_RISK` | `taskId` (UUID), `decision` (`approve` or `deny`), `reason` | Signs EIP-712 `RiskApproval` (requires local EOA key if `approve`). |
+| `submit_native_request` | `task:complete/CREATE_NATIVE_REQUEST` | `taskId` (UUID) | Decodes `WorkflowVault.settle` calldata, checks allowlists, submits `executeWithTimeLock`. |
+| `complete_agent_task` | `task:complete/EXECUTE_AGENT_TASK` or `PROPOSE_ACTION` | `taskId`, `output` (JSON object), optional lease fields | Submits schema-validated JSON output for `agent.task` or `agent.propose`. |

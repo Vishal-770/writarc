@@ -3,24 +3,41 @@ title: "Agent Nodes (agent.task & agent.propose)"
 description: "Dispatch off-chain reasoning and bounded financial proposals to paired AI agents."
 ---
 
-Agent nodes suspend the `NodeRun` in `WAITING_AGENT` and create a leased `AgentTask` for your paired AI agent to claim via MCP or `writarc-connector runner`.
+Agent nodes pause the workflow node in `WAITING_AGENT` and create a task for your paired AI agent to claim via MCP or `writarc-connector runner`.
 
-## `agent.task`
+## Agent Task (`agent.task`)
 
-General off-chain reasoning node (`in` → `out`, `onError: 'error-port'` allowed).
+Runs general off-chain AI reasoning and returns schema-validated JSON. Supports `onError: error-port`.
 
-- **Config:** `{ agentId: string, instructions: string, outputSchema: Json, toolAllowlist?: string[], maxOutputBytes?: 256..65536 }`
-- **Task Dispatched (`EXECUTE_AGENT_TASK`):** Includes `nodeId`, `graphHash`, combined `AgentProfile` + node `instructions`, mapped input bindings, `outputSchema`, `toolAllowlist`, and `maxOutputBytes` (default `16384`).
-- **Validation:** Enforces `maxOutputBytes` (`OUTPUT_TOO_LARGE`) and validates the agent's JSON result against `outputSchema` (`OUTPUT_SCHEMA_MISMATCH`).
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `agentId` | Yes | Paired agent assigned to execute this task. |
+| `instructions` | Yes | Prompt/instructions combined with the agent's profile policy. |
+| `outputSchema` | Yes | Restricted JSON Schema that the agent's response must satisfy. |
+| `toolAllowlist` | No | Optional list of permitted tools. |
+| `maxOutputBytes` | No | Maximum response size (`256` to `65536` bytes, default `16384`). |
 
-## `agent.propose`
+## Propose Action (`agent.propose`)
 
-Proposes a bounded payment amount for a downstream `chain.protectedPayment` node (`in` → `out`, `onError: 'stop-only'`).
+Asks an AI agent to propose a bounded payout amount for a downstream `chain.protectedPayment` node.
 
-- **Config:** `{ agentId: string, instructions: string, maxAmountBaseUnits: '^[1-9][0-9]*$', recipient?: address, linkedPaymentNodeId?: string }`
-- **Task Dispatched (`PROPOSE_ACTION`):** Requires output matching `{ amountBaseUnits: '^[1-9][0-9]*$', reason: string (1..1000) }`.
-- **Enforcement:** Verifies `0 < amountBaseUnits <= maxAmountBaseUnits` (`PROPOSAL_CAP_EXCEEDED`), and the compiler verifies `linkedPaymentNodeId` is a downstream `chain.protectedPayment` node.
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `agentId` | Yes | Paired agent assigned to propose the amount. |
+| `instructions` | Yes | Prompt explaining how to compute the proposed amount. |
+| `maxAmountBaseUnits` | Yes | Hard upper bound in token base units (positive integer string). |
+| `recipient` | No | Expected recipient address for context. |
+| `linkedPaymentNodeId` | No | Downstream `chain.protectedPayment` node ID. |
+
+The agent must return a JSON object matching:
+
+```json
+{
+  "amountBaseUnits": "45000000",
+  "reason": "Approved invoice INV-204 for 45 TUSDC"
+}
+```
 
 <Note>
-If an agent fails to claim and complete a task before `now + (settings.timeoutMs ?? 120_000)`, the task expires and fails with `TASK_TIMEOUT`.
+Writarc enforces `0 < amountBaseUnits <= maxAmountBaseUnits` on the server (`PROPOSAL_CAP_EXCEEDED`). If an agent does not complete a task before its timeout, the task expires with `TASK_TIMEOUT`.
 </Note>

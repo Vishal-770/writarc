@@ -32,7 +32,7 @@ Follow these steps to go from zero to a running governed workflow on [Writarc](h
   <Step title="Connect via MCP or Autonomous Runner">
     <Tabs>
       <Tab title="Interactive MCP (Claude / Codex / Antigravity)">
-        Start the stdio MCP server or register it with your AI client:
+        Register the stdio MCP server with your AI client:
         ```bash
         claude mcp add writarc-agent -- writarc-connector mcp --profile my-agent
         ```
@@ -47,7 +47,7 @@ Follow these steps to go from zero to a running governed workflow on [Writarc](h
   </Step>
   <Step title="Create, compile, publish & run a workflow">
     1. Go to **Workspace → Workflows** (`/workflows`), click **Create workflow**, and select a template (`v3-starter`, `v3-blank`, or `v3-governed`).
-    2. In **Workflow Studio** (`/studio/[id]`), click **Save draft → Compile → Publish → Activate**.
+    2. In **Workflow Studio** (`/studio/[id]`), save your draft, click **Compile**, **Publish**, and **Activate**.
     3. Click **Run** (`TEST` or `LIVE`) and inspect the live execution graph at `/runs/[id]`.
   </Step>
 </Steps>

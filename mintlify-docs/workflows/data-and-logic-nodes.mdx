@@ -1,40 +1,54 @@
 ---
 title: "Data & Logic Nodes"
-description: "Transform payloads, filter arrays, branch conditionally, and merge parallel paths with pure deterministic nodes."
+description: "Transform payloads, filter arrays, branch conditionally, and merge parallel paths deterministically."
 ---
 
-Pure data and logic nodes execute deterministically in-process (`packages/runtime/src/v3.ts`) with `onError: 'stop-only'`.
+Data and logic nodes execute deterministically inside the Writarc engine with no external side effects.
 
-## `data.set`
+## Set Data (`data.set`)
 
-Constructs or coerces fields into a typed JSON object (`in` → `out`).
-- **Config:** `{ fields: Array<{ targetKey, type: 'string'|'uint'|'decimal'|'address'|'boolean'|'json', decimals?: 0..36, valueBinding: Binding }> }`
-- **`decimal` coercion:** Safely scales decimal strings (e.g. `"12.34"` with `decimals: 6` → `"12340000"`) without floating-point rounding.
+Constructs or coerces fields into a typed JSON object.
 
-## `data.filter`
+- **`fields`:** Array of mappings, each with `targetKey`, `type` (`string`, `uint`, `decimal`, `address`, `boolean`, or `json`), optional `decimals` (`0` to `36`, default `6`), and `valueBinding`.
+- **Decimal precision:** `decimal` coercion scales values like `"12.34"` with `6` decimals into `"12340000"` base units without floating-point rounding.
 
-Filters an array binding (`in` → `out`).
-- **Config:** `{ arrayBinding: Binding, path?: string[], op: 'eq'|'ne'|'lt'|'lte'|'gt'|'gte'|'exists'|'contains', valueType: 'string'|'uint'|'boolean', compareValue?: string, maxResults?: 1..1000 }`
-- **Output (`out`):** `{ items: Json[], matchedCount: number, inputCount: number }`
+## Filter Array (`data.filter`)
 
-## `data.output`
+Filters an upstream array using a comparison operator (`eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `exists`, or `contains`).
 
-Terminal node (`in` → no outputs) that shapes the final `Run.output[nodeId]` and optionally validates against `outputSchema` (`OUTPUT_SCHEMA_MISMATCH` on failure).
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `arrayBinding` | Yes | Binding pointing to the input array. |
+| `op` | Yes | Comparison operator. |
+| `valueType` | Yes | `string`, `uint`, or `boolean`. |
+| `path` | No | Optional nested path inside each array item. |
+| `compareValue` | No | Value to compare against. |
+| `maxResults` | No | Maximum items to return (`1` to `1000`, default `100`). |
 
-## `logic.if`
+**Output (`out`):**
 
-Evaluates a boolean condition (`in` → `true` | `false`).
-- **Config:** `{ left: Binding, op: 'eq'|'ne'|'lt'|'lte'|'gt'|'gte'|'exists', right?: Binding, valueType: 'string'|'uint'|'boolean' }`
-- **Output:** `{ input: upstreamOutputs, decision: boolean }` on the active port (`true` or `false`).
+```json
+{
+  "items": [],
+  "matchedCount": 0,
+  "inputCount": 0
+}
+```
 
-## `logic.switch`
+## Workflow Output (`data.output`)
 
-Routes execution to the first matching case (`c.value === String(resolved)`) or `default` (`in` → `[...cases.map(c => c.id), 'default']`).
-- **Config:** `{ valueBinding: Binding, cases: Array<{ id, label, value }> }`
-- **Output:** `{ value: resolved, selectedCase: string }`
+Terminal node that shapes the final run output and optionally validates it against an `outputSchema`.
 
-## `data.merge`
+## Conditional Branch (`logic.if`)
 
-Joins 2–4 incoming edges (`in_1`..`in_4` → `out`).
-- **`selected-branch`:** Expects exactly one `ACTIVE` incoming edge (`AMBIGUOUS_MERGE_JOIN` otherwise). Outputs `{ selectedPort, value }`.
-- **`wait-all`:** Waits for all incoming edges to be `ACTIVE`. Outputs `{ inputs: Record<portId, Json> }`. Compiler rejects `wait-all` if branches originate from mutually exclusive ports of the same `logic.if`/`logic.switch` (`AMBIGUOUS_MERGE_WAIT_ALL`).
+Evaluates a comparison (`left`, `op`, `right`, `valueType`) and activates either the `true` or `false` output port.
+
+## Multi-Way Switch (`logic.switch`)
+
+Matches `valueBinding` against an ordered list of `cases` (exact string match) and activates the matching case port or `default`.
+
+## Merge (`data.merge`)
+
+Joins 2 to 4 incoming branches (`in_1` through `in_4`) into a single `out` port:
+- **`selected-branch`:** Proceeds as soon as one incoming branch is active (errors if more than one branch is active).
+- **`wait-all`:** Waits for all incoming branches to become active. The compiler rejects `wait-all` if branches originate from mutually exclusive ports of the same `logic.if` or `logic.switch`.

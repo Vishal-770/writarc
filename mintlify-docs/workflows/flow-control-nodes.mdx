@@ -1,32 +1,44 @@
 ---
 title: "Flow Control, Retries & Error Ports"
-description: "Pause workflows with flow.wait, terminate branches or runs with flow.stop, and handle failures with retries and error ports."
+description: "Pause workflows with timers, stop branches or runs cleanly, and handle failures with retries and error ports."
 ---
 
-## `flow.wait`
+## Wait (`flow.wait`)
 
-Pauses execution (`in` → `out`) by transitioning the `NodeRun` to `WAITING_TIMER` and scheduling an `EXECUTE_V3_NODE_RESUME` job.
+Pauses a branch until either a duration elapses or a specific ISO timestamp is reached, then resumes through the `out` port.
 
-- **Config:** `{ mode: 'duration' | 'timestamp', durationSeconds?: 1..86400, untilIso?: string }`
-- **Output (`out`):** `{ input: upstreamOutputs, resumedAt: ISOString }`
+| Field | Description |
+| :--- | :--- |
+| `mode` | `duration` or `timestamp`. |
+| `durationSeconds` | Wait time in seconds (`1` to `86400`) when using `duration` mode. |
+| `untilIso` | Target ISO-8601 timestamp when using `timestamp` mode. |
 
-## `flow.stop`
+## Stop (`flow.stop`)
 
-Explicitly terminates a branch or the entire run (`in` → no outputs).
+Terminates either the current branch or the entire workflow run.
 
-- **Config:** `{ scope: 'branch' | 'run', result: 'stopped' | 'failed', reason?: string }`
-- **Behavior:**
-  - `result: 'failed'` emits `FLOW_STOP_FAILED`.
-  - `scope: 'run'` with `result: 'stopped'` cancels all non-terminal `NodeRun`s, `AgentTask`s, and `Job`s, sets remaining `UNKNOWN` edges to `INACTIVE`, and marks `Run.status = 'STOPPED'`.
+| Field | Description |
+| :--- | :--- |
+| `scope` | `branch` (stops only this path) or `run` (cancels remaining pending nodes). |
+| `result` | `stopped` (clean termination) or `failed` (marks the run as failed). |
+| `reason` | Optional human-readable reason recorded in the run log. |
 
-## Retries & Error Ports (`NodeSettings`)
+## Retries & Error Ports
 
-Every node supports `settings`:
-- `timeoutMs`: `1000..86_400_000` (clamped `500..300_000` ms for in-process handlers)
-- `maxAttempts`: `1..5` (exponential backoff: `Math.max(500, retryBackoffMs) * 2^(attemptNo - 1)`)
-- `onError`: `'stop' | 'error-port'`
+Every node has a **Settings** tab in Workflow Studio with:
+- **`timeoutMs`:** Execution timeout in milliseconds (`1000` to `86,400,000`).
+- **`maxAttempts`:** Automatic retry count (`1` to `5`) using exponential backoff.
+- **`onError`:** Set to `stop` (default) or `error-port`.
 
-Nodes supporting `onError: 'error-port'` (`agent.task`, `http.read`, `chain.balance`, `chain.read`, `chain.simulate`, `notify.email`) route exhausted failures to their `'error'` output port with:
+Nodes that support `error-port` (`agent.task`, `http.read`, `chain.balance`, `chain.read`, `chain.simulate`, and `notify.email`) route exhausted failures to their `error` output port:
+
 ```json
-{ "error": { "code": "...", "message": "...", "nodeId": "...", "attemptNo": 1 } }
+{
+  "error": {
+    "code": "HTTP_READ_FAILED",
+    "message": "Upstream returned 502",
+    "nodeId": "read_invoices",
+    "attemptNo": 3
+  }
+}
 ```

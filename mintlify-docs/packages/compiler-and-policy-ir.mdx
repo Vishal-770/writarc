@@ -1,16 +1,17 @@
 ---
 title: "@writarc/compiler & @writarc/policy-ir"
-description: "V1/V3 schemas, EIP-712 typed data definitions, deterministic compiler, and PermissionManifest synthesis."
+description: "V1 and V3 schemas, EIP-712 typed data definitions, deterministic compiler, and PermissionManifest synthesis."
 ---
 
 ## `@writarc/policy-ir`
 
-Defines the canonical types, Zod validators, and EIP-712 schemas shared across the API, Web Studio, Compiler, and Agent Connector:
-- **V1 Types & Zod (`types.ts`, `schema.ts`):** `SourcePolicy` (`schemaVersion: 1`), `actors`, `actions` (1–4).
-- **V3 Graph & Registry (`v3.ts`):** `graphSchema`, `NODE_DEFINITIONS` (19 implemented node kinds), `Binding` (`literal` / `ref`), `resolveSafePath`, and `validateRestrictedSchema`.
-- **EIP-712 Intent Types (`intent.ts`):** Domain `GovernedWorkflowVault` v1 (`Intent`, `RiskApproval`, `HumanApproval`).
+Defines the canonical types, Zod validators, and EIP-712 schemas shared across Workflow Studio, the compiler, and `@writarc/agent-connector`:
+
+- **V1 Types & Validation:** `SourcePolicy` (`schemaVersion: 1`), actors, and `1` to `4` actions.
+- **V3 Graph & Node Registry:** `graphSchema`, `NODE_DEFINITIONS` (19 implemented node kinds), `Binding` (`literal` or `ref`), `resolveSafePath`, and `validateRestrictedSchema`.
+- **EIP-712 Intent Types:** Domain `GovernedWorkflowVault` v1 (`Intent`, `RiskApproval`, `HumanApproval`).
 
 ## `@writarc/compiler`
 
-- **V1 Compiler (`index.ts`):** `parseSourcePolicy` → `analyzeGraph` (Kahn's topological sort + `dependencyMask`) → `analyzeRolesAndBudgets` → `normalizePolicy` → `buildExecutionPlan` → `encodeCanonicalPolicy` (`policyHash`) → `synthesizePermissionManifest` → `renderExplainReport`.
-- **V3 Compiler (`v3.ts`, `V3_COMPILER_VERSION = '0.3.0'`):** Validates DAG topology, cycle freedom, reachability, `wait-all` branch exclusivity, strict ancestor bindings, computes deterministic `graphHash` / `planHash`, and lowers `FINANCIAL_V1` graphs to V1 `compile(...)`.
+- **V1 Compiler:** Parses `SourcePolicy`, runs Kahn's topological sort and `dependencyMask` closure, validates role separation and budgets, builds the execution plan, encodes canonical `policyHash`, and synthesizes the Bloxchain `PermissionManifest`.
+- **V3 Compiler (`0.3.0`):** Validates DAG topology, cycle freedom, reachability, `wait-all` branch exclusivity, and strict ancestor bindings. Computes deterministic `graphHash` and `planHash`, and lowers `FINANCIAL_V1` graphs into V1 policies.

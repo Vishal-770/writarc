@@ -1,12 +1,12 @@
 ---
 title: "@writarc/runtime"
-description: "PostgreSQL SKIP LOCKED job queue, V3 pure/trigger node handlers, and ActionRun state machine."
+description: "Job queue primitives, deterministic V3 node handlers, and the protected ActionRun state machine."
 ---
 
-`@writarc/runtime` provides the core runtime primitives used by `apps/api` (`RunsService`).
+`@writarc/runtime` provides the core execution primitives used by the Writarc engine.
 
 ## Modules
 
-- **`queue.ts`:** `claimNextJob(prisma, workerId, leaseSeconds)` using PostgreSQL `FOR UPDATE SKIP LOCKED`, `rescheduleJob`, and dead-letter handling (`DEAD` when `attempts >= maxAttempts`).
-- **`v3.ts`:** In-process deterministic handlers for `trigger.manual`, `trigger.agent`, `trigger.blockchainEvent`, `data.set`, `data.filter`, `data.output`, `data.merge`, `logic.if`, `logic.switch`, and `flow.stop`.
+- **`queue.ts`:** Atomic job claiming (`claimNextJob`), rescheduling (`rescheduleJob`), and dead-letter handling (`DEAD` after `maxAttempts`).
+- **`v3.ts`:** Deterministic in-process handlers for `trigger.manual`, `trigger.agent`, `trigger.blockchainEvent`, `data.set`, `data.filter`, `data.output`, `data.merge`, `logic.if`, `logic.switch`, and `flow.stop`.
 - **`state.ts`:** `deriveRunStatus` and `assertActionTransition` enforcing valid transitions across `BLOCKED`, `READY`, `WAITING_PROPOSER`, `WAITING_RISK`, `WAITING_H_INTENT`, `WAITING_NATIVE_REQUEST`, `WAITING_H_NATIVE`, `SUBMITTING`, `CONFIRMING`, `RECONCILING`, `SETTLED`, `DENIED`, `FAILED`, and `CANCELLED`.
