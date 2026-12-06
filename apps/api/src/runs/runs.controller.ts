@@ -562,10 +562,10 @@ export class RunsController {
 
     const plan = activation.version.executionPlan as unknown as CompiledGraphPlan;
     const trig = plan.nodes.find((n) => n.id === plan.triggerNodeId);
-    if (parsed.mode === 'LIVE' && (!trig || trig.kind !== 'trigger.manual')) {
+    if (parsed.mode === 'LIVE' && (!trig || (trig.kind !== 'trigger.manual' && trig.kind !== 'trigger.agent'))) {
       throw new BadRequestException({
         code: 'INVALID_TRIGGER_KIND',
-        message: 'Manual invocation requires a trigger.manual workflow',
+        message: 'Manual invocation requires a trigger.manual or trigger.agent workflow',
       });
     }
     const callerIdentity = `user:${req.user.id}`;
