@@ -226,12 +226,19 @@ export class ConnectionsController {
             `${conn.workspaceId}:api_conn:${conn.name}`
           )
         : undefined;
-    const res = await safeHttpRead({
-      origin: conn.origin,
-      path: body?.path || '/',
-      authHeader: token ? `Bearer ${token}` : undefined,
-    });
-    return { ok: true, status: res.status, observedAt: res.observedAt };
+    try {
+      const res = await safeHttpRead({
+        origin: conn.origin,
+        path: body?.path || '/',
+        authHeader: token ? `Bearer ${token}` : undefined,
+      });
+      return { ok: true, status: res.status, observedAt: res.observedAt };
+    } catch (err: any) {
+      if (err instanceof BadRequestException) throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      const code = message.includes(':') ? message.split(':', 1)[0].trim() : 'HTTP_TEST_FAILED';
+      throw new BadRequestException({ code, message });
+    }
   }
 
   @Post('connections/:id/revoke')

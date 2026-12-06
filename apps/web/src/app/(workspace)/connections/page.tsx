@@ -63,16 +63,29 @@ export default function ConnectionsPage() {
     if (!workspaceId) return;
     setBusy(true);
     try {
-      await apiFetch('/connections', {
+      let normalizedOrigin = origin.trim();
+      let initialPath = '/';
+      try {
+        const parsed = new URL(normalizedOrigin);
+        normalizedOrigin = parsed.origin;
+        const p = `${parsed.pathname}${parsed.search}`;
+        if (p && p !== '/') initialPath = p;
+      } catch {
+        // Let backend validation return its structured INVALID_ORIGIN message
+      }
+      const created = await apiFetch<{ connection?: { id: string } }>('/connections', {
         method: 'POST',
         body: JSON.stringify({
           workspaceId,
           name: name.trim(),
-          origin: origin.trim(),
+          origin: normalizedOrigin,
           authType,
           ...(authType === 'BEARER' ? { bearerToken: bearerToken.trim() } : {}),
         }),
       });
+      if (created?.connection?.id && initialPath !== '/') {
+        setTestPaths((prev) => ({ ...prev, [created.connection!.id]: initialPath }));
+      }
       toast.success('HTTP connection saved');
       setOpen(false);
       setName('');
@@ -134,8 +147,8 @@ export default function ConnectionsPage() {
                   <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="CoinGecko Price Feed" />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">HTTPS Origin</Label>
-                  <Input required value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="https://api.example.com" className="font-mono text-xs" />
+                  <Label className="text-xs">HTTPS Origin or Full URL</Label>
+                  <Input required value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="https://api.example.com/data.json" className="font-mono text-xs" />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Authentication</Label>
@@ -184,9 +197,7 @@ export default function ConnectionsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {connections.map((c) => {
-                    const defaultPath = c.origin.includes('writarc.0xvishal.xyz') ? '/demo/invoices.json' : '/';
-                    return (
+                  {connections.map((c) => (
                     <TableRow key={c.id}>
                       <TableCell className="font-medium">{c.name}</TableCell>
                       <TableCell className="font-mono text-xs">{c.origin}</TableCell>
@@ -195,19 +206,19 @@ export default function ConnectionsPage() {
                         <div className="inline-flex items-center gap-1">
                           <Input
                             aria-label={`Test path for ${c.name}`}
-                            value={testPaths[c.id] ?? defaultPath}
+                            placeholder="/endpoint.json"
+                            value={testPaths[c.id] ?? '/'}
                             onChange={(e) => setTestPaths((prev) => ({ ...prev, [c.id]: e.target.value }))}
                             className="h-7 w-40 font-mono text-xs"
                           />
-                          <Button size="xs" variant="outline" onClick={() => handleTest(c.id, defaultPath)}>Test GET</Button>
+                          <Button size="xs" variant="outline" onClick={() => handleTest(c.id)}>Test GET</Button>
                         </div>
                         <Button size="xs" variant="outline" onClick={() => setRevokeId(c.id)}>
                           <Trash2 className="h-3.5 w-3.5 mr-1" /> Revoke
                         </Button>
                       </TableCell>
                     </TableRow>
-                    );
-                  })}
+                  ))}
                 </TableBody>
               </Table>
             )}
