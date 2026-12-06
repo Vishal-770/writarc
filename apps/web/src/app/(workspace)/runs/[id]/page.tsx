@@ -1,5 +1,7 @@
 'use client';
 
+import { useOperation } from '@/lib/use-operation';
+import { publicError } from '@writarc/policy-ir/transaction-message';
 import { ArrowRight, Loader2, RefreshCw, RotateCcw, Ban } from 'lucide-react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -37,6 +39,7 @@ export default function RunDetailPage() {
   const [err, setErr] = useState('');
   const [graphOpen, setGraphOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const { begin, end, busy } = useOperation();
   const [cancelling, setCancelling] = useState(false);
   const [retryingNode, setRetryingNode] = useState<string | null>(null);
 
@@ -53,7 +56,7 @@ export default function RunDetailPage() {
   }
 
   async function handleCancelRun() {
-    if (cancelling) return;
+    if (!begin()) return;
     setCancelling(true);
     try {
       const res = await apiFetch<{ warning?: string | null }>(`/runs/${id}/cancel`, { method: 'POST', body: '{}' });
@@ -64,12 +67,13 @@ export default function RunDetailPage() {
     } catch (e: any) {
       toast.error(e?.message ?? 'Unable to cancel execution');
     } finally {
+      end();
       setCancelling(false);
     }
   }
 
   async function handleRetryNode(nodeId: string) {
-    if (retryingNode) return;
+    if (!begin()) return;
     setRetryingNode(nodeId);
     try {
       await apiFetch(`/runs/${id}/retry`, { method: 'POST', body: JSON.stringify({ nodeId }) });
@@ -78,20 +82,22 @@ export default function RunDetailPage() {
     } catch (e: any) {
       toast.error(e?.message ?? `Unable to retry ${nodeId}`);
     } finally {
+      end();
       setRetryingNode(null);
     }
   }
 
+  const submitted = run?.actionRuns?.some((action: any) => action.nativeOperations?.some((op: any) => op.status === 'SUBMITTED'));
   useEffect(() => {
     void load();
     const t = setInterval(() => {
-      if (run && ['COMPLETED', 'FAILED', 'CANCELLED', 'STOPPED', 'SETTLED', 'REVOKED'].includes(run.status)) {
+      if (run && !submitted && ['COMPLETED', 'FAILED', 'CANCELLED', 'STOPPED', 'SETTLED', 'REVOKED'].includes(run.status)) {
         return;
       }
       void load();
     }, 2000);
     return () => clearInterval(t);
-  }, [id, run?.status]);
+  }, [id, run?.status, submitted]);
 
   if (loading) return <PageSkeleton />;
   if (!run) {
@@ -116,7 +122,7 @@ export default function RunDetailPage() {
             <Badge variant="outline" className="font-mono text-xs">{run.mode ?? 'LIVE'}</Badge>
             <StatusBadge status={run.status} />
             {!terminal && (
-              <Button variant="destructive" size="sm" onClick={() => setCancelOpen(true)} disabled={cancelling}>
+              <Button variant="destructive" size="sm" onClick={() => setCancelOpen(true)} disabled={busy}>
                 <Ban className="mr-1.5 h-3.5 w-3.5" />
                 Cancel Run
               </Button>
@@ -135,7 +141,7 @@ export default function RunDetailPage() {
         <div><dt className="text-muted-foreground">Started</dt><dd>{dateTime.format(new Date(run.createdAt))}</dd></div>
         <div><dt className="text-muted-foreground">{terminal ? 'Duration' : 'Elapsed'}</dt><dd className="tabular-nums">{Math.max(0, Math.round(elapsed))} seconds</dd></div>
       </dl>
-      {run.error && <Alert variant="destructive"><AlertDescription className="break-all font-mono text-xs">{JSON.stringify(run.error)}</AlertDescription></Alert>}
+      {run.error && <Alert variant="destructive"><AlertDescription className="break-all font-mono text-xs">{publicError(run.error)}</AlertDescription></Alert>}
       <div className="grid min-w-0 gap-2 md:grid-cols-2">
         <ExecutionPayload title="Trigger input" value={run.input} />
         <ExecutionPayload title="Execution output" value={run.output} />
@@ -147,18 +153,18 @@ export default function RunDetailPage() {
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Node timeline</h2>
         <ExecutionTimeline nodes={run.nodeRuns ?? []} />
-        {(run.nodeRuns ?? []).some((nr: any) => nr.status === 'FAILED' && nr.kind !== 'chain.protectedPayment') && (
+        {(run.nodeRuns ?? []).some((nr: any) => nr.status === 'FAILED' && nr.kind !== 'chain.protectedPayment' && !nr.actionRunId) && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3">
             <span className="text-xs text-muted-foreground">Eligible failed nodes:</span>
             {(run.nodeRuns ?? [])
-              .filter((nr: any) => nr.status === 'FAILED' && nr.kind !== 'chain.protectedPayment')
+              .filter((nr: any) => nr.status === 'FAILED' && nr.kind !== 'chain.protectedPayment' && !nr.actionRunId)
               .map((nr: any) => (
                 <Button
                   key={nr.id}
                   size="sm"
                   variant="outline"
                   onClick={() => handleRetryNode(nr.nodeId)}
-                  disabled={retryingNode === nr.nodeId}
+                  disabled={busy}
                 >
                   {retryingNode === nr.nodeId ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-1.5 h-3.5 w-3.5" />}
                   Retry {nr.nodeId}
@@ -341,8 +347,8 @@ export default function RunDetailPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={cancelling}>Keep running</AlertDialogCancel>
-            <Button variant="destructive" onClick={handleCancelRun} disabled={cancelling}>
+            <AlertDialogCancel disabled={busy}>Keep running</AlertDialogCancel>
+            <Button variant="destructive" onClick={handleCancelRun} disabled={busy}>
               {cancelling && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
               Cancel execution
             </Button>

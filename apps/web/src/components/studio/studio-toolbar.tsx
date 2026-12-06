@@ -30,7 +30,7 @@ export function StudioToolbar({
         <Brand href="/dashboard" markOnly />
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold" title={name}>{name}</h1>
-          <p className="truncate text-xs text-muted-foreground">{dirty ? <span className="text-warning">Unsaved changes</span> : `Draft revision ${revision}`}</p>
+          <p role="status" className="truncate text-xs text-muted-foreground">{busy ? 'Processing workflow request…' : dirty ? <span className="text-warning">Unsaved changes</span> : `Draft revision ${revision}`}</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1">

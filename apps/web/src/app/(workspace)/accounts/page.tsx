@@ -1,5 +1,10 @@
 'use client';
 
+import { BroadcastRecovery } from '@/components/broadcast-recovery';
+import { reconcileWalletTransaction, trackBroadcast, unknownBroadcast } from '@/lib/receipt';
+import { isAddress } from 'viem';
+import { publicError, transactionMessage } from '@writarc/policy-ir/transaction-message';
+import { useOperation } from '@/lib/use-operation';
 import { ArrowRight, Loader2, Plus, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -23,16 +28,20 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { apiFetch, getActiveWorkspaceId } from '@/lib/api';
 
 export default function AccountsPage() {
-  const { address } = useAccount();
+  const { address, chainId } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
   const [wsId, setWsId] = useState('');
   const [loading, setLoading] = useState(true);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [recovery, setRecovery] = useState('');
-  const [deploying, setDeploying] = useState(false);
+  const { busy: deploying, begin, end } = useOperation();
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
+
+  const receiptKey = `account:${wsId}:${address?.toLowerCase()}`;
+  const [hash, setHash] = useState('');
+  useEffect(() => { setHash(localStorage.getItem(receiptKey) ?? ''); }, [receiptKey]);
 
   async function load(id?: string) {
     const active = id ?? wsId;
@@ -62,19 +71,21 @@ export default function AccountsPage() {
     e.preventDefault();
     if (!address || !wsId) return;
     setErr('');
-    setDeploying(true);
+    if (!begin()) return;
     setStatus('Preparing BasicFactory.createAccount...');
     try {
-      const prep = await apiFetch('/accounts/prepare', {
-        method: 'POST',
-        body: JSON.stringify({ workspaceId: wsId, owner: address, recovery }),
-      });
-      setStatus('Awaiting wallet signature...');
-      const txHash = await sendTransactionAsync({ to: prep.to, data: prep.data });
-      setStatus(`Reconciling factory receipt ${shortHex(txHash)}...`);
-      const rec = await apiFetch('/accounts/reconcile', {
-        method: 'POST',
-        body: JSON.stringify({ workspaceId: wsId, txHash }),
+      const rec = await reconcileWalletTransaction(localStorage, receiptKey, async () => {
+        if (hash) throw new Error('Confirmation was already checked. Reopen the deployment dialog.');
+        const prep = await apiFetch('/accounts/prepare', {
+          method: 'POST', body: JSON.stringify({ workspaceId: wsId, owner: address, recovery }),
+        });
+        setStatus('Waiting for wallet confirmation…');
+        return trackBroadcast(localStorage, receiptKey, () => sendTransactionAsync({ chainId: 84532, to: prep.to, data: prep.data }));
+      }, txHash => apiFetch('/accounts/reconcile', {
+        method: 'POST', body: JSON.stringify({ workspaceId: wsId, txHash }),
+      }), txHash => {
+        setHash(txHash);
+        setStatus('Transaction submitted. Confirming on-chain…');
       });
       toast.success(`BasicAccount deployed at ${shortHex(rec.account.address)}`);
       setRecovery('');
@@ -82,11 +93,11 @@ export default function AccountsPage() {
       setStatus('');
       await load();
     } catch (e: any) {
-      setErr(e.message);
-      toast.error(e.message);
+      setErr(e instanceof Error && e.name === 'ApiError' ? publicError(e) : transactionMessage(e));
       setStatus('');
     } finally {
-      setDeploying(false);
+      setHash(localStorage.getItem(receiptKey) ?? '');
+      end();
     }
   }
 
@@ -121,13 +132,23 @@ export default function AccountsPage() {
                     <Label htmlFor="rec-addr">Recovery Address (X)</Label>
                     <Input
                       id="rec-addr"
-                      required
+                      required={!hash}
+                      disabled={Boolean(hash) || deploying}
                       value={recovery}
                       onChange={(e) => setRecovery(e.target.value)}
                       placeholder="0x..."
                       className="font-mono text-xs"
                     />
                   </div>
+                  {hash === unknownBroadcast && !deploying && <BroadcastRecovery onResolve={value => {
+                    if (value) localStorage.setItem(receiptKey, value);
+                    else localStorage.removeItem(receiptKey);
+                    setHash(value);
+                    setErr('');
+                  }} />}
+                  {hash && hash !== unknownBroadcast && <ExplorerLink kind="tx" value={hash} />}
+                  {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+                  {chainId !== 84532 && <p>Switch to Base Sepolia to deploy.</p>}
                   {status && (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -136,9 +157,9 @@ export default function AccountsPage() {
                   )}
                 </div>
                 <DialogFooter>
-                  <Button type="submit" disabled={deploying || !recovery}>
+                  <Button type="submit" disabled={deploying || hash === unknownBroadcast || (!hash && (!isAddress(recovery) || chainId !== 84532))}>
                     {deploying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    Confirm &amp; Sign Factory Tx
+                    {hash ? 'Check confirmation' : 'Confirm deployment'}
                   </Button>
                 </DialogFooter>
               </form>
@@ -154,7 +175,7 @@ export default function AccountsPage() {
         </Alert>
       )}
 
-      {err && (
+      {err && !open && (
         <Alert variant="destructive">
           <AlertDescription>{err}</AlertDescription>
         </Alert>
@@ -194,7 +215,7 @@ export default function AccountsPage() {
                   <TableCell className="font-mono text-xs">{shortHex(a.owner, 6, 4)}</TableCell>
                   <TableCell className="font-mono text-xs">{shortHex(a.broadcaster, 6, 4)}</TableCell>
                   <TableCell className="font-mono text-xs">{a.verifiedBlock ?? '—'}</TableCell>
-                  <TableCell><StatusBadge status={a.status} /></TableCell>
+                  <TableCell><StatusBadge status={a.status} /> {a.deploymentTx && <ExplorerLink kind="tx" value={a.deploymentTx} />}</TableCell>
                   <TableCell className="text-right">
                     <Button render={<Link href={`/accounts/${a.id}`} />} nativeButton={false} variant="secondary" size="sm" className="h-7 text-xs">
                       Inspect

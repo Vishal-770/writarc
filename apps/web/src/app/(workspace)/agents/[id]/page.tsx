@@ -1,5 +1,6 @@
 'use client';
 
+import { useOperation } from '@/lib/use-operation';
 import {
   Activity,
   AlertCircle,
@@ -67,7 +68,7 @@ export default function AgentDetailPage() {
   const [mpcAddr, setMpcAddr] = useState('');
   const [mpcFingerprint, setMpcFingerprint] = useState('');
   const [mpcChallengeSig, setMpcChallengeSig] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, end } = useOperation();
   const [signerDetail, setSignerDetail] = useState<{ challengeMessage?: string | null; ceremonies?: { id: string; expiresAt: string }[]; signingSessions?: { id: string; status: string; createdAt: string }[] }>();
   const [signerError, setSignerError] = useState('');
   const [err, setErr] = useState('');
@@ -116,6 +117,7 @@ export default function AgentDetailPage() {
 
   async function handleCreatePairing() {
     setErr('');
+    if (!begin()) return;
     try {
       const res = await apiFetch(`/agents/${agentId}/pairings`, { method: 'POST', body: '{}' });
       setPairing(res);
@@ -124,22 +126,28 @@ export default function AgentDetailPage() {
       await load();
     } catch (e: any) {
       toast.error(e.message);
+    } finally {
+      end();
     }
   }
 
   async function handleConfirmPairing() {
     if (!pairing) return;
+    if (!begin()) return;
     try {
       await apiFetch(`/agents/${agentId}/pairings/${pairing.pairingId}/confirm`, { method: 'POST', body: '{}' });
       toast.success('Pairing confirmed! Run redeem locally.');
       await load();
     } catch (e: any) {
       toast.error(e.message);
+    } finally {
+      end();
     }
   }
 
   async function handleRotateToken() {
     setErr('');
+    if (!begin()) return;
     try {
       const res = await apiFetch(`/agents/${agentId}/rotate-token`, { method: 'POST', body: '{}' });
       setRotatedToken(res.token);
@@ -147,23 +155,28 @@ export default function AgentDetailPage() {
       await load();
     } catch (e: any) {
       toast.error(e.message);
+    } finally {
+      end();
     }
   }
 
   async function handleRevokeInstallation(instId: string) {
     setErr('');
+    if (!begin()) return;
     try {
       await apiFetch(`/agents/${agentId}/installations/${instId}/revoke`, { method: 'POST', body: '{}' });
       toast.success('Installation revoked and unpaired');
       await load();
     } catch (e: any) {
       toast.error(e.message);
+    } finally {
+      end();
     }
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    if (!begin()) return;
     try {
       await apiFetch(`/agents/${agentId}/profile`, {
         method: 'PATCH',
@@ -174,13 +187,13 @@ export default function AgentDetailPage() {
     } catch (e: any) {
       toast.error(e.message);
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function handleAssignSigner() {
     if (!selectedSignerId) return;
-    setBusy(true);
+    if (!begin()) return;
     try {
       await apiFetch(`/agents/${agentId}/assign-signer`, {
         method: 'POST',
@@ -191,11 +204,12 @@ export default function AgentDetailPage() {
     } catch (e: any) {
       toast.error(e.message);
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function handleTestConnection() {
+    if (!begin()) return;
     try {
       const res = await apiFetch(`/agents/${agentId}/test`, { method: 'POST', body: '{}' });
       setTestResult(res);
@@ -203,6 +217,8 @@ export default function AgentDetailPage() {
       else toast.warning('Agent is not actively connected');
     } catch (e: any) {
       toast.error(e.message);
+    } finally {
+      end();
     }
   }
 
@@ -248,7 +264,7 @@ export default function AgentDetailPage() {
 
   async function changeSigner(action: 'create' | 'record' | 'confirm' | 'revoke') {
     if (busy) return;
-    setBusy(true);
+    if (!begin()) return;
     setSignerError('');
     try {
       if (action === 'create') {
@@ -275,7 +291,7 @@ export default function AgentDetailPage() {
     } catch (cause) {
       setSignerError(cause instanceof Error ? cause.message : 'Unable to update signer.');
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -287,11 +303,11 @@ export default function AgentDetailPage() {
         actions={
           <>
             <StatusBadge status={agent.lifecycle} />
-            <Button variant="outline" size="sm" onClick={handleTestConnection}>
+            <Button variant="outline" size="sm" disabled={busy} onClick={handleTestConnection}>
               <Activity className="mr-1.5 h-3.5 w-3.5" />
               Test Connectivity
             </Button>
-            <Button size="sm" onClick={handleCreatePairing}>
+            <Button size="sm" disabled={busy} onClick={handleCreatePairing}>
               <KeyRound className="mr-1.5 h-3.5 w-3.5" />
               Generate Pairing Code
             </Button>
@@ -426,7 +442,7 @@ export default function AgentDetailPage() {
                   Generate a 10-minute one-time code, then run the command on your agent machine.
                 </p>
               </div>
-              <Button size="sm" onClick={handleCreatePairing}>
+              <Button size="sm" disabled={busy} onClick={handleCreatePairing}>
                 <KeyRound className="mr-1.5 h-3.5 w-3.5" />
                 {pairing ? 'Regenerate Code' : 'Generate Pairing Code'}
               </Button>
@@ -454,7 +470,7 @@ export default function AgentDetailPage() {
               After Step 2 prints a <code>redemptionHandle</code>, click <strong>Confirm Pairing</strong> first, then run <code>redeem</code>.
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="secondary" disabled={!pairing} onClick={handleConfirmPairing}>
+              <Button size="sm" variant="secondary" disabled={busy || !pairing} onClick={handleConfirmPairing}>
                 <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
                 Confirm Pairing
               </Button>
@@ -473,7 +489,7 @@ export default function AgentDetailPage() {
                   Choose interactive MCP (Claude Code, Codex CLI, Antigravity) or continuous autonomous polling.
                 </p>
               </div>
-              <Button variant="outline" size="sm" onClick={handleTestConnection}>
+              <Button variant="outline" size="sm" disabled={busy} onClick={handleTestConnection}>
                 <Activity className="mr-1.5 h-3.5 w-3.5" />
                 Test Connectivity
               </Button>
@@ -659,7 +675,7 @@ export default function AgentDetailPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleRotateToken}>Rotate Token</AlertDialogAction>
+                  <AlertDialogAction disabled={busy} onClick={handleRotateToken}>Rotate Token</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -715,7 +731,7 @@ export default function AgentDetailPage() {
                               </AlertDialogHeader>
                               <AlertDialogFooter>
                                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => handleRevokeInstallation(inst.id)}>
+                                <AlertDialogAction disabled={busy} onClick={() => handleRevokeInstallation(inst.id)}>
                                   Revoke Installation
                                 </AlertDialogAction>
                               </AlertDialogFooter>

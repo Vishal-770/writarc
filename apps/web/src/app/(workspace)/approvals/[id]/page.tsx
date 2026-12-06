@@ -1,5 +1,7 @@
 'use client';
 
+import { publicError, transactionMessage } from '@writarc/policy-ir/transaction-message';
+import { useOperation } from '@/lib/use-operation';
 import { AlertCircle, CheckCircle2, Loader2, ShieldAlert, XCircle } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -31,7 +33,7 @@ export default function ApprovalDetailPage() {
   const { signTypedDataAsync } = useSignTypedData();
   const [loading, setLoading] = useState(true);
   const [approval, setApproval] = useState<any>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy: busy, begin, end } = useOperation();
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
 
@@ -53,9 +55,9 @@ export default function ApprovalDetailPage() {
   }, [id]);
 
   async function signApproval() {
-    if (busy || !address || chainId !== baseSepolia.id || wrongWallet || expired) return;
+    if (busy || !address || chainId !== baseSepolia.id || wrongWallet || Date.now() >= Date.parse(approval.deadline)) return;
     setErr('');
-    setBusy(true);
+    if (!begin()) return;
     setStatus('Preparing fresh EIP-712 typed data...');
     try {
       const prep = await apiFetch(`/approvals/${id}/prepare-signature`, { method: 'POST', body: '{}' });
@@ -69,31 +71,31 @@ export default function ApprovalDetailPage() {
           ...(prep.unsignedMetaTx ? { unsignedMetaTx: prep.unsignedMetaTx } : {}),
         }),
       });
+      setApproval((current: any) => ({ ...current, status: 'SIGNED' }));
       toast.success(`${approval.kind} approval signed and submitted`);
       router.push(`/runs/${approval.intent.actionRun.runId}`);
     } catch (e: any) {
-      setErr(e.message);
-      toast.error(e.message);
+      setErr(e instanceof Error && e.name === 'ApiError' ? publicError(e) : transactionMessage(e));
       setStatus('');
     } finally {
-      setBusy(false);
+      setStatus('');
+      end();
     }
   }
 
   async function decline() {
     if (busy) return;
     setErr('');
-    setBusy(true);
+    if (!begin()) return;
     setStatus('Submitting your rejection…');
     try {
       await apiFetch(`/approvals/${id}/decline`, { method: 'POST', body: '{}' });
       toast.info('Approval rejected');
       await load();
     } catch (e: any) {
-      setErr(e.message);
-      toast.error(e.message);
+      setErr(e instanceof Error && e.name === 'ApiError' ? publicError(e) : transactionMessage(e));
     } finally {
-      setBusy(false);
+      end();
       setStatus('');
     }
   }

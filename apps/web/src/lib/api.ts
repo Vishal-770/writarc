@@ -1,5 +1,7 @@
+import { publicError } from '@writarc/policy-ir/transaction-message';
+
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = 'ApiError';
   }
@@ -52,6 +54,10 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit, _retri
     ...init,
     headers,
     credentials: 'include',
+    signal: init?.signal ?? AbortSignal.timeout(150_000),
+  }).catch((error: unknown) => {
+    if (init?.signal?.aborted) throw error;
+    throw new ApiError(publicError(error), 0, 'NETWORK_UNAVAILABLE');
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -61,14 +67,14 @@ export async function apiFetch<T = any>(path: string, init?: RequestInit, _retri
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
       (data?.error?.code === 'E_CSRF' || String(data?.error?.message ?? '').toLowerCase().includes('csrf'))
     ) {
-      const meRes = await fetch('/api/v1/me', { credentials: 'include' });
+      const meRes = await fetch('/api/v1/me', { credentials: 'include', signal: AbortSignal.timeout(15_000) });
       const meData = await meRes.json().catch(() => ({}));
       if (meRes.ok && meData?.csrfToken) {
         setCsrfToken(meData.csrfToken);
         return apiFetch<T>(path, init, true);
       }
     }
-    throw new ApiError(data?.error?.message ?? `HTTP ${res.status}`, res.status);
+    throw new ApiError(publicError(data?.error?.message ?? `HTTP ${res.status}`), res.status, data?.error?.code);
   }
   if (path === '/me' && data?.csrfToken) {
     setCsrfToken(data.csrfToken);

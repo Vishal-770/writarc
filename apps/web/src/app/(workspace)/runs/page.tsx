@@ -1,5 +1,6 @@
 'use client';
 
+import { useOperation } from '@/lib/use-operation';
 import { Activity, ArrowUpRight, Ban, Loader2, RefreshCw, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -28,7 +29,7 @@ export default function RunsListPage() {
   const [error, setError] = useState('');
   const [cancelRun, setCancelRun] = useState<Execution>();
   const [cancelError, setCancelError] = useState('');
-  const [cancelling, setCancelling] = useState(false);
+  const { busy: cancelling, begin, end } = useOperation();
   const request = useRef<AbortController>(null);
   const workspaceId = workspace?.workspaceId;
   const load = useCallback(async () => {
@@ -57,7 +58,7 @@ export default function RunsListPage() {
 
   async function handleCancel() {
     if (!cancelRun || cancelling) return;
-    setCancelling(true);
+    if (!begin()) return;
     setCancelError('');
     try {
       const result = await apiFetch<{ warning?: string }>(`/runs/${cancelRun.id}/cancel`, { method: 'POST', body: '{}' });
@@ -68,7 +69,7 @@ export default function RunsListPage() {
     } catch (cause) {
       setCancelError(cause instanceof Error ? cause.message : 'Unable to cancel the execution.');
     } finally {
-      setCancelling(false);
+      end();
     }
   }
 

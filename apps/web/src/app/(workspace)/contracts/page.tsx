@@ -1,5 +1,7 @@
 'use client';
 
+import { publicError, transactionMessage } from '@writarc/policy-ir/transaction-message';
+import { useOperation } from '@/lib/use-operation';
 import { FileCode2, Loader2, Play, Plus, Search } from 'lucide-react';
 import { AddContractToWorkflow, type ContractNodeOption } from '@/components/add-contract-to-workflow';
 import { useWorkspace } from '@/components/app-shell';
@@ -43,7 +45,7 @@ export default function ContractsPage() {
   const [description, setDescription] = useState('');
   const [address, setAddress] = useState('');
   const [abiText, setAbiText] = useState('[]');
-  const [submitting, setSubmitting] = useState(false);
+  const { busy: submitting, begin, end } = useOperation();
 
   const [testSig, setTestSig] = useState('');
   const [argumentsByIndex, setArgumentsByIndex] = useState<string[]>([]);
@@ -82,7 +84,7 @@ export default function ContractsPage() {
     e.preventDefault();
     if (!wsId || submitting) return;
     setImportError('');
-    setSubmitting(true);
+    if (!begin()) return;
     try {
       const parsedAbi = JSON.parse(abiText);
       const abiArray = Array.isArray(parsedAbi) ? parsedAbi : parsedAbi.abi;
@@ -107,7 +109,7 @@ export default function ContractsPage() {
     } catch (err: any) {
       setImportError(err.message);
     } finally {
-      setSubmitting(false);
+      end();
     }
   }
 
@@ -135,7 +137,7 @@ export default function ContractsPage() {
 
   async function runTestRead() {
     if (!selected || !testFunction || submitting) return;
-    setSubmitting(true);
+    if (!begin()) return;
     setDetailError('');
     setTestOutput(null);
     try {
@@ -147,15 +149,15 @@ export default function ContractsPage() {
       setTestOutput(res);
       toast.success('Contract read succeeded');
     } catch (err: any) {
-      setDetailError(err.message);
+      setDetailError(publicError(err));
     } finally {
-      setSubmitting(false);
+      end();
     }
   }
 
   async function runSimulate() {
     if (!selected || !testFunction || submitting) return;
-    setSubmitting(true);
+    if (!begin()) return;
     setDetailError('');
     setTestOutput(null);
     try {
@@ -164,19 +166,19 @@ export default function ContractsPage() {
         method: 'POST',
         body: JSON.stringify({ revisionId, signature: testSig, caller: simCaller, args }),
       });
-      setTestOutput(res);
+      setTestOutput(res.success ? res : null);
       if (res.success) toast.success('Simulation succeeded');
-      else setDetailError(res.revert ?? 'Simulation reverted.');
+      else setDetailError(transactionMessage(res.revert, 'Simulation reverted. Review the call arguments.'));
     } catch (err: any) {
-      setDetailError(err.message);
+      setDetailError(publicError(err));
     } finally {
-      setSubmitting(false);
+      end();
     }
   }
 
   async function runTestEvent() {
     if (!selected || !eventSig || submitting) return;
-    setSubmitting(true);
+    if (!begin()) return;
     setDetailError('');
     setTestOutput(null);
     try {
@@ -187,9 +189,9 @@ export default function ContractsPage() {
       setTestOutput(res);
       toast.success(`Scanned ${res.count} event(s)`);
     } catch (err: any) {
-      setDetailError(err.message);
+      setDetailError(publicError(err));
     } finally {
-      setSubmitting(false);
+      end();
     }
   }
 
@@ -398,6 +400,7 @@ export default function ContractsPage() {
             </TabsContent>
           </Tabs>
 
+          {submitting && <p role="status" className="text-sm text-muted-foreground">Processing request…</p>}
           {detailError && <Alert variant="destructive"><AlertDescription>{detailError}</AlertDescription></Alert>}
           {testOutput && (
             <div className="space-y-1">

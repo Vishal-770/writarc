@@ -1,5 +1,9 @@
 'use client';
 
+import { BroadcastRecovery } from '@/components/broadcast-recovery';
+import { reconcileWalletTransaction, trackBroadcast, unknownBroadcast } from '@/lib/receipt';
+import { publicError } from '@writarc/policy-ir/transaction-message';
+import { useOperation } from '@/lib/use-operation';
 import {
   AlertCircle,
   ArrowRight,
@@ -14,7 +18,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { useSendTransaction, useSignTypedData } from 'wagmi';
+import { useAccount, useSendTransaction, useSignTypedData } from 'wagmi';
 import { CopyButton, ExplorerLink, PageHeader, PageSkeleton, shortHex, StatusBadge } from '@/components/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -35,15 +39,26 @@ import { apiFetch } from '@/lib/api';
 
 export default function DeploymentPage() {
   const { id } = useParams<{ id: string }>();
+  const { address, chainId } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
   const { signTypedDataAsync } = useSignTypedData();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [vaultState, setVaultState] = useState<any>(null);
   const [fundAmount, setFundAmount] = useState('10000000');
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, end } = useOperation();
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
+
+  const [hash, setHash] = useState('');
+  const [pending, setPending] = useState('');
+  const prefix = `deployment:${id}:`;
+  function restorePending() {
+    const action = ['deploy', 'fund', 'guard', 'role', 'revoke', 'refund'].find(kind => localStorage.getItem(prefix + kind)) ?? '';
+    setPending(action);
+    if (action) setHash(localStorage.getItem(prefix + action)!);
+  }
+  useEffect(() => { setHash(''); restorePending(); }, [prefix]);
 
   async function load() {
     setLoading(true);
@@ -52,7 +67,7 @@ export default function DeploymentPage() {
       setData(res);
       if (res.deployment?.vaultAddress) {
         const vs = await apiFetch(`/deployments/${id}/vault-state`).catch(() => null);
-        if (vs) setVaultState(vs);
+        setVaultState(vs ?? res.chainState);
       }
       setErr('');
     } catch (e: any) {
@@ -66,129 +81,114 @@ export default function DeploymentPage() {
     void load();
   }, [id]);
 
-  async function deployVault() {
-    if (busy) return;
+  async function walletTransaction(kind: 'deploy' | 'fund', checkOnly = false) {
+    if (!begin()) return;
     setErr('');
-    setBusy(true);
-    setStatus('Preparing WorkflowVault constructor...');
+    setStatus('Preparing transaction…');
+    const endpoint = `/deployments/${id}${kind === 'fund' ? '/fund' : ''}`;
     try {
-      const prep = await apiFetch(`/deployments/${id}/prepare`, { method: 'POST', body: '{}' });
-      setStatus('Awaiting wallet signature for WorkflowVault deployment...');
-      const txHash = await sendTransactionAsync({ data: prep.data });
-      setStatus(`Reconciling vault receipt ${shortHex(txHash)}...`);
-      await apiFetch(`/deployments/${id}/reconcile`, {
-        method: 'POST',
-        body: JSON.stringify({ txHash }),
+      await reconcileWalletTransaction(localStorage, prefix + kind, async () => {
+        if (checkOnly) throw new Error('Confirmation was already checked. Refresh the deployment.');
+        const prep = await apiFetch(`${endpoint}/prepare`, {
+          method: 'POST', body: JSON.stringify(kind === 'fund' ? { amount: fundAmount } : {}),
+        });
+        setStatus('Waiting for wallet confirmation…');
+        return trackBroadcast(localStorage, prefix + kind, () => sendTransactionAsync({ chainId: 84532, to: prep.to, data: prep.data }));
+      }, txHash => apiFetch(`${endpoint}/reconcile`, {
+        method: 'POST', body: JSON.stringify({ txHash }),
+      }), txHash => {
+        setHash(txHash);
+        setStatus('Transaction submitted. Confirming on-chain…');
       });
-      toast.success('WorkflowVault deployed!');
-      setStatus('');
+      toast.success(kind === 'fund' ? 'Vault funding confirmed' : 'Vault deployment confirmed');
       await load();
-    } catch (e: any) {
-      setErr(e.message);
-      toast.error(e.message);
-      setStatus('');
+    } catch (error) {
+      setErr(publicError(error));
     } finally {
-      setBusy(false);
+      restorePending();
+      setStatus('');
+      end();
     }
   }
 
-  async function configureNative() {
-    if (busy) return;
+  type RelayKind = 'guard' | 'role' | 'refund' | 'revoke';
+
+  async function relay(kind: RelayKind, submit: () => Promise<string>) {
+    await reconcileWalletTransaction(localStorage, prefix + kind, submit, hash =>
+      apiFetch(`/deployments/${id}/relay-confirm`, {
+        method: 'POST', body: JSON.stringify({ kind, hash }),
+      }), hash => {
+      setHash(hash);
+      setStatus('Transaction submitted. Confirming guarded execution on-chain…');
+    });
+  }
+
+  async function governedAction(kind: 'configure' | 'revoke' | 'refund') {
+    if (!begin()) return;
     setErr('');
-    setBusy(true);
-    setStatus('Preparing Bloxchain Guard & Role batches...');
     try {
-      const prep = await apiFetch(`/deployments/${id}/config/prepare`, { method: 'POST', body: '{}' });
-      if (prep.guard?.actionsCount > 0) {
-        setStatus('Sign GuardController batch in wallet (0 gas)...');
-        const sig = await signTypedDataAsync(prep.guard.typedData);
-        const signedMetaTx = { ...prep.guard.unsignedMetaTx, signature: sig };
-        await apiFetch(`/deployments/${id}/config/submit`, {
-          method: 'POST',
-          body: JSON.stringify({ kind: 'guard', signedMetaTx }),
+      const batches: RelayKind[] = kind === 'configure'
+        ? ['guard', 'role'] : [kind];
+      for (const batch of batches) {
+        const config = batch === 'guard' || batch === 'role';
+        if (localStorage.getItem(prefix + batch)) {
+          await relay(batch, () => { throw new Error('Confirmation hash is missing.'); });
+          continue;
+        }
+        setStatus(`Preparing ${batch} authorization…`);
+        const endpoint = `/deployments/${id}/${config ? 'config' : batch}`;
+        const prepared = await apiFetch(`${endpoint}/prepare`, {
+          method: 'POST', body: JSON.stringify(config ? { kind: batch } : {}),
+        });
+        const prep = config ? prepared[batch] : prepared;
+        if (config && !prep?.actionsCount) continue;
+        await relay(batch, async () => {
+          setStatus(`Waiting for your ${batch} signature…`);
+          const signature = await signTypedDataAsync(prep.typedData);
+          setStatus('Submitting signed authorization…');
+          return trackBroadcast(localStorage, prefix + batch, async () => {
+            const result = await apiFetch(`${endpoint}/${config ? 'submit' : 'reconcile'}`, {
+              method: 'POST',
+              body: JSON.stringify({ kind: batch, signedMetaTx: { ...prep.unsignedMetaTx, signature }, submitOnly: true }),
+            });
+            return result.txHash;
+          });
         });
       }
-      if (prep.role?.actionsCount > 0) {
-        setStatus('Sign RuntimeRBAC batch in wallet (0 gas)...');
-        const sig = await signTypedDataAsync(prep.role.typedData);
-        const signedMetaTx = { ...prep.role.unsignedMetaTx, signature: sig };
-        await apiFetch(`/deployments/${id}/config/submit`, {
-          method: 'POST',
-          body: JSON.stringify({ kind: 'role', signedMetaTx }),
-        });
+      if (kind === 'configure') {
+        setStatus('Verifying on-chain permissions…');
+        const result = await apiFetch(`/deployments/${id}/verify`, { method: 'POST', body: '{}' });
+        if (!result.ok) {
+          await load();
+          setErr('On-chain permissions differ from this policy. Review the configuration.');
+          return;
+        }
       }
-      setStatus('Verifying on-chain Bloxchain configuration...');
-      const rep = await apiFetch(`/deployments/${id}/verify`, { method: 'POST', body: '{}' });
-      if (rep.ok) {
-        toast.success('Native Bloxchain configuration verified & ACTIVE');
-      } else {
-        setErr(`Verification mismatch: ${JSON.stringify(rep.mismatches)}`);
-        toast.error('Configuration drift detected');
-      }
-      setStatus('');
+      toast.success(kind === 'configure' ? 'On-chain permissions verified' : `Vault ${kind} confirmed`);
       await load();
-    } catch (e: any) {
-      setErr(e.message);
-      toast.error(e.message);
-      setStatus('');
+    } catch (error) {
+      setErr(publicError(error));
     } finally {
-      setBusy(false);
+      restorePending();
+      setStatus('');
+      end();
     }
   }
 
-  async function fundVault() {
-    if (busy) return;
+  async function checkPending() {
+    if (pending === 'deploy' || pending === 'fund') return walletTransaction(pending, true);
+    if (!pending || !begin()) return;
     setErr('');
-    setBusy(true);
-    setStatus('Preparing ERC-20 transfer to WorkflowVault...');
     try {
-      const prep = await apiFetch(`/deployments/${id}/fund/prepare`, {
-        method: 'POST',
-        body: JSON.stringify({ amount: fundAmount }),
-      });
-      setStatus('Confirm TestToken transfer in wallet...');
-      const txHash = await sendTransactionAsync({ to: prep.to, data: prep.data });
-      setStatus('Reconciling vault balance...');
-      await apiFetch(`/deployments/${id}/fund/reconcile`, {
-        method: 'POST',
-        body: JSON.stringify({ txHash }),
-      });
-      toast.success(`Funded vault (${shortHex(txHash)})`);
-      setStatus('');
+      await relay(pending as RelayKind, () => { throw new Error('Confirmation hash is missing.'); });
+      toast.success('Guarded execution confirmed');
       await load();
-    } catch (e: any) {
-      setErr(e.message);
-      toast.error(e.message);
-      setStatus('');
+    } catch (error) {
+      setErr(publicError(error));
     } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runGovernedAdmin(action: 'revoke' | 'refund') {
-    if (busy) return;
-    setErr('');
-    setBusy(true);
-    setStatus(`Preparing governed ${action} meta-transaction...`);
-    try {
-      const prep = await apiFetch(`/deployments/${id}/${action}/prepare`, { method: 'POST', body: '{}' });
-      setStatus(`Sign governed ${action} in wallet (0 gas)...`);
-      const sig = await signTypedDataAsync(prep.typedData);
-      const signedMetaTx = { ...prep.unsignedMetaTx, signature: sig };
-      setStatus(`Relaying ${action} through Broadcaster (B)...`);
-      const res = await apiFetch(`/deployments/${id}/${action}/reconcile`, {
-        method: 'POST',
-        body: JSON.stringify({ signedMetaTx }),
-      });
-      toast.success(`Governed ${action} settled (${shortHex(res.txHash)})`);
+      restorePending();
       setStatus('');
-      await load();
-    } catch (e: any) {
-      setErr(e.message);
-      toast.error(e.message);
-      setStatus('');
-    } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -202,6 +202,9 @@ export default function DeploymentPage() {
     );
   }
 
+  const cannotSubmit = busy || !!pending || !address || chainId !== 84532;
+  const isOwner = address?.toLowerCase() === dep.account.owner?.toLowerCase();
+  const revoked = vaultState?.revoked || dep.state === 'REVOKED';
   return (
     <div className="space-y-6">
       <PageHeader
@@ -227,6 +230,17 @@ export default function DeploymentPage() {
         </Alert>
       )}
 
+      {hash === unknownBroadcast && pending && !busy && <BroadcastRecovery onResolve={value => {
+        if (value) localStorage.setItem(prefix + pending, value);
+        else localStorage.removeItem(prefix + pending);
+        setHash(value);
+        setErr('');
+        restorePending();
+      }} />}
+      {hash && hash !== unknownBroadcast && <ExplorerLink kind="tx" value={hash} />}
+      {pending && hash !== unknownBroadcast && !busy && <Button variant="outline" onClick={checkPending}>Check transaction confirmation</Button>}
+      {(!address || chainId !== 84532) && <p className="text-sm text-muted-foreground">Connect a wallet on Base Sepolia to submit transactions.</p>}
+      {address && !isOwner && <p className="text-sm text-muted-foreground">Connect the account owner wallet to manage permissions, revoke, or refund.</p>}
       {status && (
         <Alert>
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -264,7 +278,7 @@ export default function DeploymentPage() {
             <AlertDialog>
               <AlertDialogTrigger
                 render={
-                  <Button disabled={busy}>
+                  <Button disabled={cannotSubmit}>
                     {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                     1. Deploy WorkflowVault
                   </Button>
@@ -280,7 +294,7 @@ export default function DeploymentPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={deployVault}>Deploy Contract</AlertDialogAction>
+                  <AlertDialogAction onClick={() => walletTransaction('deploy')}>Deploy Contract</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -290,7 +304,7 @@ export default function DeploymentPage() {
             <AlertDialog>
               <AlertDialogTrigger
                 render={
-                  <Button disabled={busy}>
+                  <Button disabled={cannotSubmit || !isOwner}>
                     <Shield className="mr-2 h-4 w-4" />
                     2. Configure Bloxchain Roles &amp; Verify
                   </Button>
@@ -306,13 +320,13 @@ export default function DeploymentPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={configureNative}>Sign &amp; Verify</AlertDialogAction>
+                  <AlertDialogAction onClick={() => governedAction('configure')}>Sign &amp; Verify</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
           )}
 
-          {dep.state === 'ACTIVE' && (
+          {dep.state === 'ACTIVE' && !revoked && (
             <div className="inline-flex items-center gap-1.5 text-xs text-success font-medium">
               <CheckCircle2 className="h-4 w-4" />
               Bloxchain roles &amp; guard verified on-chain. Ready for agent invocation.
@@ -353,7 +367,7 @@ export default function DeploymentPage() {
             <AlertDialog>
               <AlertDialogTrigger
                 render={
-                  <Button variant="secondary" size="sm" disabled={busy || dep.state === 'REVOKED'}>
+                  <Button variant="secondary" size="sm" disabled={!/^[1-9][0-9]*$/.test(fundAmount) || cannotSubmit || revoked}>
                     <Coins className="mr-1.5 h-3.5 w-3.5" />
                     Fund Vault
                   </Button>
@@ -368,7 +382,7 @@ export default function DeploymentPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={fundVault}>Confirm Transfer</AlertDialogAction>
+                  <AlertDialogAction onClick={() => walletTransaction('fund')}>Confirm Transfer</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -376,7 +390,7 @@ export default function DeploymentPage() {
             <AlertDialog>
               <AlertDialogTrigger
                 render={
-                  <Button variant="destructive" size="sm" disabled={busy || dep.state === 'REVOKED'}>
+                  <Button variant="destructive" size="sm" disabled={cannotSubmit || !isOwner || revoked}>
                     <ShieldOff className="mr-1.5 h-3.5 w-3.5" />
                     Governed Revoke
                   </Button>
@@ -392,7 +406,7 @@ export default function DeploymentPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => runGovernedAdmin('revoke')}>Sign Revoke</AlertDialogAction>
+                  <AlertDialogAction onClick={() => governedAction('revoke')}>Sign Revoke</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -400,7 +414,7 @@ export default function DeploymentPage() {
             <AlertDialog>
               <AlertDialogTrigger
                 render={
-                  <Button variant="outline" size="sm" disabled={busy}>
+                  <Button variant="outline" size="sm" disabled={cannotSubmit || !isOwner || !revoked || vaultState?.tokenBalance === '0'}>
                     <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                     Governed Refund
                   </Button>
@@ -415,7 +429,7 @@ export default function DeploymentPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => runGovernedAdmin('refund')}>Sign Refund</AlertDialogAction>
+                  <AlertDialogAction onClick={() => governedAction('refund')}>Sign Refund</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>

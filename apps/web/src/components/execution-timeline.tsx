@@ -1,3 +1,4 @@
+import { publicError } from '@writarc/policy-ir/transaction-message';
 import { CopyButton, StatusBadge } from '@/components/shared';
 import { dateTime } from '@/lib/workspace-resources';
 
@@ -39,13 +40,13 @@ export function ExecutionTimeline({ nodes }: { nodes: ExecutionNode[] }) {
         </summary>
         <div className="space-y-2 px-3 pb-3">
           <p className="break-all font-mono text-xs text-muted-foreground">{node.kind}</p>
-          {node.errorCode && <p className="break-words text-sm text-destructive">{node.errorCode}</p>}
+          {node.errorCode && <p className="break-words text-sm text-destructive">{publicError(node.errorCode)}</p>}
           <ExecutionPayload title="Input" value={node.inputRef} />
           <ExecutionPayload title="Output" value={node.outputRef} />
           {node.nodeAttempts?.map((attempt) => <details className="rounded-md border p-2.5" key={attempt.attemptNo}>
             <summary className="cursor-pointer text-xs font-medium">Attempt {attempt.attemptNo} <StatusBadge status={attempt.status} /></summary>
             <div className="mt-2 space-y-2">
-              {attempt.errorMessage && <p className="break-words text-sm text-destructive">{attempt.errorMessage}</p>}
+              {attempt.errorMessage && <p className="break-words text-sm text-destructive">{publicError(attempt.errorMessage)}</p>}
               <ExecutionPayload title="Attempt input" value={attempt.inputData} />
               <ExecutionPayload title="Attempt output" value={attempt.outputData} />
             </div>

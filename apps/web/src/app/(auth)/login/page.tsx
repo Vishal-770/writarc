@@ -1,5 +1,7 @@
 'use client';
 
+import { useOperation } from '@/lib/use-operation';
+import { publicError } from '@writarc/policy-ir/transaction-message';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Loader2, ShieldCheck, Wallet } from 'lucide-react';
 import Image from 'next/image';
@@ -7,7 +9,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { BaseError, UserRejectedRequestError } from 'viem';
 import { useAccount, useSignMessage, useSwitchChain } from 'wagmi';
 import { baseSepolia } from 'wagmi/chains';
 import { Brand } from '@/components/brand';
@@ -30,6 +31,7 @@ export default function LoginPage() {
   const [mounted, setMounted] = useState(false);
   const [phase, setPhase] = useState('');
   const [error, setError] = useState('');
+  const { begin, end } = useOperation();
   const wrongNetwork = isConnected && chainId !== baseSepolia.id;
   const signInStep = mounted && isConnected && !wrongNetwork ? 1 : 0;
 
@@ -43,7 +45,7 @@ export default function LoginPage() {
   }, [router]);
 
   async function signIn() {
-    if (!address || chainId !== baseSepolia.id || phase) return;
+    if (!address || chainId !== baseSepolia.id || phase || !begin()) return;
     setError('');
     setPhase('Requesting a sign-in message…');
     try {
@@ -60,14 +62,14 @@ export default function LoginPage() {
       toast.success('Signed in');
       router.replace(loginDestination());
     } catch (cause) {
-      const rejected = cause instanceof BaseError && cause.walk((entry) => entry instanceof UserRejectedRequestError) instanceof UserRejectedRequestError;
-      setError(rejected ? 'You declined the signature. Select Sign in with Ethereum to try again.' : cause instanceof Error ? cause.message : 'Unable to sign in.');
+      setError(publicError(cause));
+      end();
       setPhase('');
     }
   }
 
   async function switchNetwork() {
-    if (phase) return;
+    if (phase || !begin()) return;
     setError('');
     setPhase('Waiting for your wallet to switch networks…');
     try {
@@ -75,6 +77,7 @@ export default function LoginPage() {
     } catch {
       setError('Switch to Base Sepolia in your wallet, then try again.');
     } finally {
+      end();
       setPhase('');
     }
   }

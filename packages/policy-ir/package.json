@@ -20,6 +20,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./transaction-message": {
+      "types": "./dist/transaction-message.d.ts",
+      "import": "./dist/transaction-message.js"
     }
   },
   "files": [

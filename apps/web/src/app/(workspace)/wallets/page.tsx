@@ -1,5 +1,7 @@
 'use client';
 
+import { publicError } from '@writarc/policy-ir/transaction-message';
+import { useOperation } from '@/lib/use-operation';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -63,7 +65,7 @@ export default function WalletsPage() {
   } | null>(null);
   const [eoaIntentSig, setEoaIntentSig] = useState('');
   const [eoaNativeSig, setEoaNativeSig] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy: busy, begin, end } = useOperation();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,7 +95,7 @@ export default function WalletsPage() {
   async function handleChallenge(e: React.FormEvent) {
     e.preventDefault();
     if (!workspaceId) return;
-    setBusy(true);
+    if (!begin()) return;
     try {
       const res = await apiFetch('/wallets/challenge', {
         method: 'POST',
@@ -108,17 +110,21 @@ export default function WalletsPage() {
       toast.success('Ownership challenge created — sign with the target wallet');
       await load();
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(publicError(err));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
+  const [signatureStage, setSignatureStage] = useState('');
+
   async function handleVerifyBrowser() {
-    if (!pendingChallenge) return;
-    setBusy(true);
+    if (!pendingChallenge || !address || address.toLowerCase() !== newAddress.trim().toLowerCase()) return;
+    if (!begin()) return;
     try {
+      setSignatureStage('Waiting for wallet signature…');
       const signature = await signMessageAsync({ message: pendingChallenge.message });
+      setSignatureStage('Verifying signature…');
       await apiFetch(`/wallets/${pendingChallenge.walletId}/verify`, {
         method: 'POST',
         body: JSON.stringify({ signature }),
@@ -128,30 +134,31 @@ export default function WalletsPage() {
       setOpen(false);
       await load();
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(publicError(err));
     } finally {
-      setBusy(false);
+      setSignatureStage('');
+      end();
     }
   }
 
   async function handleDisable(id: string) {
-    setBusy(true);
+    if (!begin()) return;
     try {
       await apiFetch(`/wallets/${id}/disable`, { method: 'POST', body: '{}' });
       toast.success('Wallet link disabled');
       setDisableId(null);
       await load();
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(publicError(err));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function handleCreateEoaSigner(e: React.FormEvent) {
     e.preventDefault();
     if (!workspaceId) return;
-    setBusy(true);
+    if (!begin()) return;
     try {
       const res = await apiFetch('/signers/eoa', {
         method: 'POST',
@@ -173,16 +180,16 @@ export default function WalletsPage() {
       toast.success('EOA signer challenge created — sign locally without sharing private keys');
       await load();
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(publicError(err));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function handleVerifyEoaSigner(e: React.FormEvent) {
     e.preventDefault();
     if (!eoaChallenge) return;
-    setBusy(true);
+    if (!begin()) return;
     try {
       await apiFetch(`/signers/${eoaChallenge.signerId}/verify-eoa`, {
         method: 'POST',
@@ -196,22 +203,22 @@ export default function WalletsPage() {
       setEoaOpen(false);
       await load();
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(publicError(err));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function handleRevokeSigner(signerId: string) {
-    setBusy(true);
+    if (!begin()) return;
     try {
       await apiFetch(`/signers/${signerId}/revoke`, { method: 'POST', body: '{}' });
       toast.success('Signer revoked');
       await load();
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(publicError(err));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -276,11 +283,12 @@ export default function WalletsPage() {
                 <div className="space-y-3">
                   <Label className="text-xs">Challenge Message</Label>
                   <pre className="rounded bg-muted p-2.5 text-[11px] font-mono whitespace-pre-wrap">{pendingChallenge.message}</pre>
+                  <p className="text-xs text-muted-foreground">Sign with {newAddress}.</p>
                   <DialogFooter>
-                    <Button variant="outline" onClick={() => setPendingChallenge(null)}>Back</Button>
-                    <Button onClick={handleVerifyBrowser} disabled={busy}>
+                    <Button variant="outline" disabled={busy} onClick={() => setPendingChallenge(null)}>Back</Button>
+                    <Button onClick={handleVerifyBrowser} disabled={busy || address?.toLowerCase() !== newAddress.trim().toLowerCase()}>
                       <ShieldCheck className="h-4 w-4 mr-1.5" />
-                      Sign &amp; Verify with Connected Wallet
+                      {signatureStage || 'Sign & verify with connected wallet'}
                     </Button>
                   </DialogFooter>
                 </div>
