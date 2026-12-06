@@ -36,6 +36,7 @@ export default function ConnectionsPage() {
   const [bearerToken, setBearerToken] = useState('');
   const [revokeId, setRevokeId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [testPaths, setTestPaths] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,9 +86,10 @@ export default function ConnectionsPage() {
     }
   }
 
-  async function handleTest(id: string) {
+  async function handleTest(id: string, fallbackPath = '/') {
+    const path = (testPaths[id] ?? fallbackPath).trim() || '/';
     try {
-      const res = await apiFetch(`/connections/${id}/test`, { method: 'POST', body: JSON.stringify({ path: '/' }) });
+      const res = await apiFetch(`/connections/${id}/test`, { method: 'POST', body: JSON.stringify({ path }) });
       toast.success(`HTTP ${res.status} at ${res.observedAt}`);
     } catch (err: any) {
       toast.error(err.message);
@@ -182,19 +184,30 @@ export default function ConnectionsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {connections.map((c) => (
+                  {connections.map((c) => {
+                    const defaultPath = c.origin.includes('writarc.0xvishal.xyz') ? '/demo/invoices.json' : '/';
+                    return (
                     <TableRow key={c.id}>
                       <TableCell className="font-medium">{c.name}</TableCell>
                       <TableCell className="font-mono text-xs">{c.origin}</TableCell>
                       <TableCell><Badge variant="outline">{c.authType}</Badge></TableCell>
                       <TableCell className="text-right space-x-1">
-                        <Button size="xs" variant="outline" onClick={() => handleTest(c.id)}>Test GET /</Button>
+                        <div className="inline-flex items-center gap-1">
+                          <Input
+                            aria-label={`Test path for ${c.name}`}
+                            value={testPaths[c.id] ?? defaultPath}
+                            onChange={(e) => setTestPaths((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                            className="h-7 w-40 font-mono text-xs"
+                          />
+                          <Button size="xs" variant="outline" onClick={() => handleTest(c.id, defaultPath)}>Test GET</Button>
+                        </div>
                         <Button size="xs" variant="outline" onClick={() => setRevokeId(c.id)}>
                           <Trash2 className="h-3.5 w-3.5 mr-1" /> Revoke
                         </Button>
                       </TableCell>
                     </TableRow>
-                  ))}
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}
