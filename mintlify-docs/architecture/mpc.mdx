@@ -1,6 +1,6 @@
 ---
 title: "2-of-2 DKLs23 Threshold MPC"
-description: "How Writarc splits Proposer intent signing across two isolated DKLs23 participants without ever reconstructing a private key."
+description: "Split Proposer intent signing across two isolated DKLs23 nodes so neither party ever holds a complete private key."
 ---
 
 Writarc supports **2-of-2 DKLs23 threshold ECDSA** (`signerScheme: 'threshold-ecdsa-2of2'`) powered by `@writarc/mpc-participant` and `@silencelaboratories/dkls-wasm-ll-node@1.2.0`.
@@ -9,20 +9,35 @@ Writarc supports **2-of-2 DKLs23 threshold ECDSA** (`signerScheme: 'threshold-ec
 `@silencelaboratories/dkls-wasm-ll-node@1.2.0` is distributed under the Silence Laboratories Non-Commercial Use License (`docs/mpc/license-review.md`). Review licensing terms before commercial deployment.
 </Warning>
 
-## Security Properties
+## Architecture & Isolation
 
-- **No Single Point of Compromise:** Party 0 and Party 1 run in separate OS/container boundaries with independent `MPC_SHARE_SECRET` and `MPC_HMAC_SECRET` values.
-- **No Key Reconstruction:** Neither the Writarc API, PostgreSQL, nor either participant ever sees the full private key.
-- **Encrypted Share Storage:** Key shares are saved locally as `share-${partyId}-${keyId}.enc.json` (`0o600`), encrypted with AES-256-GCM + `scrypt` (`AAD: "${partyId}:${keyId}"`).
-- **Typed Context & Consent Guard:** `/sign/start` enforces `verifyTypedIntentContext` (checking EIP-712 `Intent` digest + expiry, or one-time `ceremonyProof` persisted in `used-ceremony-proofs.json`) and local `onSignConsent` allowlists (`MPC_MAX_AMOUNT`, `MPC_ALLOWED_RECIPIENTS`, `MPC_ALLOWED_POLICIES`, `MPC_ALLOWED_TOKENS`, `MPC_ALLOWED_VAULTS`).
+```mermaid
+sequenceDiagram
+  participant Agent as Proposer Agent (Connector)
+  participant P0 as MPC Party 0 (Share 0)
+  participant P1 as MPC Party 1 (Share 1)
+  participant Vault as WorkflowVault (Base Sepolia)
 
-## Ceremony & Signing Lifecycle
+  Agent->>P0: /sign/start (EIP-712 Intent + x-mpc-hmac)
+  Agent->>P1: /sign/start (EIP-712 Intent + x-mpc-hmac)
+  Note over P0,P1: Both verify EIP-712 digest, expiry & local consent allowlists
+  Agent->>P0: Rounds 2–4 & Combine
+  Agent->>P1: Rounds 2–4 & Combine
+  P0-->>Agent: Threshold Signature (M)
+  Note over Vault: Recovers signer M without key reconstruction
+```
 
-1. **Register Ceremony (`POST /v1/signers/ceremonies`):** Creates a `KeyCeremony` in `/agents/[id]?tab=mpc`.
-2. **Distributed Keygen (`writarc-mpc keygen`):** Executes 4 DKG rounds (`/dkg/start`, `/round2`, `/round3`, `/round4`, `/finish`) between `peer0` and `peer1`, deriving the shared threshold Ethereum address `M`.
-3. **Challenge Proof (`writarc-mpc sign-challenge`):** Both parties jointly sign a one-time ceremony proof message, and the owner confirms via `POST /v1/signers/ceremonies/:id/confirm`.
-4. **Runtime Signing (`ThresholdECDSASigner`):** When a `PROPOSER` agent claims `SIGN_INTENT`, `@writarc/signers` runs `/sign/start` → `/round2` → `/round3` → `/round4` → `/sign/combine` (with `x-mpc-hmac` HMAC-SHA256 authentication on every request) and verifies `recoverTypedDataAddress === M`.
+- **No Key Reconstruction:** Neither Party 0, Party 1, the Writarc API, nor PostgreSQL ever sees the full private key.
+- **Encrypted Share Storage:** Each participant stores its share in `share-${partyId}-${keyId}.enc.json` (`0o600`), encrypted with AES-256-GCM + `scrypt` (`AAD: "${partyId}:${keyId}"`).
+- **Typed Context & Consent Allowlists:** Participants verify `verifyTypedIntentContext` (EIP-712 digest + expiry) and local `onSignConsent` policies (`MPC_MAX_AMOUNT`, `MPC_ALLOWED_RECIPIENTS`, `MPC_ALLOWED_POLICIES`, `MPC_ALLOWED_TOKENS`, `MPC_ALLOWED_VAULTS`).
+
+## Setting Up 2-of-2 MPC in the UI (`/agents/[id]?tab=mpc`)
+
+1. Open your `PROPOSER` agent in **Resources → Agents → [Agent]** and select the **2-of-2 MPC** tab.
+2. **Register Participants:** Enter your Party 0 and Party 1 URLs and click **Register Participants** to create a ceremony.
+3. **Run Distributed Keygen (`writarc-mpc keygen`):** Copy the generated command and run it locally against your two running `writarc-mpc serve` nodes to derive the shared threshold address `M`.
+4. **Record & Sign Challenge:** Submit the threshold address `M` in the UI, run the copied `writarc-mpc sign-challenge` command, and click **Confirm** to verify and attach the MPC signer to the agent.
 
 <Note>
-In `threshold-ecdsa-2of2` mode, `M` (`intentAddress`) signs the off-chain EIP-712 `Intent`, while a separate EOA `P_native` (`nativeAddress`) submits `GuardController.executeWithTimeLock` on Bloxchain `BasicAccount`.
+In `threshold-ecdsa-2of2` mode, `M` (`intentAddress`) signs the off-chain EIP-712 `Intent`, while a separate standard EOA `P_native` (`nativeAddress`) submits `GuardController.executeWithTimeLock` on Bloxchain `BasicAccount`.
 </Note>

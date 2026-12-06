@@ -1,22 +1,22 @@
 ---
 title: "Two-Stage Approvals"
-description: "Review and sign APPLICATION (WorkflowVault) and NATIVE (Bloxchain review-before-settle) approvals."
+description: "Review and sign APPLICATION (WorkflowVault) and NATIVE (Bloxchain review-before-settle) approvals in the UI."
 ---
 
-Protected payments require explicit human authorization from the designated **Human Approver (`H`)** in **Governance → Approvals** (`/approvals` and `/approvals/[id]`).
+Protected payments pause for explicit human authorization from the designated **Human Approver (`H`)** under **Governance → Approvals** (`/approvals` and `/approvals/[id]`).
 
 ## Two-Stage Approval Flow
 
 1. **Stage 1 — `APPLICATION` Approval:**
-   - Triggered after `Proposer` signs `Intent` and `Risk Reviewer` signs `RiskApproval` (`allowed: true`).
-   - `H` reviews the recipient, amount, token, `intentHash`, and `RiskReview` rationale in `/approvals/[id]`.
-   - Signing calls `POST /v1/approvals/:id/prepare-signature` → `signTypedDataAsync` (EIP-712 `HumanApproval` for `WorkflowVault`) → `POST /v1/approvals/:id/signature`.
+   - Created after the `PROPOSER` signs `Intent` and the `RISK_REVIEWER` signs `RiskApproval` (`approve`).
+   - Open the pending item in `/approvals/[id]` to inspect the workflow, action ID, recipient, amount, token contract, `intentHash`, and the Risk Reviewer's rationale.
+   - Click **Approve** and sign the EIP-712 `HumanApproval` typed data with your `H` wallet.
 2. **Stage 2 — `NATIVE` Approval (`review-before-settle`):**
-   - After `P_native` submits `GuardController.executeWithTimeLock(vault, settle, ...)`, Writarc creates a `NATIVE` approval.
-   - `H` signs the Bloxchain `SIGN_META_APPROVE` EIP-712 `MetaTransaction` (`domain: { name: "Bloxchain", version: "1.1.0" }`).
-   - Backend Broadcaster (`B`) relays `approveTimeLockExecutionWithMetaTx`, executing `WorkflowVault.settle(...)` immediately on-chain.
+   - After `P_native` submits `GuardController.executeWithTimeLock`, a `NATIVE` approval appears in `/approvals`.
+   - Open `/approvals/[id]`, verify the operation details, and click **Approve** to sign the Bloxchain `SIGN_META_APPROVE` EIP-712 `MetaTransaction`.
+   - The backend Broadcaster (`B`) immediately relays `approveTimeLockExecutionWithMetaTx`, executing `WorkflowVault.settle(...)` on Base Sepolia.
 
 ## Safety Guards & Rejection
 
-- `/approvals/[id]` blocks signing if the connected wallet does not match `expectedSigner` (`H`), the network is not Base Sepolia (`84532`), or the deadline has expired.
-- Clicking **Reject** (`POST /v1/approvals/:id/decline`) marks the approval `DECLINED` and halts the action without broadcasting on-chain.
+- `/approvals/[id]` prevents signing if your connected wallet does not match `expectedSigner` (`H`), if your wallet is not on Base Sepolia (`84532`), or if the approval deadline has expired.
+- Clicking **Reject** marks the approval `DECLINED` and halts the action without broadcasting anything on-chain.

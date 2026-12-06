@@ -3,7 +3,7 @@ title: "Local Development & Environment"
 description: "Run the Writarc monorepo locally with PostgreSQL, NestJS API, Next.js Web, and Base Sepolia."
 ---
 
-Writarc is a pnpm + Turborepo-style TypeScript monorepo targeting **Node.js 22**, **PostgreSQL 18**, **Foundry**, and **Base Sepolia (`CHAIN_ID=84532`)**.
+Writarc is a pnpm TypeScript monorepo targeting **Node.js 22**, **PostgreSQL 18**, **Foundry**, and **Base Sepolia (`CHAIN_ID=84532`)**.
 
 ## Prerequisites
 
@@ -24,55 +24,18 @@ pnpm --filter @writarc/web dev
 
 ## API Environment Variables (`apps/api/src/env.ts`)
 
-All API environment variables are validated at startup via Zod (`getEnv()`).
-
-### Runtime, HTTP & CORS
-
 | Variable | Default | Notes |
 | :--- | :--- | :--- |
 | `NODE_ENV` | `development` | `development \| test \| production` |
-| `LOG_LEVEL` | `log` | `log \| error \| warn \| debug \| verbose` |
-| `API_HOST` | `127.0.0.1` | Bind host for NestJS API |
-| `API_PORT` | `4000` | Listen port for `/v1/*` |
-| `APP_ORIGIN` | `http://localhost:3000` | Primary SIWE & origin check |
-| `CORS_ORIGINS` | — | Comma-separated allowed browser origins |
-| `TRUST_PROXY` | `false` | Enable behind Caddy / reverse proxy |
-| `WEB_BASE_URL` | — | Public frontend URL for links |
-
-### Database & Chain
-
-| Variable | Default | Notes |
-| :--- | :--- | :--- |
+| `API_HOST` / `API_PORT` | `127.0.0.1` / `4000` | Backend listen host and port |
+| `APP_ORIGIN` / `CORS_ORIGINS` | `http://localhost:3000` | Primary SIWE origin & allowed CORS origins |
 | `DATABASE_URL` | — | PostgreSQL connection string |
 | `CHAIN_ID` | `84532` | Must equal `84532` (Base Sepolia) |
 | `ALCHEMY_RPC_URL` | — | Base Sepolia JSON-RPC endpoint |
 | `CHAIN_CONFIRMATIONS` | `3` | Confirmations required for tx/event finality |
-| `TEST_TOKEN_ADDRESS` | `0x693e2b15488998243ad64255cba0e1f58bd7786c` | Default ERC-20 (`TUSDC`) |
-| `RPC_DAILY_CU_BUDGET` | `800000` | RPC compute-unit budget guard |
-| `RPC_MAX_CONCURRENCY` | `2` | Max concurrent RPC calls |
-
-### Secrets, TTLs & Workers
-
-| Variable | Default | Notes |
-| :--- | :--- | :--- |
 | `SESSION_TOKEN_PEPPER` | — | >= 32 chars (placeholders rejected in prod) |
 | `PAYLOAD_ENCRYPTION_KEY` | — | 64 hex chars (all-zeros rejected in prod) |
 | `BROADCASTER_PRIVATE_KEY` | — | Or `BROADCASTER_KEY_FILE` for meta-tx relay |
-| `RUNS_POLL_INTERVAL_MS` | `1500` | Job queue poll interval |
-| `RUNS_WORKER_CONCURRENCY` | `4` | Concurrent run workers |
-| `EVENTS_POLL_INTERVAL_MS` | `10000` | Blockchain event trigger poll interval |
-| `EVENTS_BATCH_BLOCKS` | `10` | Max blocks per event poll batch |
-| `TASK_LEASE_TTL_SECONDS` | `60` | Agent task lease duration |
-| `AGENT_INVOKE_RATE_LIMIT_PER_MIN` | `60` | Per-agent invocation rate limit |
-
-### Gmail SMTP Outbox
-
-| Variable | Default | Notes |
-| :--- | :--- | :--- |
-| `GMAIL_ENABLED` | `false` | Set `true` to send real emails via Gmail SMTP |
-| `GMAIL_USER` | — | Gmail sender account |
-| `GMAIL_APP_PASSWORD` | — | Gmail App Password |
-| `GMAIL_FROM` | — | Display `From` header |
-| `GMAIL_CODE_PEPPER` | `gwc-local-email-pepper` | >= 16 chars (dev default rejected in prod) |
-| `OUTBOX_POLL_INTERVAL_MS` | `5000` | Outbox worker interval |
-| `OUTBOX_MAX_ATTEMPTS` | `5` | Max SMTP retry attempts |
+| `RUNS_POLL_INTERVAL_MS` / `RUNS_WORKER_CONCURRENCY` | `1500` / `4` | Execution worker cadence and concurrency |
+| `EVENTS_POLL_INTERVAL_MS` / `EVENTS_BATCH_BLOCKS` | `10000` / `10` | Blockchain event trigger polling |
+| `GMAIL_ENABLED` | `false` | Set `true` with `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `GMAIL_FROM`, `GMAIL_CODE_PEPPER` |

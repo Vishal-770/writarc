@@ -1,21 +1,21 @@
 ---
 title: "Workspace Settings & Email Notifications"
-description: "Manage workspace members, theme preferences, Gmail SMTP transport, and verified email recipients."
+description: "Manage workspace members, theme preferences, Gmail SMTP transport, and verified email recipients in the UI."
 ---
 
-Configure workspace governance membership and notification delivery under **Preferences → Settings** (`/settings` and `/settings/email`).
+Configure workspace membership and notification delivery under **Preferences → Settings** (`/settings` and `/settings/email`).
 
 ## Workspace & Members (`/settings`)
 
-- **Create Workspace (`POST /v1/workspaces`):** Spin up additional isolated workspaces.
-- **Invite Approver (`POST /v1/workspaces/:id/members`):** `OWNER`s can invite an `APPROVER` by EVM wallet address.
+- **Create Workspace:** Spin up additional isolated workspaces.
+- **Invite Approver:** Workspace Owners can invite an `APPROVER` by EVM wallet address.
 - **Appearance:** Switch between Light, Dark, and System themes.
 
 ## Email Notifications (`/settings/email`)
 
-Used by `notify.email` workflow nodes via `NotificationsService` and the `Outbox` table.
+Used by `notify.email` workflow nodes to deliver alerts to verified workspace recipients:
 
-- **Transport Status:** Displays `GMAIL_ENABLED`, `CONFIGURED`, `AUTH_MODE`, and `SENDER`.
-- **Add / Re-verify Recipient (`POST /v1/settings/email`):** Sends a 6-digit OTP verification code (or shows a local dev preview code when `GMAIL_ENABLED=false`).
-- **Verify Recipient (`POST /v1/settings/email/verify`):** Confirms the 6-digit OTP so the recipient can receive `notify.email` alerts.
-- **Send Test Email (`POST /v1/settings/email/test`):** Sends a test email and records an `Outbox` entry.
+- **Transport Status:** Displays whether Gmail SMTP is enabled, configured, and its sender address.
+- **Add / Re-verify Recipient:** Enter an email address to send a 6-digit OTP verification code (when Gmail SMTP is disabled locally, the UI displays a dev preview code).
+- **Verify Recipient:** Confirm the 6-digit OTP so the recipient can receive `notify.email` alerts.
+- **Send Test Email:** Verify end-to-end delivery and inspect the **Notification Outbox** table.

@@ -10,10 +10,10 @@ writarc-connector runner --profile <slug> [--poll-ms 3000]
 ```
 
 On each tick (`WRITARC_POLL_INTERVAL_MS`, default `3000` ms, min `500` ms), the runner:
-1. Sends `POST /v1/agent/heartbeat` (`{ runner: true }`).
-2. Fetches `GET /v1/agent/tasks`.
+1. Sends a heartbeat so the agent shows `ONLINE` in **Resources → Agents**.
+2. Fetches pending tasks assigned to this agent.
 3. Claims and executes `EXECUTE_AGENT_TASK`, `PROPOSE_ACTION`, `CONNECTION_TEST`, `SIGN_INTENT`, `CREATE_NATIVE_REQUEST`, and `AUTHORIZE_INVOCATION`.
-4. Note: `EVALUATE_RISK` requires an explicit `riskDecision` (`--headless` runner throws `RISK_DECISION_REQUIRED`; auto-approval is disabled).
+4. Note: `EVALUATE_RISK` requires an explicit `riskDecision` (headless auto-approval is disabled and throws `RISK_DECISION_REQUIRED`).
 
 ## Reasoning Isolation Boundary
 

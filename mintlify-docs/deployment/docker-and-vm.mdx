@@ -1,6 +1,6 @@
 ---
 title: "Docker, AWS EC2 & GCP Deployment"
-description: "Run Writarc API and MPC participant containers using GHCR images, Docker Compose, Terraform (AWS), or GCP."
+description: "Run Writarc backend and MPC participant containers using GHCR images, Docker Compose, Terraform (AWS), or GCP."
 ---
 
 Writarc publishes production Docker images via `.github/workflows/docker-ghcr.yml`:
@@ -9,7 +9,7 @@ Writarc publishes production Docker images via `.github/workflows/docker-ghcr.ym
 
 ## Docker Compose (`deploy/docker/docker-compose.yml`)
 
-Runs `postgres:18` (`pg_data`), one-shot `migrate`, `api` (serving `/v1/*` + embedded `RunsService`, `EventsService`, `NotificationsService`), and `caddy:2-alpine` (`80`/`443` reverse proxy to `api:4000`).
+Runs `postgres:18` (`pg_data`), one-shot `migrate`, `api` (with embedded run, event, and notification workers), and `caddy:2-alpine` (`80`/`443` reverse proxy to `api:4000`).
 
 ## AWS EC2 (`deploy/aws/main.tf`)
 

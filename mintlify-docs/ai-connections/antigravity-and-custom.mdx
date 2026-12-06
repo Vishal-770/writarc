@@ -1,11 +1,11 @@
 ---
 title: "Antigravity & Custom Agents"
-description: "Connect Google Antigravity via mcp_config.json or build custom TypeScript and Python polling runners."
+description: "Connect Google Antigravity via mcp_config.json or build custom TypeScript and Python runners."
 ---
 
 ## Connecting Antigravity (`provider: "ANTIGRAVITY"`)
 
-Add Writarc to your Antigravity `mcp_config.json`:
+Open `/agents/[id]?tab=mcp` in Writarc to copy your profile snippet, or add it directly to Antigravity's `mcp_config.json`:
 
 ```json
 {
@@ -20,7 +20,7 @@ Add Writarc to your Antigravity `mcp_config.json`:
 
 ## Custom TypeScript Runner (`@writarc/agent-sdk`)
 
-See `examples/custom-agent-runner.ts` for a complete custom runner:
+See `examples/custom-agent-runner.ts` for a complete custom runner using `GovernanceClient`:
 
 ```ts
 import { GovernanceClient } from '@writarc/agent-sdk';
@@ -45,4 +45,4 @@ for (const task of tasks) {
 
 ## Custom Python Runner (`examples/custom-agent-runner.py`)
 
-Any language can poll `/v1/agent/heartbeat`, `/v1/agent/tasks`, `/v1/tasks/:id/claim`, `/v1/tasks/:id/complete`, and `/v1/activations/:id/agent-invoke` using `Authorization: Bearer $WRITARC_AGENT_TOKEN`.
+For Python-based agents, `examples/custom-agent-runner.py` demonstrates authenticating with `WRITARC_AGENT_TOKEN`, sending heartbeats, claiming `EXECUTE_AGENT_TASK` and `PROPOSE_ACTION` tasks, and triggering `trigger.agent` activations.

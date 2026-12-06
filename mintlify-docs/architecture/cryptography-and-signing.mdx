@@ -1,0 +1,32 @@
+---
+title: "Cryptography & Signing"
+description: "EIP-712 typed data domains, 2-of-2 DKLs23 threshold ECDSA, Ed25519 agent pairing, and AES-256-GCM local keystores."
+---
+
+Every state-changing operation in Writarc — from user sign-in to agent pairing to on-chain settlement — is bound by explicit cryptographic proofs.
+
+## 1. User Authentication (SIWE)
+
+Operators sign in at `/login` using **Sign-In with Ethereum (SIWE)** on **Base Sepolia (`84532`)**:
+- The server issues a time-bound, single-use challenge bound to the application origin, chain ID, and nonce.
+- Your wallet signs the challenge (`recoverMessageAddress` verification), establishing an `HttpOnly` session cookie paired with a double-submit CSRF token (`x-csrf-token`).
+
+## 2. Agent Proof-of-Possession Pairing
+
+Agents never receive API credentials from a pairing code alone:
+- **Walletless Mode (default):** `@writarc/agent-connector` generates a local **Ed25519** keypair, signs the server's pairing challenge, and exchanges it only after the workspace Owner confirms the pairing in `/agents`.
+- **EOA Mode (`--with-wallet`):** Signs an **EIP-712 `AgentPairing`** typed-data challenge (`domain: { name: "GovernedAgentConnector", version: "1", chainId: 84532 }`) proving possession of the local EVM key.
+
+## 3. Local Keystore Encryption
+
+All connector secrets (`privateKey`, `installationPrivateKey`, `apiToken`) are stored locally under `$XDG_CONFIG_HOME/writarc/secrets/<profile>.enc.json` encrypted with **AES-256-GCM** and **scrypt** key derivation (`AAD: "writarc-connector:<profile>:v1"`).
+
+## 4. Settlement EIP-712 Typed Data (`WorkflowVault` & `Bloxchain`)
+
+Every `chain.protectedPayment` settlement verifies two EIP-712 domains:
+- **`GovernedWorkflowVault` (`version: "1"`, `verifyingContract: vaultAddress`):**
+  - `Intent(policyHash, runId, actionIndex, account, token, recipient, amount, deadline)` — signed by Proposer (`P_intent` or 2-of-2 MPC `M`).
+  - `RiskApproval(intentHash, allowed, deadline, evidenceHash)` — signed by independent Risk Reviewer (`R`).
+  - `HumanApproval(intentHash, deadline)` — signed by Human Approver (`H`).
+- **`Bloxchain` (`version: "1.1.0"`, `verifyingContract: basicAccountAddress`):**
+  - `SIGN_META_APPROVE` `MetaTransaction` — signed by Human Approver (`H`) and relayed by Broadcaster (`B`).

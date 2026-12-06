@@ -1,33 +1,36 @@
 ---
-title: "Wallets & Signers"
-description: "Link human governance wallets and register Local EOA or 2-of-2 DKLs23 MPC agent signers."
+title: "Wallets & Signers Configuration"
+description: "Configure human governance wallets, Local EOA signers, and 2-of-2 DKLs23 MPC signers in the Workspace UI."
 ---
 
-Writarc manages human wallets and agent signing profiles under **Resources → Wallets & Signers** (`/wallets`).
+All human wallets and agent signing keys are managed under **Resources → Wallets & Signers** (`/wallets`).
 
-## Linked Human Wallets (`WalletLink`)
+## 1. Linking Human Governance Wallets
 
 Human wallets represent governance identities (`OWNER`, `HUMAN_APPROVER`, `RECOVERY`, `PROPOSER_NATIVE`, `PROPOSER_INTENT`, `RISK_REVIEWER`, `MPC_SIGNER`).
 
-1. Click **Link Wallet** (`POST /v1/wallets/challenge`), enter the address, label, and purpose.
-2. Sign the verification message in-browser with wagmi (`POST /v1/wallets/:id/verify`).
-3. You can check impact (`GET /v1/wallets/:id/affected-policies`) or disable a linked wallet (`POST /v1/wallets/:id/disable`).
+1. Go to **Resources → Wallets & Signers** (`/wallets`) and click **Link Wallet**.
+2. Enter the **Wallet Address**, a **Label**, and select its **Purpose**.
+3. Click **Verify** and sign the verification message in your connected browser wallet (RainbowKit / MetaMask).
+4. Once verified, the wallet appears as selectable in Workflow Studio's Financial Governance header. You can check **Affected Policies** or **Disable** a wallet at any time from the table.
 
-## Local EOA Signers (`eoa`)
+## 2. Registering a Local EOA Signer (`eoa`)
 
-Used when an agent signs EIP-712 intents and/or Bloxchain native requests with a local AES-256-GCM encrypted EOA key:
+Use a Local EOA Signer when an agent (`PROPOSER` or `RISK_REVIEWER`) signs EIP-712 intents locally using an AES-256-GCM encrypted key:
 
-1. Generate a local key with `@writarc/agent-connector`:
+1. Generate an encrypted key locally with `@writarc/agent-connector`:
    ```bash
    writarc-connector eoa-create --profile my-proposer
    ```
-2. In `/wallets`, click **Register EOA Signer** (`POST /v1/signers/eoa`), supplying the `intentAddress` (and optional separate `nativeAddress`).
-3. Sign the returned challenge locally:
+   Copy the printed public `address`.
+2. In `/wallets`, click **Register EOA Signer** and enter the `intentAddress` (and an optional separate `nativeAddress`).
+3. Copy the verification challenge shown in the UI and sign it locally:
    ```bash
    writarc-connector sign-proof --profile my-proposer --message "<challenge>"
    ```
-4. Submit the signature to `POST /v1/signers/:id/verify-eoa`, then attach the verified signer to an agent via **Assign Signer** (`POST /v1/agents/:id/assign-signer`).
+4. Paste the signature into the UI to mark the signer `VERIFIED`.
+5. Open **Resources → Agents → [Agent]** (`/agents/[id]`) and use **Assign Signer** to attach the verified signer to your agent.
 
-## 2-of-2 DKLs23 MPC Signers (`threshold-ecdsa-2of2`)
+## 3. 2-of-2 DKLs23 MPC Signers (`threshold-ecdsa-2of2`)
 
-Threshold signers split the Proposer `intentAddress` (`M`) across two isolated `@writarc/mpc-participant` nodes (`party-0` and `party-1`). They are provisioned in `/agents/[id]?tab=mpc` and displayed in `/wallets` with their threshold address `M`, `keyEpoch`, and status.
+2-of-2 MPC signers are provisioned from the **2-of-2 MPC** tab of a `PROPOSER` agent (`/agents/[id]?tab=mpc`) and appear in `/wallets` with their threshold address `M`, `keyEpoch`, and verification status.

@@ -1,6 +1,6 @@
 ---
 title: "Bloxchain Accounts (BasicAccount)"
-description: "Deploy and inspect BasicAccount smart accounts cloned from BasicFactory on Base Sepolia."
+description: "Deploy and inspect BasicAccount smart accounts in the Workspace UI on Base Sepolia."
 ---
 
 Every `FINANCIAL_V1` workflow executes its protected settlements through an official Bloxchain **`BasicAccount`** deployed from `BasicFactory` (`0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8`) on Base Sepolia (`84532`).
@@ -9,20 +9,18 @@ Every `FINANCIAL_V1` workflow executes its protected settlements through an offi
 Ordinary workflows (without `chain.protectedPayment`) do **not** require a `BasicAccount`.
 </Note>
 
-## Deploying a BasicAccount (`/accounts`)
+## Deploying a BasicAccount in the UI
 
 1. Navigate to **Governance → Accounts** (`/accounts`).
 2. Click **Deploy BasicAccount**.
-3. Your connected SIWE wallet becomes the **Owner (`O`)**, and you provide a distinct **Recovery (`X`)** address.
-4. Switch your wallet to Base Sepolia (`84532`) and confirm the transaction:
-   - `POST /v1/accounts/prepare` builds the `BasicFactory.cloneBlox` transaction.
-   - Your browser wallet signs and broadcasts it (`sendTransactionAsync`).
-   - `POST /v1/accounts/reconcile` verifies `isClone` on-chain and records the account (with `BroadcastRecovery` if the browser confirmation is interrupted).
+3. Your connected SIWE wallet becomes the **Owner (`O`)**. Enter a distinct **Recovery (`X`)** wallet address.
+4. Click **Deploy** — your wallet will prompt you to switch to **Base Sepolia (`84532`)** if needed, then sign and broadcast the `BasicFactory.cloneBlox` transaction.
+5. Wait for on-chain confirmation; Writarc verifies `isClone` and adds the account to your workspace. (If your browser disconnects before confirmation finishes, use **Broadcast Recovery** in the dialog to re-reconcile the transaction hash.)
 
 ## Inspecting an Account (`/accounts/[id]`)
 
-Opening `/accounts/[id]` calls `GET /v1/accounts/:id/config`, performing a live on-chain read via `GuardController`:
-- **Balances:** Native ETH and `TestToken` (`TUSDC`, `0x693e2b15488998243ad64255cba0e1f58bd7786c`).
+Click **Inspect** on any account to view live on-chain state read directly from `GuardController`:
+- **Balances:** Native ETH and `TestToken` (`TUSDC`).
 - **Governance Roots:** `Owner`, `Broadcaster`, `Recovery`, and `timeLockPeriodSec`.
-- **Native Bloxchain Roles Tab:** Shows every `roleName` / `roleHash` and authorized wallet addresses.
-- **WorkflowVault Deployments Tab:** Lists every `WorkflowVault` targeting this `BasicAccount` with **Manage** links to `/deployments/[id]`.
+- **Native Bloxchain Roles Tab:** Lists every `roleName` / `roleHash` and its authorized wallet addresses.
+- **WorkflowVault Deployments Tab:** Lists all `WorkflowVault` deployments targeting this `BasicAccount` with **Manage** links.

@@ -1,13 +1,13 @@
 ---
-title: "Vercel Frontend & API Proxy"
-description: "Deploy apps/web on Vercel with same-origin /api/v1/* proxying to preserve HttpOnly session cookies."
+title: "Vercel Frontend & Same-Origin Proxy"
+description: "Deploy apps/web on Vercel with same-origin proxying to preserve HttpOnly session cookies."
 ---
 
 The Next.js 15 frontend (`apps/web`) deploys on **Vercel** (`apps/web/vercel.json`) with Root Directory set to `apps/web`.
 
-## Same-Origin API Proxy (`/api/v1/[...path]`)
+## Same-Origin Proxy
 
-`apps/web/src/app/api/v1/[...path]/route.ts` forwards `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` requests server-side to `API_INTERNAL_ORIGIN` (`<backend>/v1/...`), forwarding cookies, `x-csrf-token`, `x-forwarded-host`, `x-forwarded-proto`, and `Set-Cookie`. This keeps `HttpOnly` `gwc_session` cookies strictly first-party.
+The frontend proxies browser API requests server-side to `API_INTERNAL_ORIGIN`, forwarding cookies, `x-csrf-token`, and `Set-Cookie` headers so `HttpOnly` session cookies remain strictly first-party.
 
 ## Required Environment Variables
 

@@ -27,16 +27,17 @@
               "architecture/overview",
               "architecture/execution-engine",
               "architecture/compiler-and-policy-ir",
+              "architecture/cryptography-and-signing",
               "architecture/mpc",
               "architecture/bloxchain",
-              "architecture/security-model",
-              "architecture/database-schema"
+              "architecture/security-model"
             ]
           },
           {
             "group": "Governance",
             "pages": [
               "governance/overview",
+              "governance/role-matrix",
               "governance/accounts",
               "governance/wallets-and-signers",
               "governance/deployments-and-vaults",
@@ -110,11 +111,10 @@
             ]
           },
           {
-            "group": "Deployment & API",
+            "group": "Deployment",
             "pages": [
               "deployment/docker-and-vm",
-              "deployment/vercel-frontend",
-              "api-reference/overview"
+              "deployment/vercel-frontend"
             ]
           }
         ]

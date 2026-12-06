@@ -1,25 +1,24 @@
 ---
 title: "Audit Trail & Provenance"
-description: "Complete cryptographic and operational provenance across runs, intents, risk reviews, MPC sessions, approvals, and Base Sepolia receipts."
+description: "Inspect cryptographic provenance across node attempts, agent task leases, intents, risk reviews, MPC sessions, approvals, and Base Sepolia receipts."
 ---
 
-Every execution in Writarc produces a tamper-evident, inspectable trail linking off-chain AI reasoning to on-chain Base Sepolia transaction receipts.
+Every execution in Writarc produces a complete, verifiable audit trail visible in **Workspace → Executions → [Run]** (`/runs/[id]`).
 
-## Execution & Governance Records
+## Execution & Governance Trail
 
-Inspect any run at `/runs/[id]` (`GET /v1/runs/:id`):
-
-- **Node Attempts (`NodeAttempt`):** Records `attemptNo`, `fence`, `inputHash`, `outputHash`, `inputData`, `outputData`, and status for every node execution.
-- **Agent Tasks (`AgentTask`):** Tracks `kind`, `status`, lease `generation`, `attemptToken`, `inputHash`, and `failureCode`.
-- **Edge States (`EdgeState`):** Records `UNKNOWN`, `ACTIVE`, or `INACTIVE` for every DAG edge.
-- **Intents (`Intent`):** Stores `intentHash` and EIP-712 `typedFields` for every proposed settlement.
-- **Risk Reviews (`RiskReview`):** Records `decision` (`approve`/`deny`), `rationale`, and `recoveredAddress` (`R`).
-- **MPC Signing Sessions (`SigningSession`):** Tracks `attemptNo`, `keyEpoch`, and `deadline`.
-- **Approvals (`Approval`):** Stores `APPLICATION` and `NATIVE` EIP-712 digests and human signatures (`H`).
-- **Bloxchain Operations (`NativeOperation` & `TxAttempt`):** Tracks `nativeId`, `requestTx`, `txHash`, outer receipt status (`receiptStatus`), and inner execution status (`COMPLETED` / `FAILED`).
+- **Node Attempts:** Logs `attemptNo`, lease `fence`, `inputHash`, `outputHash`, and input/output payloads for every node.
+- **Agent Tasks:** Records task kind, status, lease `generation`, `attemptToken`, and `failureCode`.
+- **Edge States:** Shows `ACTIVE`, `INACTIVE`, or `UNKNOWN` state for every DAG edge.
+- **ActionRun Breakdown:** For every `chain.protectedPayment` node, inspect:
+  - **Intent:** `intentHash` and EIP-712 `typedFields`
+  - **Risk Review:** `decision` (`approve`/`deny`), `rationale`, and recovered signer address (`R`)
+  - **MPC Signing Sessions:** `attemptNo`, `keyEpoch`, and `deadline`
+  - **Approvals:** `APPLICATION` and `NATIVE` digests, deadlines, and human signatures (`H`)
+  - **Bloxchain Operations & Tx Receipts:** `nativeId`, `requestTx`, and `txAttempts` linking directly to Base Sepolia transaction receipts.
 
 ## Immutable Configuration Provenance
 
-- **`AgentProfile`:** Edits to advisory policy instructions create immutable, content-hashed (`configHash`) revisions.
-- **`ContractRevision`:** Importing a contract freezes its ABI alongside `observedCodeHash` and `observedBlock` on Base Sepolia.
-- **`NotificationOutbox`:** Deduplicates and logs every email delivery attempt.
+- **Agent Policy Instructions:** Editing instructions on `/agents/[id]` creates immutable, content-hashed (`configHash`) revisions.
+- **Contract Revisions:** Importing a contract on `/contracts` freezes its ABI alongside `observedCodeHash` and `observedBlock` on Base Sepolia.
+- **Notification Outbox:** `/settings/email` displays a deduplicated log of every email notification delivery attempt.

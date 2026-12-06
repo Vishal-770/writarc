@@ -11,7 +11,7 @@ General off-chain reasoning node (`in` → `out`, `onError: 'error-port'` allowe
 
 - **Config:** `{ agentId: string, instructions: string, outputSchema: Json, toolAllowlist?: string[], maxOutputBytes?: 256..65536 }`
 - **Task Dispatched (`EXECUTE_AGENT_TASK`):** Includes `nodeId`, `graphHash`, combined `AgentProfile` + node `instructions`, mapped input bindings, `outputSchema`, `toolAllowlist`, and `maxOutputBytes` (default `16384`).
-- **Validation:** `POST /v1/tasks/:id/complete` enforces `maxOutputBytes` (`OUTPUT_TOO_LARGE`) and validates `result` against `outputSchema` (`OUTPUT_SCHEMA_MISMATCH`).
+- **Validation:** Enforces `maxOutputBytes` (`OUTPUT_TOO_LARGE`) and validates the agent's JSON result against `outputSchema` (`OUTPUT_SCHEMA_MISMATCH`).
 
 ## `agent.propose`
 
@@ -19,8 +19,8 @@ Proposes a bounded payment amount for a downstream `chain.protectedPayment` node
 
 - **Config:** `{ agentId: string, instructions: string, maxAmountBaseUnits: '^[1-9][0-9]*$', recipient?: address, linkedPaymentNodeId?: string }`
 - **Task Dispatched (`PROPOSE_ACTION`):** Requires output matching `{ amountBaseUnits: '^[1-9][0-9]*$', reason: string (1..1000) }`.
-- **Enforcement:** The API verifies `0 < amountBaseUnits <= maxAmountBaseUnits` (`PROPOSAL_CAP_EXCEEDED`), and the compiler verifies `linkedPaymentNodeId` is a downstream `chain.protectedPayment` node.
+- **Enforcement:** Verifies `0 < amountBaseUnits <= maxAmountBaseUnits` (`PROPOSAL_CAP_EXCEEDED`), and the compiler verifies `linkedPaymentNodeId` is a downstream `chain.protectedPayment` node.
 
 <Note>
-If an agent fails to claim and complete a task before `now + (settings.timeoutMs ?? 120_000)`, `sweepExpiredAgentTasks()` marks the task `FAILED` with `TASK_TIMEOUT`.
+If an agent fails to claim and complete a task before `now + (settings.timeoutMs ?? 120_000)`, the task expires and fails with `TASK_TIMEOUT`.
 </Note>

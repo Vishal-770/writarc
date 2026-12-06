@@ -1,9 +1,9 @@
 ---
 title: "Executions, Retries & Cancellation"
-description: "Monitor live workflow runs, inspect node timelines, retry eligible failed nodes, and cancel active runs."
+description: "Monitor live workflow runs, inspect node timelines, retry eligible failed nodes, and cancel active runs in the UI."
 ---
 
-View all workspace runs at **Workspace → Executions** (`/runs`) and inspect individual runs at `/runs/[id]`.
+View all workspace runs under **Workspace → Executions** (`/runs`) and inspect individual runs at `/runs/[id]`.
 
 ## Execution Explorer (`/runs`)
 
@@ -11,13 +11,13 @@ Filter runs by workflow name, Run ID, trigger kind, or status (`QUEUED`, `RUNNIN
 
 ## Execution Details (`/runs/[id]`)
 
-`/runs/[id]` polls `GET /v1/runs/:id` every 2 seconds until terminal (or while any `nativeOperations` remain `SUBMITTED`) and displays:
+`/runs/[id]` automatically polls live run state until terminal (or while on-chain operations are confirming) and displays:
 
-- **Execution Graph & Node Timeline:** Topological DAG status and attempt history (`NodeAttempt`).
+- **Execution Graph & Node Timeline:** Topological DAG status and attempt history.
 - **Agent Tasks & Edge States:** Task lease generations, failure codes, and `ACTIVE` / `INACTIVE` / `UNKNOWN` edge states.
-- **ActionRun Breakdown:** `Intent`, `RiskReview`, MPC `SigningSession`, `Approval` links (`/approvals/[id]`), and Bloxchain `TxAttempt` receipts.
+- **ActionRun Breakdown:** `Intent`, `RiskReview`, MPC `SigningSession`, direct `Review & Sign` links to `/approvals/[id]`, and Base Sepolia transaction receipts.
 
 ## Manual Retry & Cancellation
 
-- **Retry Failed Node (`POST /v1/runs/:id/retry`):** Available for `FAILED` non-protected nodes. Protected payment nodes (`chain.protectedPayment`) cannot be retried (`PROTECTED_RETRY_FORBIDDEN`).
-- **Cancel Run (`POST /v1/runs/:id/cancel`):** Cancels `QUEUED`, `RUNNING`, `WAITING`, or `ACTIVE` runs (note: already-submitted on-chain transactions may still settle).
+- **Retry Failed Node:** Click **Retry `<nodeId>`** on `/runs/[id]` for eligible `FAILED` non-protected nodes. Protected payment nodes (`chain.protectedPayment`) cannot be retried (`PROTECTED_RETRY_FORBIDDEN`).
+- **Cancel Run:** Click **Cancel Run** for `QUEUED`, `RUNNING`, `WAITING`, or `ACTIVE` runs (already-submitted on-chain transactions may still settle).

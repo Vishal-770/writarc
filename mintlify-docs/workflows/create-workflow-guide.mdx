@@ -1,59 +1,57 @@
 ---
 title: "Create & Run a Workflow (A–Z Guide)"
-description: "Complete step-by-step walkthrough to design, configure, compile, publish, deploy, and execute a governed workflow."
+description: "Complete step-by-step UI & CLI walkthrough to design, configure, compile, publish, deploy, and execute a governed workflow."
 ---
 
 This guide walks through creating a **complete end-to-end governed workflow** — modeled after `examples/vendor-settlement-demo.json` (`Vendor Settlement Demo (Dev + Auditor)`) — from zero to on-chain settlement.
 
 ## Architecture of the Demo Workflow
 
-```
-trigger (trigger.agent)
-  └─▶ read_invoices (http.read)
-        └─▶ read_balance (chain.balance)
-              └─▶ agent_analysis (agent.task)
-                    └─▶ propose_a (agent.propose, max 60 TUSDC)
-                          └─▶ pay_a (chain.protectedPayment, Action A)
-                                └─▶ propose_b (agent.propose, max 40 TUSDC)
-                                      └─▶ pay_b (chain.protectedPayment, Action B)
-                                            └─▶ notify_report (notify.email)
+```mermaid
+flowchart LR
+  T["trigger (trigger.agent)"] --> H["read_invoices (http.read)"]
+  H --> B["read_balance (chain.balance)"]
+  B --> A["agent_analysis (agent.task)"]
+  A --> PA["propose_a (agent.propose)"]
+  PA --> PAYA["pay_a (chain.protectedPayment A)"]
+  PAYA --> PB["propose_b (agent.propose)"]
+  PB --> PAYB["pay_b (chain.protectedPayment B)"]
+  PAYB --> N["notify_report (notify.email)"]
 ```
 
 <Steps>
-  <Step title="Step 1: Prepare Workspace Resources">
-    1. **Link Wallets (`/wallets`):** Verify wallets for Owner (`O`), Human Approver (`H`), Recovery (`X`), Proposer (`P_intent` / `M` and `P_native`), and Risk Reviewer (`R`).
-    2. **Deploy a `BasicAccount` (`/accounts`):** Click **Deploy BasicAccount**, set Recovery (`X`), and confirm on Base Sepolia (`84532`).
+  <Step title="Step 1: Configure Wallets, Account & Agents in the UI">
+    1. **Link Wallets (`/wallets`):** Link and verify wallets for Owner (`O`), Human Approver (`H`), Recovery (`X`), Proposer (`P_intent` / `M` and `P_native`), and Risk Reviewer (`R`).
+    2. **Deploy a `BasicAccount` (`/accounts`):** Click **Deploy BasicAccount**, enter Recovery (`X`), and confirm the transaction in your wallet on Base Sepolia (`84532`).
     3. **Register & Pair Agents (`/agents`):**
-       - Register an `EXECUTE_AGENT_TASK` / `GENERAL` agent (e.g. `Codex Analyst`) and pair it (`writarc-connector pair --walletless`).
-       - Register a `PROPOSER` agent (EOA or 2-of-2 MPC) and assign its verified signer.
+       - Register a `GENERAL` / `TASK_EXECUTOR` analyst agent and pair it (`writarc-connector pair --walletless`).
+       - Register a `PROPOSER` agent (EOA or 2-of-2 MPC) and assign its verified signer in `/agents/[id]`.
        - Register a `RISK_REVIEWER` agent and assign its verified signer.
-    4. **Add an HTTPS Connection (`/connections`):** Register your invoice API origin (e.g. `https://...`) so `http.read` can fetch `/demo/invoices.json`.
+    4. **Add an HTTPS Connection (`/connections`):** Register your invoice API origin so `http.read` can fetch `/demo/invoices.json`.
   </Step>
-  <Step title="Step 2: Create the Workflow in Studio">
-    1. Go to **Workspace → Workflows** (`/workflows`), click **Create workflow**, choose `v3-blank` (or `v3-governed`), and open `/studio/[id]`.
-    2. Click **Financial Governance** in the toolbar to configure the `financial` header:
-       - Select your `BasicAccount`, `TestToken` (`0x693e2b15488998243ad64255cba0e1f58bd7786c`), `proposer`, `riskReviewer`, `humanApprover`, `broadcaster`, `signerScheme` (`eoa` or `threshold-ecdsa-2of2`), `globalCapBaseUnits` (e.g. `"100000000"` = 100 TUSDC), and `expiryUnix`.
+  <Step title="Step 2: Create the Workflow & Set Financial Governance">
+    1. Go to **Workspace → Workflows** (`/workflows`), click **Create workflow**, choose `v3-blank` (or `v3-governed`), and open **Workflow Studio** (`/studio/[id]`).
+    2. Click **Financial Governance** in the toolbar to configure the `financial` header: select your `BasicAccount`, `TestToken` (`0x693e2b15488998243ad64255cba0e1f58bd7786c`), `proposer`, `riskReviewer`, `humanApprover`, `broadcaster`, `signerScheme` (`eoa` or `threshold-ecdsa-2of2`), `globalCapBaseUnits` (`"100000000"` = 100 TUSDC), and `expiryUnix`.
   </Step>
-  <Step title="Step 3: Add & Connect the Nodes">
+  <Step title="Step 3: Add & Connect the 9 Nodes">
     1. **`trigger` (`trigger.agent`):** Add your paired agent ID to `allowedAgentIds` and define `inputSchema`.
     2. **`read_invoices` (`http.read`):** Select your HTTPS connection and set `path: "/demo/invoices.json"`.
     3. **`read_balance` (`chain.balance`):** Set `assetKind: "erc20"`, `tokenAddress`, `decimals: 6`, and bind `addressBinding` to your `BasicAccount` or `WorkflowVault` address.
     4. **`agent_analysis` (`agent.task`):** Select your analyst agent, write instructions, and set `outputSchema` requiring `{ summary, developerAmount, auditorAmount }`.
     5. **`propose_a` (`agent.propose`):** Select your Proposer agent, set `maxAmountBaseUnits: "60000000"`, and set `linkedPaymentNodeId: "pay_a"`.
-    6. **`pay_a` (`chain.protectedPayment`):** Set `actionId: "A"`, `recipient`, `maxAmountBaseUnits: "60000000"`, and bind `amountBinding` to `ref` → `propose_a.out.amountBaseUnits`.
+    6. **`pay_a` (`chain.protectedPayment`):** Set `actionId: "A"`, `recipient`, `maxAmountBaseUnits: "60000000"`, and bind `amountBinding` to `propose_a.out.amountBaseUnits`.
     7. **`propose_b` (`agent.propose`) → `pay_b` (`chain.protectedPayment`):** Repeat for Action `"B"` (`maxAmountBaseUnits: "40000000"`).
     8. **`notify_report` (`notify.email`):** Bind `messageBinding` to `agent_analysis.out.summary`.
   </Step>
   <Step title="Step 4: Save, Compile, Publish & Activate">
     1. Click **Save draft** (`Ctrl/Cmd+S`).
-    2. Click **Compile** (`POST /v1/workflows/:id/compile`) and verify there are zero diagnostics errors. Inspect `policyHash` and `graphHash` in the Compile tab.
-    3. Click **Publish** (`POST /v1/workflows/:id/publish`) to freeze an immutable `Version`.
-    4. Click **Activate** (`POST /v1/activations`).
+    2. Click **Compile** and confirm zero diagnostic errors; inspect `policyHash` and `graphHash` in the Compile tab.
+    3. Click **Publish** to freeze an immutable `Version`, then click **Activate**.
   </Step>
   <Step title="Step 5: Deploy, Configure & Fund WorkflowVault">
-    1. Go to **Governance → Deployments** (`/deployments`) and open the deployment for your `Version`.
-    2. Click **Deploy WorkflowVault** (`prepare` → sign tx → `reconcile`).
-    3. Click **Configure Bloxchain Roles & Verify** (`config/prepare` → sign `GuardConfigBatch` & `RoleConfigBatch` meta-txs → `config/submit` → `relay-confirm` → `verify`).
+    1. Open **Governance → Deployments** (`/deployments`) and select the deployment for your published version.
+    2. Click **Deploy WorkflowVault** and confirm in your Owner (`O`) wallet.
+    3. Click **Configure Bloxchain Roles & Verify** and sign the 0-gas `GuardConfigBatch` & `RoleConfigBatch` meta-transactions.
     4. Click **Fund Vault** to transfer `TUSDC` into `WorkflowVault`.
     5. Authorize your local connector policy:
        ```bash
@@ -61,11 +59,8 @@ trigger (trigger.agent)
        ```
   </Step>
   <Step title="Step 6: Run & Settle">
-    1. Start your agent runners (`writarc-connector runner --profile <slug>`) or connect via MCP.
-    2. Trigger the workflow from Studio (**Run → LIVE**) or via `trigger.agent` (`POST /v1/activations/:id/agent-invoke`).
-    3. Monitor `/runs/[id]`:
-       - `read_invoices`, `read_balance`, `agent_analysis`, and `propose_a` run automatically.
-       - For `pay_a`, Proposer signs `Intent`, Risk Reviewer signs `RiskApproval`, Human Approver (`H`) signs `APPLICATION` and `NATIVE` in `/approvals/[id]`, and Broadcaster (`B`) settles Action `A` on Base Sepolia.
-       - Once Action `A` settles, `propose_b` → `pay_b` → `notify_report` run to completion.
+    1. Ensure your agents are connected (`writarc-connector runner --profile <slug>` or MCP).
+    2. Click **Run → LIVE** in Studio (or invoke from your agent).
+    3. Monitor `/runs/[id]` and approve `APPLICATION` + `NATIVE` stages in **Governance → Approvals** (`/approvals/[id]`) to settle Action `A` and Action `B` on Base Sepolia.
   </Step>
 </Steps>

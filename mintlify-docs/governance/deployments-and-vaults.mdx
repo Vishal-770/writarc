@@ -1,25 +1,24 @@
 ---
 title: "Deployments & WorkflowVaults"
-description: "Deploy per-run WorkflowVault contracts, configure Bloxchain GuardController & RuntimeRBAC, verify state, and fund custody."
+description: "Deploy per-run WorkflowVault contracts, configure Bloxchain roles via 0-gas meta-transactions, verify state, and fund custody in the UI."
 ---
 
-Every `LIVE` run of a `FINANCIAL_V1` workflow requires its own immutable **`WorkflowVault`** deployment under a `BasicAccount`.
+Every `LIVE` run of a `FINANCIAL_V1` workflow requires its own immutable **`WorkflowVault`** deployment under a `BasicAccount`. Manage deployments under **Governance → Deployments** (`/deployments` and `/deployments/[id]`).
 
-## Lifecycle Setup (`/deployments/[id]`)
+## Step-by-Step Deployment Setup (`/deployments/[id]`)
 
 <Steps>
   <Step title="1. Deploy WorkflowVault">
-    Owner (`O`) signs the `WorkflowVault` constructor transaction (`POST /v1/deployments/:id/prepare` → `sendTransactionAsync` → `POST /v1/deployments/:id/reconcile`). The contract pins `account`, `token`, `proposer`, `riskSigner`, `humanApprover`, `signerScheme`, `totalBudget`, `expiry`, `policyHash`, `runId`, and 1–4 `Action` DAG entries.
+    Click **Deploy WorkflowVault**. Your Owner (`O`) wallet signs the `WorkflowVault` constructor transaction on Base Sepolia, pinning `account`, `token`, `proposer`, `riskSigner`, `humanApprover`, `signerScheme`, `totalBudget`, `expiry`, `policyHash`, `runId`, and 1–4 `Action` DAG entries.
   </Step>
-  <Step title="2. Configure Bloxchain Roles & Guards (0-gas meta-tx)">
-    Owner (`O`) signs off-chain EIP-712 `GuardConfigBatch` and `RoleConfigBatch` meta-transactions (`POST /v1/deployments/:id/config/prepare` → `signTypedDataAsync` → `POST /v1/deployments/:id/config/submit`). Broadcaster (`B`) relays them on-chain (`POST /v1/deployments/:id/relay-confirm`). `materializeConfig` deduplicates already-whitelisted targets on `BasicAccount`.
+  <Step title="2. Configure Bloxchain Roles & Verify (0-Gas Meta-Tx)">
+    Click **Configure Bloxchain Roles & Verify**. Your Owner (`O`) wallet signs two off-chain EIP-712 meta-transactions (`GuardConfigBatch` and `RoleConfigBatch`) — costing zero gas in your browser. The backend Broadcaster (`B`) relays them on-chain, and Writarc verifies that all selectors, target whitelists, and roles match the compiled `PermissionManifest`.
   </Step>
-  <Step title="3. Verify On-Chain State">
-    Click **Verify** (`POST /v1/deployments/:id/verify`) to confirm all Bloxchain schemas, target whitelists, and role permissions match the compiled `PermissionManifest`. The deployment becomes `ACTIVE`.
-  </Step>
-  <Step title="4. Fund the Vault">
-    Owner (`O`) transfers `TestToken` (`TUSDC`) base units directly to `WorkflowVault` (`POST /v1/deployments/:id/fund/prepare` → `sendTransactionAsync` → `POST /v1/deployments/:id/fund/reconcile`).
+  <Step title="3. Fund the Vault">
+    Click **Fund Vault** to transfer `TestToken` (`TUSDC`) base units from your Owner wallet directly into the `WorkflowVault` address. Live custody (`tokenBalance`, `availableBudget`, `revoked`) updates automatically in the Deployment header.
   </Step>
 </Steps>
 
-Live vault custody (`tokenBalance`, `availableBudget`, `revoked`) is polled via `GET /v1/deployments/:id/vault-state`.
+<Tip>
+If your browser refreshes or loses connection during deployment or funding, use the **Broadcast Recovery** widget on `/deployments/[id]` to reconcile the pending transaction hash.
+</Tip>

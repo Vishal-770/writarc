@@ -1,40 +1,54 @@
 ---
-title: "System Architecture & Data Flow"
-description: "End-to-end architecture of Writarc across Next.js Web, NestJS API, PostgreSQL job queues, MPC nodes, and Bloxchain."
+title: "System Architecture"
+description: "Deep dive into Writarc's 4-layer architecture separating off-chain AI reasoning from deterministic policy compilation, threshold MPC, and on-chain Bloxchain settlement."
 ---
 
-Writarc is designed around a strict separation between **off-chain agent intelligence**, **deterministic workflow orchestration**, **threshold cryptography**, and **on-chain Bloxchain enforcement**.
+Writarc is built around a single security invariant: **AI agents propose and reason off-chain, while deterministic smart-account policies and human approvals govern every on-chain state change.**
 
-## High-Level Topology
+## 4-Layer Architecture
 
+```mermaid
+flowchart TB
+  subgraph L1["1. Off-Chain AI & MCP Layer (BYOA)"]
+    Agent["Claude Code / Codex CLI / Antigravity / Custom SDK"]
+    Conn["@writarc/agent-connector (MCP / Autonomous Runner)"]
+    Agent <--> Conn
+  end
+
+  subgraph L2["2. Orchestration & Deterministic Compiler"]
+    Studio["Workflow Studio (V3 DAG)"]
+    Compiler["@writarc/compiler (graphHash, policyHash, PermissionManifest)"]
+    Engine["Execution Engine (SKIP LOCKED Queue & Lease Fencing)"]
+    Studio --> Compiler --> Engine
+  end
+
+  subgraph L3["3. Cryptographic Signing Layer"]
+    EOA["Local EOA Signer (AES-256-GCM)"]
+    MPC["2-of-2 DKLs23 MPC (Party 0 + Party 1)"]
+    Human["Human Approver Wallet (EIP-712)"]
+  end
+
+  subgraph L4["4. On-Chain Governance Layer (Base Sepolia 84532)"]
+    Account["Bloxchain BasicAccount (GuardController + RuntimeRBAC)"]
+    Vault["WorkflowVault (Per-Run Budget, DAG & 3-Sig Verification)"]
+    Account --> Vault
+  end
+
+  Conn <--> Engine
+  Engine --> EOA
+  Engine --> MPC
+  Engine --> Human
+  MPC --> Vault
+  EOA --> Vault
+  Human --> Account
 ```
-┌───────────────────────────┐      /api/v1/* proxy      ┌──────────────────────────────┐
-│   Next.js Web (Vercel)    │ ────────────────────────▶ │   NestJS API (:4000 /v1)     │
-│   apps/web (App Router)   │   HttpOnly gwc_session    │   RunsService / EventsService│
-└───────────────────────────┘                           └──────────────┬───────────────┘
-                                                                       │
-        ┌──────────────────────────────────────────────────────────────┼────────────────────────┐
-        │                                                              │                        │
-        ▼                                                              ▼                        ▼
-┌───────────────────────┐                               ┌──────────────────────┐   ┌────────────────────────┐
-│  PostgreSQL 18        │                               │  Agent Connector     │   │  Base Sepolia (84532)  │
-│  34 Prisma models     │                               │  MCP / Poll Runner   │   │  BasicAccount          │
-│  SKIP LOCKED jobs     │                               │  (Claude/Codex/SDK)  │   │  GuardController       │
-└───────────────────────┘                               └──────────┬───────────┘   │  WorkflowVault         │
-                                                                   │               └────────────────────────┘
-                                                                   ▼
-                                                        ┌──────────────────────┐
-                                                        │  2-of-2 DKLs23 MPC   │
-                                                        │  Party 0  │  Party 1 │
-                                                        └──────────────────────┘
-```
 
-## Core Components
+## How the Layers Interact
 
-1. **Web Studio & Governance Console (`apps/web`):** Next.js 15 App Router frontend with RainbowKit + wagmi SIWE authentication. Proxies all requests through `/api/v1/[...path]` to keep `HttpOnly` `gwc_session` cookies same-origin.
-2. **Control Plane & Orchestrator (`apps/api`):** NestJS API serving `/v1/*` endpoints alongside three embedded background workers:
-   - `RunsService` — executes V3 DAG nodes, manages task leases, and drives the 6-stage `chain.protectedPayment` state machine.
-   - `EventsService` — polls Base Sepolia logs for `trigger.blockchainEvent` activations with `EventCheckpoint` reorg protection.
-   - `NotificationsService` — drains the `Outbox` table via Gmail SMTP with exponential backoff.
-3. **Packages (`packages/*`):** Shared workspace libraries for Policy IR (`@writarc/policy-ir`), deterministic compilation (`@writarc/compiler`), runtime queue/state (`@writarc/runtime`), Bloxchain adapter (`@writarc/bloxchain-adapter`), signers (`@writarc/signers`), MPC participant (`@writarc/mpc-participant`), Agent SDK (`@writarc/agent-sdk`), and Agent Connector (`@writarc/agent-connector`).
-4. **On-Chain Contracts (`contracts/`):** `WorkflowVault.sol` (per-run ERC-20 settlement vault) and `BasicAccount` / `GuardController` / `RuntimeRBAC` from `@bloxchain/contracts@2.0.0`.
+1. **Off-Chain AI & MCP Layer:** External AI clients connect via `@writarc/agent-connector` (either interactively over stdio MCP or headlessly via the autonomous polling runner). No LLM API keys or signing keys are ever uploaded to Writarc.
+2. **Orchestration & Deterministic Compiler:** Workflows authored in **Workflow Studio** (`schemaVersion: 3`) compile deterministically into immutable versions with content-addressed `graphHash`, `planHash`, `policyHash`, and a Bloxchain `PermissionManifest`.
+3. **Cryptographic Signing Layer:** Protected actions require three independent cryptographic signatures:
+   - **Proposer (`P_intent` or 2-of-2 MPC `M`):** Signs the EIP-712 `Intent`.
+   - **Risk Reviewer (`R`):** Independent signer who signs an EIP-712 `RiskApproval` (`approve` or `deny`).
+   - **Human Approver (`H`):** Signs both the application-level `WorkflowVault` approval and the native Bloxchain `SIGN_META_APPROVE` meta-transaction.
+4. **On-Chain Governance Layer:** Bloxchain's `BasicAccount`, `GuardController`, and `RuntimeRBAC` enforce role permissions and target whitelisting, while the per-run `WorkflowVault` contract verifies all three signatures, recipient/token allowlists, action budgets, and topological dependencies before transferring ERC-20 tokens.

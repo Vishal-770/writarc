@@ -1,0 +1,27 @@
+---
+title: "Role & Permission Matrix"
+description: "Complete matrix of the 6 governance identities across BasicAccount, WorkflowVault, and Workspace UI."
+---
+
+Every `FINANCIAL_V1` workflow enforces strict separation of duties across **6 distinct roles** so no single party can propose, review, approve, and settle a transfer.
+
+## Separation of Duties Matrix
+
+| Action / Capability | Owner (`O`) | Proposer (`P_intent` / `M`) | Proposer Native (`P_native`) | Risk Reviewer (`R`) | Human Approver (`H`) | Broadcaster (`B`) | Recovery (`X`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Deploy `BasicAccount` & configure roles | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Deploy & fund `WorkflowVault` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Sign EIP-712 `Intent` (`SIGN_INTENT`) | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Submit `executeWithTimeLock` | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Sign `RiskApproval` (`EVALUATE_RISK`) | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Sign `APPLICATION` & `NATIVE` approvals | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Relay signed meta-transactions | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| `Revoke`, `Refund`, & `Meta-Cancel` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+
+## Compiler-Enforced Collisions (`E_ROLE_COLLISION`)
+
+- In `eoa` signer mode, `P_native` (`requester`) and `P_intent` (`proposer`) **must match**.
+- In `threshold-ecdsa-2of2` mode, `P_native` (`requester`) and `M` (`proposer`) **must be distinct**.
+- `R` (`riskReviewer`) must be distinct from `P` and `H`.
+- `H` (`humanApprover`) must be distinct from `P` and `R`.
+- The `PROPOSER` agent ID and `RISK_REVIEWER` agent ID must be distinct at publish time.

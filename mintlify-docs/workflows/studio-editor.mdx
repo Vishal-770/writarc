@@ -8,21 +8,21 @@ description: "Use the React Flow V3 Studio canvas, Node Inspector, Test Node, Co
 ## Studio Toolbar Actions
 
 - **Undo / Redo:** `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z`
-- **Save Draft:** `Ctrl/Cmd+S` (`PUT /v1/workflows/:id/draft`)
-- **Compile:** `POST /v1/workflows/:id/compile`
-- **Publish:** `POST /v1/workflows/:id/publish` (creates an immutable `Version`)
-- **Activate:** `POST /v1/activations` / `PATCH /v1/activations/:id`
-- **Run (`LIVE` / `TEST`):** `POST /v1/activations/:id/invoke` with JSON input and idempotency key
+- **Save Draft:** `Ctrl/Cmd+S`
+- **Compile:** Validates the DAG, bindings, schemas, and `FINANCIAL_V1` lowering
+- **Publish:** Freezes an immutable `Version`
+- **Activate:** Enables the published version for `TEST` or `LIVE` runs
+- **Run (`LIVE` / `TEST`):** Launches a run with custom JSON input and an idempotency key
 - **Financial Governance Header:** Configure `FINANCIAL_V1` parameters (`account`, `token`, `proposer`, `riskReviewer`, `humanApprover`, `broadcaster`, `signerScheme`, `globalCapBaseUnits`, `expiryUnix`)
 - **Compiler Artifacts & Diagnostics:** Inspect `graphHash`, `planHash`, `policyHash`, and Bloxchain `PermissionManifest`
-- **Import / Export JSON:** Export `{ name, source, layout }` via `GET /v1/workflows/:id/export` or import via `POST /v1/workflows/import`
+- **Import / Export JSON:** Export `{ name, source, layout }` or import a workflow JSON file from `/workflows`
 
 ## Node Inspector Tabs
 
 Selecting any node opens the 6-tab inspector:
 1. **Params:** Edit node-specific `config` and `bindings` (`literal` or `ref`).
 2. **Settings:** Configure `timeoutMs` (`1000..86400000`), `maxAttempts` (`1..5`), `retryBackoffMs` (`0..60000`), and `onError` (`stop` or `error-port` where supported).
-3. **I/O & Test Node:** Run **Test node** (`POST /v1/runs/test-node`) in isolation and pin outputs for downstream binding previews.
+3. **I/O & Test Node:** Run **Test node** in isolation and pin outputs for downstream binding previews.
 4. **Errors:** View node-level compiler diagnostics.
 5. **Compile:** View compiled execution plan details.
 6. **JSON:** Inspect or edit raw node JSON.

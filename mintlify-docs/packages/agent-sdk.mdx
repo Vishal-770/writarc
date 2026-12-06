@@ -1,11 +1,11 @@
 ---
 title: "@writarc/agent-sdk"
-description: "Zero-dependency TypeScript client for the Writarc Agent Runtime REST API (/v1)."
+description: "Zero-dependency TypeScript client for building custom Writarc agent runners."
 ---
 
-`@writarc/agent-sdk` (`v0.1.0`) is a lightweight, zero-dependency TypeScript client wrapping the Writarc agent API (`15,000` ms default timeout).
+`@writarc/agent-sdk` (`v0.1.0`) is a lightweight, zero-dependency TypeScript client (`15,000` ms default timeout) for custom agent integrations.
 
-## Usage
+## Initialization
 
 ```ts
 import { GovernanceClient, GovernanceApiError } from '@writarc/agent-sdk';
@@ -17,17 +17,19 @@ const client = new GovernanceClient({
 });
 ```
 
-## Methods
+## Public Methods (`GovernanceClient`)
 
-- `getMe()` → `GET /v1/agent/me`
-- `heartbeat(capabilities)` → `POST /v1/agent/heartbeat`
-- `listWorkflows(cursor?)` → `GET /v1/agent/workflows`
-- `inspectWorkflow(deploymentId)` → `GET /v1/agent/workflows/:deploymentId`
-- `invokeWorkflow(deploymentId, payload)` → `POST /v1/deployments/:deploymentId/invoke`
-- `invokeActivation(activationId, payload)` → `POST /v1/activations/:activationId/agent-invoke`
-- `getRun(runId)` → `GET /v1/runs/:runId`
-- `listTasks(kind?)` → `GET /v1/agent/tasks`
-- `claimTask(taskId)` → `POST /v1/tasks/:taskId/claim`
-- `renewTask(taskId, generation, attemptToken)` → `POST /v1/tasks/:taskId/heartbeat`
-- `completeTask(taskId, { generation, attemptToken, inputHash, result })` → `POST /v1/tasks/:taskId/complete`
-- `failTask(taskId, { generation, attemptToken, failureCode, message })` → `POST /v1/tasks/:taskId/fail`
+| Method | Purpose |
+| :--- | :--- |
+| `getMe()` | Fetch current agent identity, role, and granted scopes. |
+| `heartbeat(capabilities)` | Report agent liveness and runner capabilities. |
+| `listWorkflows(cursor?)` | List active workflows and deployments accessible to the agent. |
+| `inspectWorkflow(deploymentId)` | Inspect compiled policy, vault address, and action metadata. |
+| `invokeWorkflow(deploymentId, payload)` | Invoke a signed deployment with amounts, nonce, and deadline. |
+| `invokeActivation(activationId, payload)` | Trigger a `trigger.agent` workflow activation. |
+| `getRun(runId)` | Poll execution status, node timeline, and outputs. |
+| `listTasks(kind?)` | List pending tasks assigned to this agent. |
+| `claimTask(taskId)` | Claim a task and acquire a fenced lease (`generation`, `attemptToken`, `inputHash`). |
+| `renewTask(taskId, generation, attemptToken)` | Renew an active task lease. |
+| `completeTask(taskId, payload)` | Submit schema-validated task output. |
+| `failTask(taskId, payload)` | Report a structured failure code and message. |

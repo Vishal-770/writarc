@@ -7,7 +7,7 @@ Every V3 workflow must contain **exactly one** trigger node (`0` input ports, `1
 
 ## `trigger.manual`
 
-Invoked manually by a workspace user via the Studio **Run** button or `POST /v1/activations/:id/invoke`.
+Invoked manually by a workspace user via the Studio **Run** button.
 
 - **Config:** `{ inputSchema: Json, helpText?: string, defaultInput?: Json }`
 - **Output (`out`):**
@@ -20,15 +20,15 @@ Invoked manually by a workspace user via the Studio **Run** button or `POST /v1/
 
 ## `trigger.agent`
 
-Invoked by a paired AI agent via `POST /v1/activations/:id/agent-invoke` or the MCP `invoke_workflow` tool.
+Invoked by a paired AI agent via the MCP `invoke_workflow` tool or `@writarc/agent-sdk` `invokeActivation`.
 
 - **Config:** `{ allowedAgentIds?: string[], inputSchema: Json, defaultInput?: Json }`
-- **Security:** `POST /v1/activations/:id/agent-invoke` fails closed (`AGENT_SCOPE_DENIED`) unless `allowedAgentIds` is non-empty and contains the calling agent's ID. Rate-limited via `AGENT_INVOKE_RATE_LIMIT_PER_MIN` (default `60`).
+- **Security:** Fails closed (`AGENT_SCOPE_DENIED`) unless `allowedAgentIds` is non-empty and contains the calling agent's ID. Rate-limited per minute (`AGENT_INVOKE_RATE_LIMIT_PER_MIN`, default `60`).
 - **Output (`out`):** `{ input, invocation: { kind: 'agent', runId, initiatedBy, receivedAt } }`
 
 ## `trigger.blockchainEvent`
 
-Polled automatically by `EventsService` (`EVENTS_POLL_INTERVAL_MS`, `EVENTS_BATCH_BLOCKS`) with `EventCheckpoint` reorg protection and `pg_try_advisory_lock`.
+Polled automatically on Base Sepolia (`EVENTS_POLL_INTERVAL_MS`, `EVENTS_BATCH_BLOCKS`) with reorg checkpoint protection.
 
 - **Config:** `{ contractRevisionId: string, eventSignature: string, confirmations: 1..64, startMode?: 'next-block' | 'from-block', startBlock?: string, indexedFilter?: object }`
 - **Output (`out`):** `{ args, eventSignature, emitter, chainId, blockNumber, blockHash, transactionHash, transactionIndex, logIndex, removed }`

@@ -1,26 +1,27 @@
 ---
 title: "Emergency Controls & Recovery"
-description: "Governed Revoke, Governed Refund, Meta-Cancel, and BroadcastRecovery for interrupted transactions."
+description: "Use Governed Revoke, Governed Refund, Meta-Cancel, and Broadcast Recovery from the Workspace UI."
 ---
 
-Writarc gives the Workspace **Owner (`O`)** deterministic emergency controls over every `WorkflowVault` and pending Bloxchain operation.
+Workspace Owners (`O`) retain deterministic emergency controls over every `WorkflowVault` and pending Bloxchain operation.
 
 ## Governed Revoke (`/deployments/[id]`)
 
-If a workflow should no longer settle remaining actions, `O` can permanently revoke its `WorkflowVault`:
-1. `POST /v1/deployments/:id/revoke/prepare` builds the EIP-712 meta-tx for `WorkflowVault.revoke()`.
-2. `O` signs with `signTypedDataAsync`, submits via `POST /v1/deployments/:id/revoke/reconcile`, and `B` relays via `relay-confirm` (`kind: 'revoke'`).
-3. Once revoked, any unsettled `settle()` call reverts on-chain.
+To permanently halt any unsettled payouts on a deployment:
+1. Open the deployment in **Governance → Deployments → [Deployment]**.
+2. Under **Vault Custody, Funding & Emergency Admin**, click **Governed Revoke**.
+3. Sign the EIP-712 revocation meta-transaction with your Owner (`O`) wallet; the Broadcaster (`B`) relays `WorkflowVault.revoke()` on-chain.
+4. Once revoked, any future `settle()` call reverts on-chain.
 
 ## Governed Refund (`/deployments/[id]`)
 
-After a `WorkflowVault` is revoked and still holds an ERC-20 balance (`tokenBalance > 0`), `O` can reclaim all remaining tokens back to `BasicAccount`:
-- `POST /v1/deployments/:id/refund/prepare` → `signTypedDataAsync` → `POST /v1/deployments/:id/refund/reconcile` → `relay-confirm` (`kind: 'refund'`).
+After a `WorkflowVault` is revoked and still holds a positive token balance (`tokenBalance > 0`):
+- Click **Governed Refund** and sign the EIP-712 meta-transaction with your Owner (`O`) wallet to return all remaining ERC-20 tokens from the vault back to `BasicAccount`.
 
 ## Cancelling Pending Native Requests
 
-While a `GuardController.executeWithTimeLock` request is pending, `O` can cancel it on-chain via `cancelTimeLockExecutionWithMetaTx` (`SIGN_META_CANCEL`). Any subsequent approval or replay reverts with `TransactionStatusMismatch`.
+While a `GuardController.executeWithTimeLock` request is still pending approval, `O` can cancel it on-chain via `cancelTimeLockExecutionWithMetaTx` (`SIGN_META_CANCEL`). Any subsequent approval attempt reverts with `TransactionStatusMismatch`.
 
 ## Broadcast Recovery
 
-If the browser closes or drops after signing/submitting a `BasicAccount`, `WorkflowVault`, or funding transaction, `BroadcastRecovery` in `/accounts` and `/deployments/[id]` lets you paste or re-reconcile the transaction hash cleanly.
+If a browser tab closes or network drops after submitting a `BasicAccount`, `WorkflowVault`, or funding transaction, use the **Broadcast Recovery** panel on `/accounts` or `/deployments/[id]` to recover and reconcile the transaction hash.
