@@ -154,7 +154,7 @@ export async function runCodexReasoning(
   const outputPath = path.join(sandboxDir, 'result.json');
   const schemaPath = path.join(sandboxDir, 'schema.json');
 
-  const args = ['exec', '--json', '--sandbox', 'read-only', '--ask-for-approval', 'never', '-o', outputPath];
+  const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', 'approval_policy="never"', '-o', outputPath];
   if (task.outputSchema) {
     fs.writeFileSync(schemaPath, JSON.stringify(task.outputSchema), { mode: 0o600 });
     args.push('--output-schema', schemaPath);
