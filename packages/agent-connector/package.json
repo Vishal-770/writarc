@@ -1,6 +1,6 @@
 {
   "name": "@writarc/agent-connector",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": false,
   "description": "Local MCP server, autonomous runner, encrypted keystore, and signing-oracle CLI for Writarc agents.",
   "license": "MIT",
