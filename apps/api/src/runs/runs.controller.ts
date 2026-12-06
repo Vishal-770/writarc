@@ -808,14 +808,13 @@ export class RunsController {
         updatedAt: true,
         versions: {
           orderBy: { versionNo: 'desc' },
-          take: 1,
           select: {
             id: true,
             versionNo: true,
             protectedProfile: true,
             runs: {
               orderBy: { createdAt: 'desc' },
-              take: 10,
+              take: 20,
               select: { id: true, mode: true, status: true, triggerKind: true, createdAt: true },
             },
           },
