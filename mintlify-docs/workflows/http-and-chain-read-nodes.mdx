@@ -1,0 +1,35 @@
+---
+title: "HTTP & Blockchain Read Nodes"
+description: "Fetch JSON over HTTPS (http.read) and query Base Sepolia balances, view functions, and call simulations."
+---
+
+All four external read nodes support `onError: 'error-port'` (`in` → `out`).
+
+## `http.read`
+
+Executes a `GET` request against an owner-approved HTTPS `ApiConnection` (`/connections`).
+
+- **Config:** `{ connectionId: string, path: string, timeoutMs?: 500..30000, maxBytes?: 1024..262144 }`
+- **Security:** `safeHttpRead` enforces HTTPS only, blocks private/loopback/metadata IPs (and DNS resolutions to them), disables redirects, and requires `application/json`.
+- **Output (`out`):** `{ status, data, observedAt }`
+
+## `chain.balance`
+
+Reads native ETH or ERC-20 token balance on Base Sepolia (`84532`).
+
+- **Config:** `{ addressBinding: Binding, assetKind: 'native' | 'erc20', tokenAddress?: string, decimals?: 0..36 }`
+- **Output (`out`):** `{ address, asset, balanceBaseUnits, decimals, blockNumber, blockHash, observedAt }`
+
+## `chain.read`
+
+Calls a `view` or `pure` function on an imported `ContractRevision` (`/contracts`).
+
+- **Config:** `{ contractRevisionId: string, signature: string, args?: Binding[] }`
+- **Output (`out`):** `{ contractAddress, signature, result, blockNumber, blockHash }`
+
+## `chain.simulate`
+
+Simulates a contract call (`target-only`) from a specified `caller` address.
+
+- **Config:** `{ contractRevisionId: string, signature: string, caller: address, args?: Binding[] }`
+- **Output (`out`):** Returns `{ success: true, simulationKind: 'target-only', target, caller, calldataHash, blockNumber, blockHash, result }` on success, or `{ success: false, ..., revert: friendlyMessage }` on revert (allowing downstream `logic.if` branching on `success`).

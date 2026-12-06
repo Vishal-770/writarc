@@ -1,0 +1,19 @@
+---
+title: "Vercel Frontend & API Proxy"
+description: "Deploy apps/web on Vercel with same-origin /api/v1/* proxying to preserve HttpOnly session cookies."
+---
+
+The Next.js 15 frontend (`apps/web`) deploys on **Vercel** (`apps/web/vercel.json`) with Root Directory set to `apps/web`.
+
+## Same-Origin API Proxy (`/api/v1/[...path]`)
+
+`apps/web/src/app/api/v1/[...path]/route.ts` forwards `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` requests server-side to `API_INTERNAL_ORIGIN` (`<backend>/v1/...`), forwarding cookies, `x-csrf-token`, `x-forwarded-host`, `x-forwarded-proto`, and `Set-Cookie`. This keeps `HttpOnly` `gwc_session` cookies strictly first-party.
+
+## Required Environment Variables
+
+| Variable | Target | Purpose |
+| :--- | :--- | :--- |
+| `API_INTERNAL_ORIGIN` | Backend URL (e.g. `http://13.250.21.88:4000`) | Server-side proxy target |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | WalletConnect Cloud ID | RainbowKit wallet modal |
+| `NEXT_PUBLIC_MPC_PEER0_URL` | Optional | MPC Party 0 browser display |
+| `NEXT_PUBLIC_MPC_PEER1_URL` | Optional | MPC Party 1 browser display |

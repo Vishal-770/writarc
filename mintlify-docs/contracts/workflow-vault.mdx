@@ -1,0 +1,26 @@
+---
+title: "WorkflowVault.sol"
+description: "Per-run ERC-20 settlement vault enforcing policyHash, dependencyMask, budgets, and 3-party EIP-712 signatures."
+---
+
+`WorkflowVault.sol` (`contracts/src/WorkflowVault.sol`, Solidity `0.8.24`, `EIP712("GovernedWorkflowVault", "1")`, `ReentrancyGuard`) is an immutable per-deployment ERC-20 settlement vault.
+
+## Constructor Parameters
+
+- `account`: Bloxchain `BasicAccount` (`onlyAccount` modifier restricts `settle`, `revoke`, `refund`)
+- `token`: ERC-20 settlement token
+- `nativeRequester`, `proposer`, `riskSigner`, `humanApprover`
+- `signerScheme`: `0` (`eoa`, `nativeRequester == proposer`) or `1` (`threshold-ecdsa-2of2`, `nativeRequester != proposer`)
+- `totalBudget`, `expiry`, `policyHash`, `runId`
+- `actions`: `1..4` `Action` structs (`actionId`, `recipient`, `maxAmount`, `dependencyMask`)
+
+## Core Functions
+
+- **`settle(intent, proposerSig, riskApproval, riskSig, humanApproval, humanSig)` (`onlyAccount`, `nonReentrant`):**
+  - Verifies not revoked or expired
+  - Verifies `policyHash`, `runId`, `account`, `token`, `actionIndex`, non-replay (`completedMask`), and `dependencyMask`
+  - Verifies `recipient`, `0 < amount <= action.maxAmount`, remaining `totalBudget`, and vault balance
+  - Verifies 3 distinct EIP-712 ECDSA signatures (`Intent`, `RiskApproval` with `allowed == true`, `HumanApproval`)
+  - Transfers ERC-20 via `SafeERC20` and emits `ActionSettled`
+- **`revoke()` (`onlyAccount`):** Permanently blocks unsettled payouts.
+- **`refund()` (`onlyAccount`, `nonReentrant`):** Returns remaining ERC-20 balance to `account` after revocation.

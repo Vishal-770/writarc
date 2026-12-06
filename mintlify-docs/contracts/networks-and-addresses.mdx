@@ -1,0 +1,20 @@
+---
+title: "Networks & Contract Addresses"
+description: "Base Sepolia active deployment addresses and Bloxchain CreateX v1.1.0 catalog."
+---
+
+Writarc's active execution network is **Base Sepolia (`chainId: 84532`)**.
+
+## Base Sepolia (`84532`) Addresses
+
+| Contract | Address |
+| :--- | :--- |
+| **Bloxchain `BasicFactory`** (`createx-v1.1.0`) | `0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8` |
+| **Bloxchain `BasicAccount` Implementation** | `0xcD82b509a099B69e612eBC8c20bBe9f900b17402` |
+| **`TestToken` (`TUSDC`, 6 decimals)** | `0x693e2b15488998243ad64255cba0e1f58bd7786c` |
+
+## Bloxchain Official Catalog Networks
+
+`@writarc/bloxchain-adapter` reads `@bloxchain/contracts/official-deployed-addresses.json` (`createx-v1.1.0`):
+- **Testnets:** `base-sepolia` (`84532`), `sepolia` (`11155111`), `optimism-sepolia` (`11155420`), `arbitrum-sepolia` (`421614`), `arc-testnet` (`5042002`), `robinhood-testnet` (`46630`).
+- **Mainnets:** `mainnet` (`1`), `base` (`8453`), `arbitrum` (`42161`), `optimism` (`10`), `polygon` (`137`), `bsc` (`56`), `avalanche` (`43114`), `arc` (`5042`), `robinhood` (`4663`), `monad` (`143`).

@@ -1,0 +1,34 @@
+---
+title: "Security Model & Guards"
+description: "Defense-in-depth across key isolation, fail-closed signing oracles, SSRF protection, and ReDoS-safe schemas."
+---
+
+Writarc is built with defense-in-depth across agent processes, API inputs, HTTP reads, and on-chain execution.
+
+## 1. Process & Key Isolation
+
+- **No Keys in DB:** Agent LLM keys and EOA/MPC signing keys are never stored in PostgreSQL or sent to the API.
+- **Encrypted Local Keystore:** `@writarc/agent-connector` stores keys in `$XDG_CONFIG_HOME/writarc/secrets/<profile>.enc.json` using AES-256-GCM + `scrypt` (`AAD: "writarc-connector:<profile>:v1"`).
+- **Reasoning Isolation Guard:** `writarc-connector runner` refuses to spawn `claude` or `codex` CLI subprocesses from a profile holding a local private key (`REASONING_ISOLATION_REQUIRED`) unless `--allow-unisolated-reasoning` or `WRITARC_ALLOW_UNISOLATED_REASONING=1` is explicitly passed.
+- **Environment Scrubbing:** `buildScrubbedEnv()` strips `CONNECTOR_PRIVATE_KEY`, `CONNECTOR_KEYSTORE_PASSWORD`, `BROADCASTER_PRIVATE_KEY`, `DATABASE_URL`, `MPC_SHARE_SECRET`, `MPC_HMAC_SECRET*`, `PAYLOAD_ENCRYPTION_KEY`, `SESSION_TOKEN_PEPPER`, `GMAIL_APP_PASSWORD`, and `WRITARC_AGENT_TOKEN` from every spawned reasoning subprocess.
+
+## 2. Fail-Closed Signing Oracle
+
+Before signing `SIGN_INTENT`, `EVALUATE_RISK`, or `CREATE_NATIVE_REQUEST`, `@writarc/agent-connector` verifies:
+- Matching `chainId` (`84532`)
+- Valid amount and deadline bounds
+- Decoded `WorkflowVault.settle` calldata (for `CREATE_NATIVE_REQUEST`)
+- Local profile allowlists configured via `writarc-connector policy authorize` (`trustedPolicyHashes`, `trustedVaultAddresses`, `allowedRecipients`, `allowedTokens`, `allowedNativeAccounts`).
+
+## 3. HTTP SSRF Protection (`http.read`)
+
+`assertSafeHttpsOrigin` and `safeHttpRead` enforce:
+- `https://` protocol only
+- Blocks `localhost`, `.local`, `.internal`, loopback, link-local, RFC1918 private ranges, and cloud metadata IPs (including after DNS resolution)
+- Disables HTTP redirects (`redirect: 'error'`)
+- Requires `application/json` response content-type and enforces `maxBytes` (`1024..262144`).
+
+## 4. Restricted JSON Schemas & Safe Paths
+
+- `validateRestrictedSchema` limits schemas to depth `12`, `64` properties, regex length `<= 128`, and rejects nested quantifiers (ReDoS protection) and prototype keys.
+- `resolveSafePath` limits path depth to `16` and blocks `__proto__`, `prototype`, and `constructor`.

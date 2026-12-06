@@ -1,0 +1,25 @@
+---
+title: "Contract Hub"
+description: "Import Base Sepolia smart contracts, verify live bytecode, test view/pure reads, simulate calls, and sample events."
+---
+
+**Resources → Contracts** (`/contracts`) lets workspace owners register deployed Base Sepolia contracts for use in `chain.read`, `chain.simulate`, and `trigger.blockchainEvent` nodes.
+
+## Importing a Contract (`POST /v1/contracts`)
+
+1. Click **Import Contract** and provide:
+   - **Name**
+   - **Address** (deployed on Base Sepolia `84532`)
+   - **ABI JSON** (raw ABI array or Foundry JSON artifact)
+2. Writarc fetches live bytecode on Base Sepolia (`observedCodeHash`, `observedBlock`) and freezes an immutable **`ContractRevision`**.
+
+## Testing & Adding to Workflows
+
+Open any contract (`GET /v1/contracts/:id`) to use the 3-tab inspector:
+
+- **Read & Simulate:** Pick a function signature, caller address, and typed arguments:
+  - **Run read** (`POST /v1/contracts/:id/test-read`) for `view`/`pure` functions.
+  - **Simulate call** (`POST /v1/contracts/:id/simulate`) for `target-only` call simulation.
+  - **AddContractToWorkflow** (`OWNER` only) inserts a pre-configured `chain.read` or `chain.simulate` node.
+- **Events:** Pick an event signature and block range to **Sample event logs** (`POST /v1/contracts/:id/test-event`), or add a `trigger.blockchainEvent` node.
+- **ABI JSON:** Inspect the frozen ABI.

@@ -1,0 +1,20 @@
+---
+title: "@writarc/signers"
+description: "Unified IntentSigner interface with EoaSigner and 2-of-2 ThresholdECDSASigner."
+---
+
+`@writarc/signers` (`v0.1.0`) provides a common signing abstraction for both Local EOA keys and 2-of-2 DKLs23 MPC threshold keys.
+
+## `IntentSigner` Interface
+
+```ts
+export interface IntentSigner {
+  getAddress(): Promise<Address>;
+  signIntent(chainId: number, vaultAddress: Address, intent: VaultIntent): Promise<Hex>;
+}
+```
+
+## Implementations
+
+- **`EoaSigner`:** Wraps `viem/accounts` `privateKeyToAccount` and implements `getAddress()`, `signIntent()`, `signRiskApproval()`, `signHumanApproval()`, and `signTypedData()` using `buildVaultDomain`.
+- **`ThresholdECDSASigner`:** Configured with `{ address, keyId, peer0Url, peer1Url, hmac0, hmac1 }`. Computes the EIP-712 `Intent` digest, executes the 4-round + combine protocol across `peer0Url` and `peer1Url` with `x-mpc-hmac` headers, and verifies `recoverTypedDataAddress === config.address`.

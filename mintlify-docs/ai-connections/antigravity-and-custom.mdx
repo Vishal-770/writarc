@@ -1,0 +1,48 @@
+---
+title: "Antigravity & Custom Agents"
+description: "Connect Google Antigravity via mcp_config.json or build custom TypeScript and Python polling runners."
+---
+
+## Connecting Antigravity (`provider: "ANTIGRAVITY"`)
+
+Add Writarc to your Antigravity `mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "writarc": {
+      "command": "writarc-connector",
+      "args": ["mcp", "--profile", "<slug>"]
+    }
+  }
+}
+```
+
+## Custom TypeScript Runner (`@writarc/agent-sdk`)
+
+See `examples/custom-agent-runner.ts` for a complete custom runner:
+
+```ts
+import { GovernanceClient } from '@writarc/agent-sdk';
+
+const client = new GovernanceClient({
+  apiOrigin: process.env.WRITARC_API_ORIGIN ?? 'http://127.0.0.1:4000',
+  getToken: () => process.env.WRITARC_AGENT_TOKEN!,
+});
+
+await client.heartbeat({ mode: 'custom-sdk-poll' });
+const tasks = await client.listTasks('EXECUTE_AGENT_TASK');
+for (const task of tasks) {
+  const claimed = await client.claimTask(task.id);
+  await client.completeTask(task.id, {
+    generation: claimed.generation,
+    attemptToken: claimed.attemptToken,
+    inputHash: claimed.inputHash,
+    result: { summary: 'Approved', category: 'ops' },
+  });
+}
+```
+
+## Custom Python Runner (`examples/custom-agent-runner.py`)
+
+Any language can poll `/v1/agent/heartbeat`, `/v1/agent/tasks`, `/v1/tasks/:id/claim`, `/v1/tasks/:id/complete`, and `/v1/activations/:id/agent-invoke` using `Authorization: Bearer $WRITARC_AGENT_TOKEN`.

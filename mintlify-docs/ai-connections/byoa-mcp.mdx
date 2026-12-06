@@ -1,0 +1,25 @@
+---
+title: "Interactive MCP Server Setup"
+description: "Run @writarc/agent-connector as a stdio MCP server for Claude Code, Codex CLI, and Antigravity."
+---
+
+`@writarc/agent-connector` exposes a **Model Context Protocol (MCP)** server (`name: "writarc"`, `StdioServerTransport`) so AI coding agents can inspect workflows, invoke runs, claim tasks, and complete reasoning interactively.
+
+## Prerequisites
+
+1. Install the connector:
+   ```bash
+   npm install -g @writarc/agent-connector@0.1.2
+   ```
+2. Pair and redeem a profile:
+   ```bash
+   writarc-connector status --profile <slug>
+   ```
+
+## Launch Command
+
+```bash
+writarc-connector mcp --profile <slug>
+```
+
+The MCP server dynamically registers tools based on `profile.scopes` granted by the agent's role (`GENERAL`, `TASK_EXECUTOR`, `PROPOSER`, or `RISK_REVIEWER`). See the [MCP Tools Reference](/ai-connections/mcp-tools-reference) for every tool and its required scope.

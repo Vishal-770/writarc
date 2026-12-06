@@ -1,0 +1,23 @@
+---
+title: "HTTPS Connections"
+description: "Configure owner-approved HTTPS origins and write-only bearer tokens for http.read workflow nodes."
+---
+
+**Resources → Connections** (`/connections`) manages external HTTPS APIs that workflows can query via `http.read` nodes.
+
+## Adding an HTTPS Origin (`POST /v1/connections`)
+
+1. Click **Add HTTPS Origin**.
+2. Enter a **Name** and **`https://` Origin URL**.
+3. Choose authentication:
+   - `NONE` — unauthenticated `GET` requests
+   - `BEARER` — write-only Bearer token encrypted at rest with AES-256-GCM (`PAYLOAD_ENCRYPTION_KEY`)
+
+## Testing & Revocation
+
+- **Test GET (`POST /v1/connections/:id/test`):** Test a custom path against the registered origin directly from the UI.
+- **Revoke (`POST /v1/connections/:id/revoke`):** Permanently revokes the connection and deletes stored credentials.
+
+<Warning>
+`http.read` enforces strict SSRF protection: HTTP (non-TLS), `localhost`, `.local`, `.internal`, RFC1918/loopback/metadata IPs, redirects, and non-`application/json` responses are blocked.
+</Warning>

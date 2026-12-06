@@ -1,0 +1,32 @@
+---
+title: "Core Concepts"
+description: "Understand Writarc's five independently managed resources, separation of duties, and execution modes."
+---
+
+Writarc organizes agent automation and financial governance around **five independently managed resources** and a strict **separation of duties**.
+
+## Five Independently Managed Resources
+
+| Resource | Route | Purpose |
+| :--- | :--- | :--- |
+| **Agents** | `/agents` | Off-chain AI workers (`GENERAL`, `TASK_EXECUTOR`, `PROPOSER`, `RISK_REVIEWER`) paired via Ed25519 or EOA proof-of-possession. |
+| **Wallets & Signers** | `/wallets` | Human wallets (`OWNER`, `HUMAN_APPROVER`, `RECOVERY`) and agent signing profiles (`eoa` or `threshold-ecdsa-2of2`). |
+| **Governed Accounts** | `/accounts` | Bloxchain `BasicAccount` clones deployed via `BasicFactory` on Base Sepolia (`84532`). Required only for `FINANCIAL_V1` workflows. |
+| **Workflow Studio** | `/workflows`, `/studio/[id]` | Composable V3 DAG workflows (`schemaVersion: 3`) with deterministic compilation, immutable versions, and activations. |
+| **Deployments** | `/deployments` | Per-run `WorkflowVault` contract deployments, Bloxchain role/guard configuration, vault funding, and custody controls. |
+
+## Ordinary vs. Protected Financial Workflows
+
+- **Ordinary Workflows:** Contain triggers, data transforms, logic branches, HTTP reads, on-chain reads/simulations, agent tasks, and email notifications. They execute purely off-chain through `RunsService` with **no `BasicAccount` or `WorkflowVault` deployment required**.
+- **Protected Financial Workflows (`FINANCIAL_V1`):** Contain a `financial` governance header and 1–4 `chain.protectedPayment` nodes. Each `LIVE` run is bound to a single immutable `WorkflowVault` deployment under a `BasicAccount` and enforces multi-party EIP-712 + Bloxchain settlement.
+
+## Separation of Duties
+
+Financial workflows enforce **5+ distinct roles** so no single agent, user, or relayer can unilaterally move funds:
+
+1. **Owner (`O`):** Deploys `BasicAccount`, configures Bloxchain roles/guards, funds vaults, and signs emergency `revoke` / `refund` / `cancel` meta-transactions.
+2. **Proposer (`P_intent` / `M` & `P_native`):** Signs the EIP-712 `Intent` (`P_intent` EOA or 2-of-2 MPC `M`) and submits `GuardController.executeWithTimeLock` (`P_native`).
+3. **Risk Reviewer (`R`):** Independent signer who evaluates the intent and signs `RiskApproval` (`approve` or `deny`).
+4. **Human Approver (`H`):** Signs both `APPLICATION` (`WorkflowVault`) and `NATIVE` (`SIGN_META_APPROVE`) approvals in `/approvals/[id]`.
+5. **Broadcaster (`B`):** Backend relayer that submits already-signed meta-transactions on-chain (`BROADCASTER_ROLE`). Cannot approve or propose.
+6. **Recovery (`X`):** Cold recovery address set when deploying `BasicAccount`.

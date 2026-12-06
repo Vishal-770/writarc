@@ -1,0 +1,28 @@
+---
+title: "Bloxchain Accounts (BasicAccount)"
+description: "Deploy and inspect BasicAccount smart accounts cloned from BasicFactory on Base Sepolia."
+---
+
+Every `FINANCIAL_V1` workflow executes its protected settlements through an official Bloxchain **`BasicAccount`** deployed from `BasicFactory` (`0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8`) on Base Sepolia (`84532`).
+
+<Note>
+Ordinary workflows (without `chain.protectedPayment`) do **not** require a `BasicAccount`.
+</Note>
+
+## Deploying a BasicAccount (`/accounts`)
+
+1. Navigate to **Governance → Accounts** (`/accounts`).
+2. Click **Deploy BasicAccount**.
+3. Your connected SIWE wallet becomes the **Owner (`O`)**, and you provide a distinct **Recovery (`X`)** address.
+4. Switch your wallet to Base Sepolia (`84532`) and confirm the transaction:
+   - `POST /v1/accounts/prepare` builds the `BasicFactory.cloneBlox` transaction.
+   - Your browser wallet signs and broadcasts it (`sendTransactionAsync`).
+   - `POST /v1/accounts/reconcile` verifies `isClone` on-chain and records the account (with `BroadcastRecovery` if the browser confirmation is interrupted).
+
+## Inspecting an Account (`/accounts/[id]`)
+
+Opening `/accounts/[id]` calls `GET /v1/accounts/:id/config`, performing a live on-chain read via `GuardController`:
+- **Balances:** Native ETH and `TestToken` (`TUSDC`, `0x693e2b15488998243ad64255cba0e1f58bd7786c`).
+- **Governance Roots:** `Owner`, `Broadcaster`, `Recovery`, and `timeLockPeriodSec`.
+- **Native Bloxchain Roles Tab:** Shows every `roleName` / `roleHash` and authorized wallet addresses.
+- **WorkflowVault Deployments Tab:** Lists every `WorkflowVault` targeting this `BasicAccount` with **Manage** links to `/deployments/[id]`.

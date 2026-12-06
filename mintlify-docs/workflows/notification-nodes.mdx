@@ -1,0 +1,26 @@
+---
+title: "Email Notification Node (notify.email)"
+description: "Send durable email notifications via Gmail SMTP Outbox to verified workspace recipients."
+---
+
+`notify.email` (`in` → `out`, `onError: 'error-port'` allowed) enqueues a durable notification in the `Outbox` table for `NotificationsService` to deliver to verified workspace recipients (`/settings/email`).
+
+## Configuration
+
+- `subject`: Email subject string
+- `messageBinding`: `Binding` (`literal` or `ref`) resolving to the notification body
+- `eventType` (optional): Notification category tag
+
+## Output (`out`)
+
+```json
+{
+  "notificationId": "v3:email:<runId>:<nodeId>",
+  "status": "queued",
+  "queuedAt": "2026-12-06T09:00:00.000Z"
+}
+```
+
+- In `TEST` mode, `status` is `'preview_skipped'` with `previewOnly: true`.
+- When `GMAIL_ENABLED=false`, `status` is `'skipped_disabled'` (no SMTP call is made).
+- When `GMAIL_ENABLED=true`, `NotificationsService` delivers via Gmail SMTP with exponential backoff up to `OUTBOX_MAX_ATTEMPTS` (default `5`).

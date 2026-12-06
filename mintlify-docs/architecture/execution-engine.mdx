@@ -1,0 +1,40 @@
+---
+title: "Execution Engine & Job Queue"
+description: "How RunsService schedules, fences, retries, and advances V3 workflow DAGs using PostgreSQL SKIP LOCKED."
+---
+
+Writarc's execution engine (`packages/runtime/src/queue.ts` and `apps/api/src/runs/runs.service.ts`) is backed entirely by PostgreSQL — no external Redis or message broker is required.
+
+## PostgreSQL `SKIP LOCKED` Job Queue
+
+Jobs are stored in the `jobs` table (`Job` model) and claimed atomically using `FOR UPDATE SKIP LOCKED` in `claimNextJob(prisma, workerId, leaseSeconds)`.
+
+- **Job States:** `READY` → `LEASED` → `DONE` | `READY` (rescheduled) | `DEAD` (when `attempts >= maxAttempts`, default `5`).
+- **Attempt Fencing:** Each claim increments `fence` and `attempts` and sets `leaseUntil`. Workers must present matching lease tokens so stale workers cannot overwrite newer state.
+- **Confirmation Polling:** When an on-chain action throws `AwaitingConfirmation`, `RunsService` resets `attempts: 0` and reschedules the job after 30 seconds so receipt polling never exhausts `maxAttempts`.
+- **Job Kinds:** `EXECUTE_V3_NODE`, `EXECUTE_V3_NODE_RESUME`, `PREPARE_INTENT`, `SUBMIT_NATIVE_APPROVAL`, `RECONCILE_TX`.
+
+## Concurrency & Advisory Locks
+
+- `RUNS_POLL_INTERVAL_MS` (default `1500` ms) and `RUNS_WORKER_CONCURRENCY` (default `4`) control worker throughput.
+- Every graph state transition (`completeV3NodeAndAdvance`, `failV3Node`) acquires a PostgreSQL transaction advisory lock:
+  ```sql
+  pg_advisory_xact_lock(hashtext('run-advance:' || runId))
+  ```
+  This guarantees race-free fan-in evaluation when parallel branches finish simultaneously.
+
+## Run, Node & Edge State Machines
+
+- **Run Status (`Run.status`):** `QUEUED` → `RUNNING` ↔ `WAITING` → `COMPLETED` | `FAILED` | `STOPPED` | `CANCELLED`.
+- **NodeRun Status:** `PENDING` → `READY` → `RUNNING` → `SUCCEEDED` | `SKIPPED` | `FAILED` | `CANCELLED`, or suspended in `WAITING` (`chain.protectedPayment`), `WAITING_AGENT` (`agent.task`, `agent.propose`, deferred trigger auth), or `WAITING_TIMER` (`flow.wait`).
+- **Edge Evaluation (`EdgeState`):**
+  - Every edge starts as `UNKNOWN`.
+  - When a node succeeds with `activePorts`, outgoing edges matching `activePorts` become `ACTIVE` (carrying the node output payload); all other outgoing edges become `INACTIVE`.
+  - Downstream nodes wait until **no** incoming edge is `UNKNOWN`. For `data.merge` with `mode: 'selected-branch'`, at least one incoming edge must be `ACTIVE`; for all other nodes, **every** incoming edge must be `ACTIVE`, otherwise the node is marked `SKIPPED` and propagates `INACTIVE` downstream.
+
+## Timeouts, Retries & Error Ports
+
+- **In-Process Nodes:** Guarded by `Promise.race` with `timeoutMs` clamped to `500..300_000` ms (`NODE_TIMEOUT` on expiry).
+- **External Agent Tasks:** `sweepExpiredAgentTasks()` runs on every worker tick and marks expired `PENDING`/`LEASED` tasks as `FAILED` (`TASK_TIMEOUT`).
+- **Retries:** Non-protected nodes retry up to `maxAttempts` (`1..5`) with exponential backoff `Math.max(500, retryBackoffMs) * 2^(attemptNo - 1)`.
+- **Error Ports:** Nodes with `allowedErrorMode === 'error-port'` (`agent.task`, `http.read`, `chain.balance`, `chain.read`, `chain.simulate`, `notify.email`) can route exhausted failures to their `'error'` output port instead of failing the run.

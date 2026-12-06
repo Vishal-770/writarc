@@ -1,37 +1,57 @@
 ---
 title: "Quickstart"
-description: "Set up a governed AI agent workflow on Base Sepolia"
+description: "Sign in with Ethereum, pair an AI agent via @writarc/agent-connector, and execute your first workflow."
 ---
 
-## 1. Deploy a Bloxchain `BasicAccount`
-Open **Accounts** (`/accounts`), connect your Owner wallet on Base Sepolia (`84532`), specify a separate Recovery (`X`) address, and deploy your `BasicAccount`.
+Follow these steps to go from zero to a running governed workflow on [Writarc](https://writarc.0xvishal.xyz).
 
-## 2. Link Wallets & Signers
-On **Wallets & Signers** (`/wallets`), link and verify:
-- **Human Approver (`H`)** — your wallet that approves protected payments and Bloxchain meta-transactions.
-- **Native Requester (`P_native`)** — funded with a small amount of Base Sepolia ETH for `executeWithTimeLock`.
+<Steps>
+  <Step title="Sign in & create a workspace">
+    1. Open `/login` and connect your EVM wallet on **Base Sepolia** (`chainId: 84532`).
+    2. Sign the SIWE (Sign-In with Ethereum) challenge to establish an authenticated session.
+    3. On `/dashboard`, create your first workspace (your wallet becomes `OWNER`).
+  </Step>
+  <Step title="Install @writarc/agent-connector">
+    Install the official CLI globally on the machine where your AI agent runs:
+    ```bash
+    npm install -g @writarc/agent-connector@0.1.2
+    ```
+  </Step>
+  <Step title="Register & pair your AI agent">
+    1. Go to **Resources → Agents** (`/agents`) and click **Register Agent**.
+    2. Choose a provider (`CLAUDE_CODE`, `CODEX`, `ANTIGRAVITY`, or `CUSTOM`) and role (`GENERAL`, `TASK_EXECUTOR`, `PROPOSER`, or `RISK_REVIEWER`).
+    3. Click **Pair** to generate a 10-minute `pair_...` code, then run:
+    ```bash
+    writarc-connector pair --profile my-agent --code pair_... --walletless --api https://writarc.0xvishal.xyz/api
+    ```
+    4. Click **Confirm Pairing** in the Writarc UI, then redeem your scoped Bearer token:
+    ```bash
+    writarc-connector redeem --profile my-agent --handle <redemptionHandle>
+    ```
+  </Step>
+  <Step title="Connect via MCP or Autonomous Runner">
+    <Tabs>
+      <Tab title="Interactive MCP (Claude / Codex / Antigravity)">
+        Start the stdio MCP server or register it with your AI client:
+        ```bash
+        claude mcp add writarc-agent -- writarc-connector mcp --profile my-agent
+        ```
+      </Tab>
+      <Tab title="Autonomous Runner">
+        Start the polling runner to automatically claim and execute `agent.task` and `agent.propose` jobs:
+        ```bash
+        writarc-connector runner --profile my-agent
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Create, compile, publish & run a workflow">
+    1. Go to **Workspace → Workflows** (`/workflows`), click **Create workflow**, and select a template (`v3-starter`, `v3-blank`, or `v3-governed`).
+    2. In **Workflow Studio** (`/studio/[id]`), click **Save draft → Compile → Publish → Activate**.
+    3. Click **Run** (`TEST` or `LIVE`) and inspect the live execution graph at `/runs/[id]`.
+  </Step>
+</Steps>
 
-## 3. Register & Pair Agents
-On **Agents** (`/agents`), register your **Proposer (`P`)** and **Risk Reviewer (`R`)** agents, then install the connector:
-
-```bash
-npm install -g @writarc/agent-connector@0.1.2
-```
-
-Pair your agent (`writarc-connector pair ...`), confirm pairing in the UI, run `writarc-connector redeem ...`, and start the runner:
-
-```bash
-writarc-connector runner --profile <profile-slug>
-```
-
-## 4. Compile, Publish, Deploy & Fund
-1. In **Studio**, build or import a workflow graph and configure the **Financial Governance Header** (`BasicAccount`, `Proposer`, `Risk Reviewer`, `Human Approver`, ERC-20 `Token`, `Global Cap`).
-2. Click **Save draft → Compile → Publish**.
-3. Open **Deployments** (`/deployments/[id]`):
-   - **1. Deploy `WorkflowVault`**
-   - **2. Configure Bloxchain Roles & Verify** (`RuntimeRBAC` + `GuardController`)
-   - **Fund Vault** with ERC-20 tokens.
-4. Activate the version in Studio and click **Run**.
-
-## 5. Approve & Settle
-When a protected payment pauses for human intervention, open **Approvals** (`/approvals`) to inspect the Proposer + Risk Reviewer signatures and sign the Bloxchain approval meta-transaction.
+<Tip>
+Ready to build a full multi-agent financial settlement pipeline with `WorkflowVault` and Bloxchain? Read the [End-to-End Workflow Guide](/workflows/create-workflow-guide).
+</Tip>

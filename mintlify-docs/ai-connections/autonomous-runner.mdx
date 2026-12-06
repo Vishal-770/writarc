@@ -1,0 +1,23 @@
+---
+title: "Autonomous Runner & Reasoning Isolation"
+description: "Run writarc-connector runner in production and enforce process/key isolation between reasoning and signing."
+---
+
+Start the autonomous polling loop for an agent profile:
+
+```bash
+writarc-connector runner --profile <slug> [--poll-ms 3000]
+```
+
+On each tick (`WRITARC_POLL_INTERVAL_MS`, default `3000` ms, min `500` ms), the runner:
+1. Sends `POST /v1/agent/heartbeat` (`{ runner: true }`).
+2. Fetches `GET /v1/agent/tasks`.
+3. Claims and executes `EXECUTE_AGENT_TASK`, `PROPOSE_ACTION`, `CONNECTION_TEST`, `SIGN_INTENT`, `CREATE_NATIVE_REQUEST`, and `AUTHORIZE_INVOCATION`.
+4. Note: `EVALUATE_RISK` requires an explicit `riskDecision` (`--headless` runner throws `RISK_DECISION_REQUIRED`; auto-approval is disabled).
+
+## Reasoning Isolation Boundary
+
+If a profile holds a local signing private key (`secrets.privateKey`) and its provider is `CLAUDE_CODE` or `CODEX`, `executeClaimedTask` **refuses** to spawn the LLM CLI subprocess (`REASONING_ISOLATION_REQUIRED`).
+
+- **Recommended Production Setup:** Run reasoning (`agent.task`, `agent.propose`) on a separate `--walletless` agent profile under a dedicated OS user/container, and run financial signing (`SIGN_INTENT`, `CREATE_NATIVE_REQUEST`) on a separate signing profile with `writarc-connector policy authorize` enabled.
+- **Local Dev Override:** Only if you intentionally want both on one dev profile, pass `--allow-unisolated-reasoning` or set `WRITARC_ALLOW_UNISOLATED_REASONING=1`.

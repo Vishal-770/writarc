@@ -1,0 +1,28 @@
+---
+title: "Connecting OpenAI Codex CLI"
+description: "Configure OpenAI Codex CLI to connect to Writarc via MCP or run headlessly with codex exec."
+---
+
+You can connect **OpenAI Codex CLI** (`provider: "CODEX"`) interactively via MCP or headlessly via `writarc-connector runner`.
+
+## Option 1: Interactive MCP (`~/.codex/config.toml`)
+
+Add the Writarc MCP server to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.writarc_agent]
+command = "writarc-connector"
+args = ["mcp", "--profile", "<slug>"]
+```
+
+## Option 2: Autonomous Polling Runner
+
+`writarc-connector runner` spawns `codex` (`WRITARC_CODEX_BIN`, default `codex`) non-interactively with:
+
+```text
+codex exec --json --skip-git-repo-check --sandbox read-only -c approval_policy="never" -o <outputPath> [--output-schema <schemaPath>] <prompt>
+```
+
+- Runs in an isolated temporary directory (`writarc-codex-*`) with `shell: false`.
+- Passing `-c approval_policy="never"` ensures Codex never blocks waiting for interactive TUI approval during automated workflow runs.
+- Enforces `WRITARC_REASONING_TIMEOUT_MS` (default `110000` ms) and scrubs sensitive env vars.

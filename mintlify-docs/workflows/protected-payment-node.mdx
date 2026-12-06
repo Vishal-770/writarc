@@ -1,0 +1,29 @@
+---
+title: "Protected Payment Node (chain.protectedPayment)"
+description: "Execute governed ERC-20 settlements through the 6-stage Bloxchain + WorkflowVault pipeline."
+---
+
+`chain.protectedPayment` (`in` → `out`, `onError: 'stop-only'`, max `4` per workflow) settles an ERC-20 transfer through an immutable `WorkflowVault` under a Bloxchain `BasicAccount`.
+
+## Configuration
+
+- `actionId`: Unique action identifier (e.g., `"A"`, `"B"`)
+- `recipient`: Non-zero EVM recipient address
+- `maxAmountBaseUnits`: Positive `uint256` decimal string (`^[1-9][0-9]*$`)
+- `amountBinding` (optional): Binding to an upstream amount (e.g., `propose_a.out.amountBaseUnits`). Falls back to `run.input[actionId]` → `run.input.amountBaseUnits` → `maxAmountBaseUnits`.
+- `riskPrompt` (optional): Context passed to the `RISK_REVIEWER` agent.
+
+<Warning>
+`chain.protectedPayment` cannot be placed inside a `logic.if` or `logic.switch` branch (`UNSUPPORTED_CONDITIONAL_PROTECTED_PATH`).
+</Warning>
+
+## `TEST` vs. `LIVE` Execution
+
+- **`TEST` Mode:** Skips on-chain settlement and outputs `{ previewOnly: true, actionId, recipient, amountBaseUnits, txHash: '0xPREVIEW_ONLY', status: 'PREVIEW_ONLY' }`.
+- **`LIVE` Mode (6-Stage Pipeline):**
+  1. `READY → WAITING_PROPOSER`: `PREPARE_INTENT` creates `Intent` + `SIGN_INTENT` task.
+  2. `WAITING_PROPOSER → WAITING_RISK`: Verifies Proposer EIP-712 `Intent` sig, creates `EVALUATE_RISK` task.
+  3. `WAITING_RISK → WAITING_H_INTENT`: Verifies Risk Reviewer `RiskApproval`, creates `APPLICATION` `Approval`.
+  4. `WAITING_H_INTENT → WAITING_NATIVE_REQUEST`: Human Approver signs `HumanApproval`; backend encodes `WorkflowVault.settle(...)` and creates `CREATE_NATIVE_REQUEST` task.
+  5. `WAITING_NATIVE_REQUEST → WAITING_H_NATIVE`: `P_native` submits `GuardController.executeWithTimeLock`; creates `NATIVE` `Approval`.
+  6. `WAITING_H_NATIVE → SUBMITTING → CONFIRMING → SETTLED`: Human signs `SIGN_META_APPROVE`, Broadcaster relays `approveTimeLockExecutionWithMetaTx`, and `RECONCILE_TX` confirms `WorkflowVault.ActionSettled` on Base Sepolia.

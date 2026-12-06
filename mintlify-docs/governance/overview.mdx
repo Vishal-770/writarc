@@ -1,0 +1,22 @@
+---
+title: "Governance Overview"
+description: "How Writarc enforces separation of duties, dual-layer policy checks, and review-before-settle approvals."
+---
+
+Writarc's governance model ensures that **no single AI agent, human operator, or backend relayer** can unilaterally authorize and settle an on-chain financial transfer.
+
+## Authority Roles (`5+` Distinct Identities)
+
+| Role | Symbol | Authority & Restrictions |
+| :--- | :--- | :--- |
+| **Owner** | `O` (`OWNER_ROLE`) | Deploys `BasicAccount`, configures `GuardController`/`RuntimeRBAC` via meta-txs, funds vaults, signs `revoke`/`refund`/`cancel`. **Cannot** sign `WorkflowVault` `settle` meta-approvals (`SignerNotAuthorized`). |
+| **Proposer** | `P_intent` / `M` & `P_native` | `P_intent` (EOA or 2-of-2 MPC `M`) signs EIP-712 `Intent`. `P_native` (`PROPOSER_ROLE`) submits `executeWithTimeLock`. **Cannot** self-approve (`SignerNotAuthorized`), fast-path, or broadcast (`NoPermission`). |
+| **Risk Reviewer** | `R` | Independent signer who signs EIP-712 `RiskApproval` (`approve` or `deny`). Must be distinct from `P` and `H`. |
+| **Human Approver** | `H` (`APPROVER_ROLE`) | Signs both `APPLICATION` (`WorkflowVault`) and `NATIVE` (`SIGN_META_APPROVE`) approvals. **Cannot** propose or broadcast. |
+| **Broadcaster** | `B` (`BROADCASTER_ROLE`) | Relays pre-signed meta-transactions (`BROADCASTER_PRIVATE_KEY`). Zero unilateral signing authority. |
+| **Recovery** | `X` (`RECOVERY_ROLE`) | Separate cold recovery address specified at `BasicAccount` creation. |
+
+## Two-Layer Enforcement
+
+1. **Bloxchain Native Layer (`GuardController` + `RuntimeRBAC`):** Enforces `onlyAccount`, target whitelisting (`TargetNotWhitelisted`), function selector permissions (`NoPermission`), authorized signers (`SignerNotAuthorized`), calldata integrity (`MetaTxRecordMismatchStoredTx`), and state transitions (`TransactionStatusMismatch`).
+2. **Application Layer (`WorkflowVault.sol`):** Verifies `policyHash` parity, `P`/`R`/`H` EIP-712 signatures, recipient & token allowlists, per-action max amounts, global budget, expiry, replay protection, and `dependencyMask` ordering.

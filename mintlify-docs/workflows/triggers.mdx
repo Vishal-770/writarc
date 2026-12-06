@@ -1,0 +1,34 @@
+---
+title: "Trigger Nodes"
+description: "Configure trigger.manual, trigger.agent, and trigger.blockchainEvent entry points."
+---
+
+Every V3 workflow must contain **exactly one** trigger node (`0` input ports, `1` output port `out`, `onError: 'stop-only'`).
+
+## `trigger.manual`
+
+Invoked manually by a workspace user via the Studio **Run** button or `POST /v1/activations/:id/invoke`.
+
+- **Config:** `{ inputSchema: Json, helpText?: string, defaultInput?: Json }`
+- **Output (`out`):**
+  ```json
+  {
+    "input": { "...": "validated triggerInput" },
+    "invocation": { "kind": "manual", "runId": "...", "initiatedBy": "...", "receivedAt": "..." }
+  }
+  ```
+
+## `trigger.agent`
+
+Invoked by a paired AI agent via `POST /v1/activations/:id/agent-invoke` or the MCP `invoke_workflow` tool.
+
+- **Config:** `{ allowedAgentIds?: string[], inputSchema: Json, defaultInput?: Json }`
+- **Security:** `POST /v1/activations/:id/agent-invoke` fails closed (`AGENT_SCOPE_DENIED`) unless `allowedAgentIds` is non-empty and contains the calling agent's ID. Rate-limited via `AGENT_INVOKE_RATE_LIMIT_PER_MIN` (default `60`).
+- **Output (`out`):** `{ input, invocation: { kind: 'agent', runId, initiatedBy, receivedAt } }`
+
+## `trigger.blockchainEvent`
+
+Polled automatically by `EventsService` (`EVENTS_POLL_INTERVAL_MS`, `EVENTS_BATCH_BLOCKS`) with `EventCheckpoint` reorg protection and `pg_try_advisory_lock`.
+
+- **Config:** `{ contractRevisionId: string, eventSignature: string, confirmations: 1..64, startMode?: 'next-block' | 'from-block', startBlock?: string, indexedFilter?: object }`
+- **Output (`out`):** `{ args, eventSignature, emitter, chainId, blockNumber, blockHash, transactionHash, transactionIndex, logIndex, removed }`

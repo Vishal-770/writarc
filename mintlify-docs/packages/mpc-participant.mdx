@@ -1,0 +1,31 @@
+---
+title: "@writarc/mpc-participant"
+description: "2-of-2 DKLs23 threshold ECDSA participant server (writarc-mpc) and DKG/signing coordinator."
+---
+
+`@writarc/mpc-participant` (`v0.1.0`, CLI: `writarc-mpc`) runs isolated Party `0` and Party `1` threshold ECDSA servers using `@silencelaboratories/dkls-wasm-ll-node@1.2.0`.
+
+## CLI Commands
+
+### `writarc-mpc serve`
+```bash
+writarc-mpc serve --party 0 --port 4100 --host 127.0.0.1 --storage ./mpc-0
+```
+Supports `--share-secret`, `--hmac-secret`, `--session-ttl-ms`, `--allow-raw-digest`, and consent allowlists (`--max-amount`, `--allowed-recipients`, `--allowed-policies`, `--allowed-tokens`, `--allowed-vaults`). In `NODE_ENV=production`, missing or `dev-` prefixed secrets are rejected.
+
+### `writarc-mpc keygen`
+```bash
+writarc-mpc keygen --ceremony <id> --peer0 http://127.0.0.1:4210 --peer1 http://127.0.0.1:4211 --hmac0 <s0> --hmac1 <s1>
+```
+
+### `writarc-mpc sign-challenge`
+```bash
+writarc-mpc sign-challenge --ceremony <id> --profile <profileId> --address <0x...> --peer0 ... --peer1 ...
+```
+
+## Participant HTTP Endpoints
+
+All endpoints require `x-mpc-hmac` HMAC-SHA256 over the raw request body (`401` on mismatch):
+- **Health:** `GET /health`, `GET /health/live`
+- **DKG:** `POST /dkg/start`, `/dkg/round2`, `/dkg/round3`, `/dkg/round4`, `/dkg/finish`
+- **Signing:** `POST /sign/start` (enforces `409 SESSION_REPLAYED`, `verifyTypedIntentContext`, and `403 CONSENT_DENIED`), `/sign/round2`, `/sign/round3`, `/sign/round4` (`400 DIGEST_MISMATCH`), `/sign/combine`, `/sign/abort`

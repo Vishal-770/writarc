@@ -1,20 +1,40 @@
 ---
-title: "Four-Layer Architecture"
-description: "How Writarc separates agent reasoning from authorization, signing, and on-chain enforcement"
+title: "System Architecture & Data Flow"
+description: "End-to-end architecture of Writarc across Next.js Web, NestJS API, PostgreSQL job queues, MPC nodes, and Bloxchain."
 ---
 
-Writarc enforces a strict four-layer boundary so no single AI agent or API server can unilaterally move funds:
+Writarc is designed around a strict separation between **off-chain agent intelligence**, **deterministic workflow orchestration**, **threshold cryptography**, and **on-chain Bloxchain enforcement**.
 
-| Layer | Components | Responsibility |
-|---|---|---|
-| **1. Agent Intelligence** | Claude Code, Codex, Antigravity, Custom TypeScript, MCP | Reasoning & proposing bounded intents |
-| **2. Governance Engine** | Policy Compiler, PostgreSQL Durable Queues, Lease Fencing, Risk Review, Human Approval | Deterministic compilation & multi-party authorization |
-| **3. Cryptographic Signing** | Local Encrypted EOA Keystore, 2-of-2 DKLs23 MPC, EIP-712 | Signing typed payment intents & meta-transactions |
-| **4. On-Chain Enforcement** | Bloxchain (`BasicAccount`, `RuntimeRBAC`, `GuardController`), `WorkflowVault` | Verifying roles, caps, allowlists, dependencies & settlement |
+## High-Level Topology
 
-## Separation of Duties
+```
+┌───────────────────────────┐      /api/v1/* proxy      ┌──────────────────────────────┐
+│   Next.js Web (Vercel)    │ ────────────────────────▶ │   NestJS API (:4000 /v1)     │
+│   apps/web (App Router)   │   HttpOnly gwc_session    │   RunsService / EventsService│
+└───────────────────────────┘                           └──────────────┬───────────────┘
+                                                                       │
+        ┌──────────────────────────────────────────────────────────────┼────────────────────────┐
+        │                                                              │                        │
+        ▼                                                              ▼                        ▼
+┌───────────────────────┐                               ┌──────────────────────┐   ┌────────────────────────┐
+│  PostgreSQL 18        │                               │  Agent Connector     │   │  Base Sepolia (84532)  │
+│  34 Prisma models     │                               │  MCP / Poll Runner   │   │  BasicAccount          │
+│  SKIP LOCKED jobs     │                               │  (Claude/Codex/SDK)  │   │  GuardController       │
+└───────────────────────┘                               └──────────┬───────────┘   │  WorkflowVault         │
+                                                                   │               └────────────────────────┘
+                                                                   ▼
+                                                        ┌──────────────────────┐
+                                                        │  2-of-2 DKLs23 MPC   │
+                                                        │  Party 0  │  Party 1 │
+                                                        └──────────────────────┘
+```
 
-1. **Agent Proposer (`P`)** — Proposes and signs the EIP-712 payment intent bound to a specific workflow run and canonical `policyHash`.
-2. **Independent Risk Reviewer (`R`)** — Evaluates the proposal independently and signs a `RiskApproval`. Cannot be the same identity as the Proposer.
-3. **Human Approver (`H`)** — Signs both the vault approval and the Bloxchain `approveTimeLockExecutionWithMetaTx` request.
-4. **Restricted Broadcaster** — A restricted transaction relayer (`BROADCASTER_ROLE`) with no unilateral spending authority; it can only relay already-authorized meta-transactions.
+## Core Components
+
+1. **Web Studio & Governance Console (`apps/web`):** Next.js 15 App Router frontend with RainbowKit + wagmi SIWE authentication. Proxies all requests through `/api/v1/[...path]` to keep `HttpOnly` `gwc_session` cookies same-origin.
+2. **Control Plane & Orchestrator (`apps/api`):** NestJS API serving `/v1/*` endpoints alongside three embedded background workers:
+   - `RunsService` — executes V3 DAG nodes, manages task leases, and drives the 6-stage `chain.protectedPayment` state machine.
+   - `EventsService` — polls Base Sepolia logs for `trigger.blockchainEvent` activations with `EventCheckpoint` reorg protection.
+   - `NotificationsService` — drains the `Outbox` table via Gmail SMTP with exponential backoff.
+3. **Packages (`packages/*`):** Shared workspace libraries for Policy IR (`@writarc/policy-ir`), deterministic compilation (`@writarc/compiler`), runtime queue/state (`@writarc/runtime`), Bloxchain adapter (`@writarc/bloxchain-adapter`), signers (`@writarc/signers`), MPC participant (`@writarc/mpc-participant`), Agent SDK (`@writarc/agent-sdk`), and Agent Connector (`@writarc/agent-connector`).
+4. **On-Chain Contracts (`contracts/`):** `WorkflowVault.sol` (per-run ERC-20 settlement vault) and `BasicAccount` / `GuardController` / `RuntimeRBAC` from `@bloxchain/contracts@2.0.0`.

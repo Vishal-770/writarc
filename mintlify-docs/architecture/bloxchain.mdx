@@ -1,17 +1,30 @@
 ---
-title: "Bloxchain Governance"
-description: "On-chain role separation, target whitelisting, and meta-transaction approvals with Bloxchain"
+title: "Bloxchain Architecture"
+description: "How Writarc integrates BasicFactory, BasicAccount, GuardController, and RuntimeRBAC for on-chain enforcement."
 ---
 
-Writarc integrates **Particle CS / Bloxchain** (`@bloxchain/sdk` and `@bloxchain/contracts`, cloning the official `createx-v1.1.0` deployment on Base Sepolia `84532`) as its on-chain governance layer.
+Writarc uses **Bloxchain** (`@bloxchain/contracts@2.0.0`, `@bloxchain/sdk@2.0.2`) as its on-chain smart account and role-based guard layer on Base Sepolia (`84532`).
 
-## Governed Contract Stack
+## Core Bloxchain Contracts
 
-- **`BasicFactory.cloneBlox` → `BasicAccount`:** Deploys an isolated governed smart account per workspace.
-- **`RuntimeRBAC`:** Enforces role-based permissions across `OWNER_ROLE`, `PROPOSER_ROLE`, `APPROVER_ROLE`, and `BROADCASTER_ROLE`.
-- **`GuardController`:** Whitelists only the deployed `WorkflowVault` target addresses and allowed function selectors (`settle`), blocking arbitrary external calls.
-- **Meta-Transaction Lifecycle:**
-  1. `executeWithTimeLock` creates a pending governed request (`txId`) on `GuardController`.
-  2. `approveTimeLockExecutionWithMetaTx` settles the request once signed by the `APPROVER_ROLE` and relayed by `BROADCASTER_ROLE`.
-  3. `cancelTimeLockExecutionWithMetaTx` lets the Owner cancel pending requests, rejecting any replayed approvals (`TransactionStatusMismatch`).
-- **`WorkflowVault`:** Verifies `onlyAccount` (`BasicAccount`), immutable `policyHash`, token and recipient allowlists, per-action caps, `totalBudget`, `expiry`, and prerequisite `dependencyMask` before transferring ERC-20 funds.
+- **`BasicFactory` (`0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8`):** Deploys isolated `BasicAccount` clones (`BasicAccount` implementation `0xcD82b509a099B69e612eBC8c20bBe9f900b17402`) via `cloneBlox`.
+- **`GuardController`:** Enforces target whitelisting (`TargetNotWhitelisted`), function selector registration, and time-lock / meta-transaction execution (`executeWithTimeLock`, `approveTimeLockExecutionWithMetaTx`, `cancelTimeLockExecutionWithMetaTx`).
+- **`RuntimeRBAC`:** Enforces dynamic role-to-function permissions (`OWNER_ROLE`, `BROADCASTER_ROLE`, `RECOVERY_ROLE`, `PROPOSER_ROLE`, `APPROVER_ROLE`).
+
+<Note>
+Because `@bloxchain/sdk@2.0.2` `ROLES` constants double-encode `bytes66` instead of `bytes32`, `@writarc/bloxchain-adapter` (`packages/bloxchain-adapter/src/manifest.ts`) computes canonical `bytes32` `NATIVE_ROLE_HASHES` directly via `keccak256(toBytes(...))`.
+</Note>
+
+## Review-Before-Settle Semantics
+
+When a protected payment executes:
+
+1. `P_native` calls `GuardController.executeWithTimeLock` targeting `WorkflowVault.settle(...)`.
+2. `H` (`APPROVER_ROLE`) signs the Bloxchain `SIGN_META_APPROVE` EIP-712 typed data (`domain: { name: "Bloxchain", version: "1.1.0" }`).
+3. `B` (`BROADCASTER_ROLE`) relays `approveTimeLockExecutionWithMetaTx`.
+
+Unlike direct `approveTimeLockExecution(txId)`, `approveTimeLockExecutionWithMetaTx` implements **review-before-settle**: once `H` signs and `B` relays the meta-transaction, `GuardController` executes `WorkflowVault.settle(...)` immediately without waiting for `releaseTime` to elapse.
+
+## Multi-Deployment Safety
+
+One `BasicAccount` can host multiple `WorkflowVault` deployments. Before generating `GuardConfigBatch` and `RoleConfigBatch` meta-transactions, `materializeConfig` queries `GuardController.getFunctionWhitelistTargets` and deduplicates already-registered selectors and targets.

@@ -1,0 +1,32 @@
+---
+title: "Flow Control, Retries & Error Ports"
+description: "Pause workflows with flow.wait, terminate branches or runs with flow.stop, and handle failures with retries and error ports."
+---
+
+## `flow.wait`
+
+Pauses execution (`in` → `out`) by transitioning the `NodeRun` to `WAITING_TIMER` and scheduling an `EXECUTE_V3_NODE_RESUME` job.
+
+- **Config:** `{ mode: 'duration' | 'timestamp', durationSeconds?: 1..86400, untilIso?: string }`
+- **Output (`out`):** `{ input: upstreamOutputs, resumedAt: ISOString }`
+
+## `flow.stop`
+
+Explicitly terminates a branch or the entire run (`in` → no outputs).
+
+- **Config:** `{ scope: 'branch' | 'run', result: 'stopped' | 'failed', reason?: string }`
+- **Behavior:**
+  - `result: 'failed'` emits `FLOW_STOP_FAILED`.
+  - `scope: 'run'` with `result: 'stopped'` cancels all non-terminal `NodeRun`s, `AgentTask`s, and `Job`s, sets remaining `UNKNOWN` edges to `INACTIVE`, and marks `Run.status = 'STOPPED'`.
+
+## Retries & Error Ports (`NodeSettings`)
+
+Every node supports `settings`:
+- `timeoutMs`: `1000..86_400_000` (clamped `500..300_000` ms for in-process handlers)
+- `maxAttempts`: `1..5` (exponential backoff: `Math.max(500, retryBackoffMs) * 2^(attemptNo - 1)`)
+- `onError`: `'stop' | 'error-port'`
+
+Nodes supporting `onError: 'error-port'` (`agent.task`, `http.read`, `chain.balance`, `chain.read`, `chain.simulate`, `notify.email`) route exhausted failures to their `'error'` output port with:
+```json
+{ "error": { "code": "...", "message": "...", "nodeId": "...", "attemptNo": 1 } }
+```

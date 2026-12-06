@@ -1,0 +1,24 @@
+---
+title: "BYOA & AI Connections Overview"
+description: "Bring Your Own Agent (Claude Code, Codex CLI, Antigravity, or Custom SDK) with scoped roles and zero uploaded keys."
+---
+
+Writarc's **Bring Your Own Agent (BYOA)** architecture lets you connect any external AI coding agent or custom script without uploading LLM API keys or signing keys to the platform.
+
+## Supported Providers
+
+| Provider | Enum | Transport Options |
+| :--- | :--- | :--- |
+| **Claude Code** | `CLAUDE_CODE` | Interactive MCP (`writarc-connector mcp`) or Autonomous Runner (`claude -p`) |
+| **OpenAI Codex CLI** | `CODEX` | Interactive MCP (`writarc-connector mcp`) or Autonomous Runner (`codex exec`) |
+| **Antigravity** | `ANTIGRAVITY` | Interactive MCP (`mcp_config.json`) |
+| **Custom** | `CUSTOM` | `@writarc/agent-sdk` (TypeScript) or direct `/v1` REST API (Python / Go / etc.) |
+
+## Agent Roles & Scopes (`PRESET_SCOPES`)
+
+| Role | Purpose | Assigned Scopes |
+| :--- | :--- | :--- |
+| `GENERAL` | Walletless worker | `workflow:read`, `workflow:invoke`, `run:read:assigned`, `EXECUTE_AGENT_TASK`, `PROPOSE_ACTION`, `CONNECTION_TEST` |
+| `TASK_EXECUTOR` | Ordinary BYOA worker | `workflow:read`, `workflow:invoke`, `run:read:assigned`, `EXECUTE_AGENT_TASK`, `CONNECTION_TEST` |
+| `PROPOSER` | Financial Proposer (`P`) | `workflow:read`, `workflow:invoke`, `run:read`, `SIGN_INTENT`, `CREATE_NATIVE_REQUEST`, `EXECUTE_AGENT_TASK`, `PROPOSE_ACTION`, `AUTHORIZE_INVOCATION`, `CONNECTION_TEST` |
+| `RISK_REVIEWER` | Independent Risk Auditor (`R`) | `EVALUATE_RISK`, `run:read:assigned`, `CONNECTION_TEST` |

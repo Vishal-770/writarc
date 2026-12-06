@@ -1,0 +1,33 @@
+---
+title: "@writarc/agent-sdk"
+description: "Zero-dependency TypeScript client for the Writarc Agent Runtime REST API (/v1)."
+---
+
+`@writarc/agent-sdk` (`v0.1.0`) is a lightweight, zero-dependency TypeScript client wrapping the Writarc agent API (`15,000` ms default timeout).
+
+## Usage
+
+```ts
+import { GovernanceClient, GovernanceApiError } from '@writarc/agent-sdk';
+
+const client = new GovernanceClient({
+  apiOrigin: 'https://writarc.0xvishal.xyz/api',
+  getToken: () => process.env.WRITARC_AGENT_TOKEN!,
+  timeoutMs: 15000,
+});
+```
+
+## Methods
+
+- `getMe()` → `GET /v1/agent/me`
+- `heartbeat(capabilities)` → `POST /v1/agent/heartbeat`
+- `listWorkflows(cursor?)` → `GET /v1/agent/workflows`
+- `inspectWorkflow(deploymentId)` → `GET /v1/agent/workflows/:deploymentId`
+- `invokeWorkflow(deploymentId, payload)` → `POST /v1/deployments/:deploymentId/invoke`
+- `invokeActivation(activationId, payload)` → `POST /v1/activations/:activationId/agent-invoke`
+- `getRun(runId)` → `GET /v1/runs/:runId`
+- `listTasks(kind?)` → `GET /v1/agent/tasks`
+- `claimTask(taskId)` → `POST /v1/tasks/:taskId/claim`
+- `renewTask(taskId, generation, attemptToken)` → `POST /v1/tasks/:taskId/heartbeat`
+- `completeTask(taskId, { generation, attemptToken, inputHash, result })` → `POST /v1/tasks/:taskId/complete`
+- `failTask(taskId, { generation, attemptToken, failureCode, message })` → `POST /v1/tasks/:taskId/fail`

@@ -1,0 +1,31 @@
+---
+title: "Compiler & Policy IR"
+description: "Deterministic V3 graph compilation, static safety checks, canonical hashing, and lowering to FINANCIAL_V1."
+---
+
+The Writarc compiler (`packages/compiler`) transforms visual V3 workflow graphs (`packages/policy-ir`) into immutable, content-addressed execution plans and Bloxchain permission manifests.
+
+## V3 Compilation Pipeline (`V3_COMPILER_VERSION = '0.3.0'`)
+
+1. **Strict Schema Validation:** Validates the graph against `graphSchema` (`1..64` nodes, `0..128` edges, mutually exclusive `financial` / `customCall` headers).
+2. **Node & Config Validation:** Verifies every node kind exists in `NODE_DEFINITIONS`, `implemented === true` (rejecting `chain.governedCall` with `NODE_UNAVAILABLE`), `onError` compatibility, and validates `config` via `validateRestrictedSchema`.
+3. **Topology Checks:**
+   - Exactly **1 trigger** node (`INVALID_TRIGGER_COUNT` otherwise).
+   - Maximum **4** `chain.protectedPayment` nodes per workflow.
+   - Kahn's topological sort with deterministic tie-breaking (`CYCLE_DETECTED` on cycles).
+   - Reachability from trigger (`ORPHAN_NODE` on unreachable nodes).
+   - Merge validation: `data.merge` requires `>= 2` incoming edges, and `wait-all` mode rejects inputs originating from mutually exclusive branches of the same `logic.if` or `logic.switch` (`AMBIGUOUS_MERGE_WAIT_ALL`).
+4. **Binding & Proposal Checks:**
+   - Every `ref` binding must point to a **strict upstream ancestor** (`NON_ANCESTOR_BINDING`) and cannot access `__proto__`, `prototype`, or `constructor` (`FORBIDDEN_BINDING_PATH`).
+   - Any `agent.propose.linkedPaymentNodeId` must reference a downstream `chain.protectedPayment` node.
+5. **Deterministic Hashing:** Canonicalizes via `stableStringify` to produce `graphHash` and `planHash`.
+
+## Lowering to `FINANCIAL_V1`
+
+When a V3 workflow includes a `financial` header (or `chain.protectedPayment` nodes):
+
+- **No Conditional Protected Paths:** Placing `chain.protectedPayment` inside a `logic.if` or `logic.switch` branch fails compilation with `UNSUPPORTED_CONDITIONAL_PROTECTED_PATH`.
+- **V1 Lowering:** Protected payment nodes and their transitive `chain.protectedPayment` ancestors are lowered into a V1 `SourcePolicy` (`schemaVersion: 1`) and compiled with the V1 compiler (`packages/compiler/src/index.ts`), producing:
+  - `financialPolicyHash` (`keccak256` of ABI-encoded `CANONICAL_POLICY_ABI`)
+  - `financialPolicy` (normalized addresses, `actionId = keccak256(id)`, `dependencyMask` bitmask `0..3`)
+  - `financialManifest` (Bloxchain `PermissionManifest` specifying required and forbidden native roles)

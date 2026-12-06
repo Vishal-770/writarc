@@ -1,0 +1,16 @@
+---
+title: "WorkflowCallGate.sol (Stage E)"
+description: "Single-run, non-custodial fixed-calldata execution gate (currently disabled in Workflow Studio)."
+---
+
+`WorkflowCallGate.sol` (`contracts/src/WorkflowCallGate.sol`, Solidity `0.8.24`, `EIP712("WritarcCallGate", "1")`, `ReentrancyGuard`) is a single-run, non-custodial, nonpayable (`value: 0`, `MAX_CALLDATA_BYTES = 4096`) arbitrary-call gate.
+
+<Warning>
+`chain.governedCall` is currently disabled (`implemented: false`) in Workflow Studio and the V3 compiler while Stage E runtime gating is in effect.
+</Warning>
+
+## Security Properties
+
+- Pins `account`, `proposer`, `reviewer`, `approver`, `signerScheme`, `target`, `expectedTargetCodehash`, `allowedSelector`, `allowedCalldataHash`, `policyExpiry`, and `actionId`.
+- `executeCall(intent, callData, proposerSig, risk, riskSig, human, humanSig)` (`msg.sender == account`, `nonReentrant`) verifies `target.codehash == expectedTargetCodehash`, selector + `keccak256(callData) == allowedCalldataHash`, and 3 EIP-712 signatures (`CallIntent`, `CallRiskApproval`, `CallHumanApproval`) before calling `target.call{value: 0}(callData)`.
+- `revoke()` (`msg.sender == account`) permanently cancels the gate.

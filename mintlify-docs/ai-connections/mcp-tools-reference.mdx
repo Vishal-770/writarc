@@ -1,0 +1,29 @@
+---
+title: "MCP Tools Reference"
+description: "Complete reference of all 13 MCP tools exposed by writarc-connector mcp and their required scopes."
+---
+
+`writarc-connector mcp --profile <slug>` registers **5 always-on tools** plus **8 scope-gated tools**.
+
+## Always-Registered Tools
+
+| Tool | Parameters | Description |
+| :--- | :--- | :--- |
+| `connection_status` | `{}` | Calls `GET /v1/agent/me` and returns agent identity, scopes, and status. |
+| `list_pending_tasks` | `{ kind?: string }` | Lists `PENDING` tasks assigned to this agent (`GET /v1/agent/tasks`). |
+| `claim_task` | `{ taskId: uuid }` | Claims a task and acquires a fenced lease (`generation`, `attemptToken`, `inputHash`). |
+| `renew_task_lease` | `{ taskId: uuid, generation: int, attemptToken: string }` | Extends lease TTL (`POST /v1/tasks/:id/heartbeat`). |
+| `report_task_failure` | `{ taskId: uuid, failureCode: string, message: string, generation?, attemptToken? }` | Reports a structured task failure. |
+
+## Scope-Gated Tools
+
+| Tool | Required Scope | Parameters | Description |
+| :--- | :--- | :--- | :--- |
+| `list_workflows` | `workflow:read` | `{}` | Lists active deployments/workflows accessible to the agent. |
+| `inspect_workflow` | `workflow:read` | `{ deploymentId: uuid }` | Returns compiled policy, vault address, and node metadata. |
+| `invoke_workflow` | `workflow:invoke` | `{ deploymentId?, activationId?, amounts?, input?, idempotencyKey? }` | Triggers a workflow activation or signed deployment. |
+| `get_run` | `run:read` or `run:read:assigned` | `{ runId: uuid }` | Polls run status, node timeline, and output. |
+| `sign_intent` | `task:complete/SIGN_INTENT` | `{ taskId: uuid }` | Verifies local policy allowlists and signs EIP-712 `Intent` (EOA or 2-of-2 MPC). |
+| `complete_risk_review` | `task:complete/EVALUATE_RISK` | `{ taskId: uuid, decision: 'approve' \| 'deny', reason: string }` | Signs EIP-712 `RiskApproval` (requires local EOA key if `approve`). |
+| `submit_native_request` | `task:complete/CREATE_NATIVE_REQUEST` | `{ taskId: uuid }` | Decodes `WorkflowVault.settle` calldata, checks allowlists, submits `executeWithTimeLock`. |
+| `complete_agent_task` | `task:complete/EXECUTE_AGENT_TASK` or `PROPOSE_ACTION` | `{ taskId: uuid, output: object, generation?, attemptToken?, inputHash? }` | Submits schema-validated JSON output for `agent.task` or `agent.propose`. |

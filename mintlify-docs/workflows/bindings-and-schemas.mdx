@@ -1,0 +1,35 @@
+---
+title: "Data Bindings & Restricted Schemas"
+description: "Reference upstream node outputs safely with ref/literal bindings and ReDoS-safe JSON schemas."
+---
+
+## Data Bindings (`Binding`)
+
+Node inputs and parameters accept two binding forms:
+
+1. **Literal Binding:**
+   ```json
+   { "kind": "literal", "value": "10000000" }
+   ```
+2. **Reference Binding (`ref`):**
+   ```json
+   {
+     "kind": "ref",
+     "nodeId": "propose_a",
+     "port": "out",
+     "path": ["amountBaseUnits"],
+     "optional": false
+   }
+   ```
+
+### Safety Rules
+
+- **Strict Ancestor Rule:** The compiler rejects any `ref` whose `nodeId` is not a strict upstream ancestor (`NON_ANCESTOR_BINDING`).
+- **Prototype Guard (`resolveSafePath`):** Blocks `__proto__`, `prototype`, and `constructor` (`FORBIDDEN_BINDING_PATH`), limits path depth to `16`, and uses `Object.prototype.hasOwnProperty`.
+
+## Restricted JSON Schemas (`validateRestrictedSchema`)
+
+Used by `trigger.manual`, `trigger.agent`, `agent.task`, and `data.output` to validate payloads safely:
+
+- **Allowed keywords only:** `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `minLength`, `maxLength`, `pattern`, `minimum`, `maximum`, `minItems`, `maxItems`, `description`, `title`, `default`, `format`.
+- **Limits:** Max depth `12`, max `64` properties, regex length `<= 128`, and rejects nested quantifiers (ReDoS protection) and prototype keys.

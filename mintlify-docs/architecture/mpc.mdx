@@ -1,14 +1,28 @@
 ---
-title: "2-of-2 DKLs23 MPC Signing"
-description: "Distributed key generation and threshold ECDSA signing without assembling a full private key"
+title: "2-of-2 DKLs23 Threshold MPC"
+description: "How Writarc splits Proposer intent signing across two isolated DKLs23 participants without ever reconstructing a private key."
 ---
 
-Writarc implements **2-of-2 DKLs23 threshold ECDSA** (`@writarc/mpc-participant`) so Proposer intent keys are never stored in full in the API, database, or any single participant process.
+Writarc supports **2-of-2 DKLs23 threshold ECDSA** (`signerScheme: 'threshold-ecdsa-2of2'`) powered by `@writarc/mpc-participant` and `@silencelaboratories/dkls-wasm-ll-node@1.2.0`.
 
-## How It Works
+<Warning>
+`@silencelaboratories/dkls-wasm-ll-node@1.2.0` is distributed under the Silence Laboratories Non-Commercial Use License (`docs/mpc/license-review.md`). Review licensing terms before commercial deployment.
+</Warning>
 
-1. **Independent Participant Processes:** Two participant services (`party 0` and `party 1`) maintain separate encrypted key-share storage and authenticate ceremony/signing requests via HMAC.
-2. **Distributed Key Generation (DKG):** Both participants run a keygen ceremony to derive a shared Ethereum threshold address (`M`) and public key fingerprint, then jointly sign a ceremony verification proof (`sign-challenge`) before the signer profile is marked `VERIFIED`.
-3. **Threshold Intent Signing:** During `SIGN_INTENT`, both participants jointly produce one valid EIP-712 ECDSA signature for `WorkflowVault.settle(...)` without reconstructing the full private key.
+## Security Properties
 
-> Running the two MPC participant services on separate hosts gives them independent host security boundaries.
+- **No Single Point of Compromise:** Party 0 and Party 1 run in separate OS/container boundaries with independent `MPC_SHARE_SECRET` and `MPC_HMAC_SECRET` values.
+- **No Key Reconstruction:** Neither the Writarc API, PostgreSQL, nor either participant ever sees the full private key.
+- **Encrypted Share Storage:** Key shares are saved locally as `share-${partyId}-${keyId}.enc.json` (`0o600`), encrypted with AES-256-GCM + `scrypt` (`AAD: "${partyId}:${keyId}"`).
+- **Typed Context & Consent Guard:** `/sign/start` enforces `verifyTypedIntentContext` (checking EIP-712 `Intent` digest + expiry, or one-time `ceremonyProof` persisted in `used-ceremony-proofs.json`) and local `onSignConsent` allowlists (`MPC_MAX_AMOUNT`, `MPC_ALLOWED_RECIPIENTS`, `MPC_ALLOWED_POLICIES`, `MPC_ALLOWED_TOKENS`, `MPC_ALLOWED_VAULTS`).
+
+## Ceremony & Signing Lifecycle
+
+1. **Register Ceremony (`POST /v1/signers/ceremonies`):** Creates a `KeyCeremony` in `/agents/[id]?tab=mpc`.
+2. **Distributed Keygen (`writarc-mpc keygen`):** Executes 4 DKG rounds (`/dkg/start`, `/round2`, `/round3`, `/round4`, `/finish`) between `peer0` and `peer1`, deriving the shared threshold Ethereum address `M`.
+3. **Challenge Proof (`writarc-mpc sign-challenge`):** Both parties jointly sign a one-time ceremony proof message, and the owner confirms via `POST /v1/signers/ceremonies/:id/confirm`.
+4. **Runtime Signing (`ThresholdECDSASigner`):** When a `PROPOSER` agent claims `SIGN_INTENT`, `@writarc/signers` runs `/sign/start` → `/round2` → `/round3` → `/round4` → `/sign/combine` (with `x-mpc-hmac` HMAC-SHA256 authentication on every request) and verifies `recoverTypedDataAddress === M`.
+
+<Note>
+In `threshold-ecdsa-2of2` mode, `M` (`intentAddress`) signs the off-chain EIP-712 `Intent`, while a separate EOA `P_native` (`nativeAddress`) submits `GuardController.executeWithTimeLock` on Bloxchain `BasicAccount`.
+</Note>

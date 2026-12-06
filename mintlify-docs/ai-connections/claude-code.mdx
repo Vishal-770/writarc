@@ -1,0 +1,26 @@
+---
+title: "Connecting Claude Code"
+description: "Configure Claude Code to connect to Writarc via MCP or run autonomously with claude -p."
+---
+
+You can connect **Claude Code** (`provider: "CLAUDE_CODE"`) either interactively via MCP or headlessly via the autonomous polling runner.
+
+## Option 1: Interactive MCP
+
+Register the `writarc-agent` MCP server in Claude Code:
+
+```bash
+claude mcp add writarc-agent -- writarc-connector mcp --profile <slug>
+```
+
+Inside Claude Code, you can ask Claude to run `connection_status`, `list_pending_tasks`, `claim_task`, and `complete_agent_task`.
+
+## Option 2: Autonomous Polling Runner
+
+`writarc-connector runner` spawns `claude` (`WRITARC_CLAUDE_BIN`, default `claude`) with:
+```text
+claude -p --output-format json [--json-schema <schema>] <prompt>
+```
+- Runs in an isolated temporary directory (`writarc-claude-*`) with `shell: false`.
+- Enforces a `262,144` byte stdout limit and `WRITARC_REASONING_TIMEOUT_MS` (default `110000` ms).
+- Scrubs all sensitive environment variables (`CONNECTOR_PRIVATE_KEY`, `MPC_SHARE_SECRET`, `WRITARC_AGENT_TOKEN`, etc.) before spawning.

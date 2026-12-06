@@ -1,0 +1,16 @@
+---
+title: "@writarc/compiler & @writarc/policy-ir"
+description: "V1/V3 schemas, EIP-712 typed data definitions, deterministic compiler, and PermissionManifest synthesis."
+---
+
+## `@writarc/policy-ir`
+
+Defines the canonical types, Zod validators, and EIP-712 schemas shared across the API, Web Studio, Compiler, and Agent Connector:
+- **V1 Types & Zod (`types.ts`, `schema.ts`):** `SourcePolicy` (`schemaVersion: 1`), `actors`, `actions` (1–4).
+- **V3 Graph & Registry (`v3.ts`):** `graphSchema`, `NODE_DEFINITIONS` (19 implemented node kinds), `Binding` (`literal` / `ref`), `resolveSafePath`, and `validateRestrictedSchema`.
+- **EIP-712 Intent Types (`intent.ts`):** Domain `GovernedWorkflowVault` v1 (`Intent`, `RiskApproval`, `HumanApproval`).
+
+## `@writarc/compiler`
+
+- **V1 Compiler (`index.ts`):** `parseSourcePolicy` → `analyzeGraph` (Kahn's topological sort + `dependencyMask`) → `analyzeRolesAndBudgets` → `normalizePolicy` → `buildExecutionPlan` → `encodeCanonicalPolicy` (`policyHash`) → `synthesizePermissionManifest` → `renderExplainReport`.
+- **V3 Compiler (`v3.ts`, `V3_COMPILER_VERSION = '0.3.0'`):** Validates DAG topology, cycle freedom, reachability, `wait-all` branch exclusivity, strict ancestor bindings, computes deterministic `graphHash` / `planHash`, and lowers `FINANCIAL_V1` graphs to V1 `compile(...)`.

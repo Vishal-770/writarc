@@ -1,0 +1,22 @@
+---
+title: "Workflows Overview"
+description: "Compose V3 DAG workflows (schemaVersion: 3) for ordinary off-chain automation or FINANCIAL_V1 governed settlement."
+---
+
+Writarc workflows are directed acyclic graphs (`schemaVersion: 3`) authored in **Workflow Studio** (`/studio/[id]`) or imported as JSON (`POST /v1/workflows/import`).
+
+## Two Workflow Profiles
+
+| Feature | Ordinary Workflow | Protected Financial Workflow (`FINANCIAL_V1`) |
+| :--- | :--- | :--- |
+| **Governance Header** | None | `financial` (`account`, `token`, `proposer`, `riskReviewer`, `humanApprover`, `broadcaster`, `signerScheme`, `globalCapBaseUnits`, `expiryUnix`) |
+| **Protected Payment Nodes** | `0` | `1` to `4` `chain.protectedPayment` nodes (must not be inside `logic.if` / `logic.switch` branches) |
+| **`BasicAccount` & `WorkflowVault`** | Not required | Required for `LIVE` runs (one `WorkflowVault` per run) |
+| **`TEST` Mode** | Runs off-chain without side effects | Previews payments (`0xPREVIEW_ONLY`, `PREVIEW_ONLY`) without on-chain settlement |
+
+## Graph Limits (`graphSchema`)
+
+- **Nodes:** `1` to `64` (`id` matches `/^[a-zA-Z0-9_-]{1,64}$/`)
+- **Edges:** `0` to `128` (`id` matches `/^[a-zA-Z0-9_-]{1,96}$/`)
+- **Triggers:** Exactly `1` trigger node per workflow (`trigger.manual`, `trigger.agent`, or `trigger.blockchainEvent`)
+- **Implemented Node Types:** `19` enabled node types (`chain.governedCall` is disabled in Stage E)

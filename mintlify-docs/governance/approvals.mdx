@@ -1,0 +1,22 @@
+---
+title: "Two-Stage Approvals"
+description: "Review and sign APPLICATION (WorkflowVault) and NATIVE (Bloxchain review-before-settle) approvals."
+---
+
+Protected payments require explicit human authorization from the designated **Human Approver (`H`)** in **Governance → Approvals** (`/approvals` and `/approvals/[id]`).
+
+## Two-Stage Approval Flow
+
+1. **Stage 1 — `APPLICATION` Approval:**
+   - Triggered after `Proposer` signs `Intent` and `Risk Reviewer` signs `RiskApproval` (`allowed: true`).
+   - `H` reviews the recipient, amount, token, `intentHash`, and `RiskReview` rationale in `/approvals/[id]`.
+   - Signing calls `POST /v1/approvals/:id/prepare-signature` → `signTypedDataAsync` (EIP-712 `HumanApproval` for `WorkflowVault`) → `POST /v1/approvals/:id/signature`.
+2. **Stage 2 — `NATIVE` Approval (`review-before-settle`):**
+   - After `P_native` submits `GuardController.executeWithTimeLock(vault, settle, ...)`, Writarc creates a `NATIVE` approval.
+   - `H` signs the Bloxchain `SIGN_META_APPROVE` EIP-712 `MetaTransaction` (`domain: { name: "Bloxchain", version: "1.1.0" }`).
+   - Backend Broadcaster (`B`) relays `approveTimeLockExecutionWithMetaTx`, executing `WorkflowVault.settle(...)` immediately on-chain.
+
+## Safety Guards & Rejection
+
+- `/approvals/[id]` blocks signing if the connected wallet does not match `expectedSigner` (`H`), the network is not Base Sepolia (`84532`), or the deadline has expired.
+- Clicking **Reject** (`POST /v1/approvals/:id/decline`) marks the approval `DECLINED` and halts the action without broadcasting on-chain.

@@ -1,0 +1,28 @@
+---
+title: "@writarc/agent-connector"
+description: "CLI (writarc-connector v0.1.2) and library reference for pairing, MCP, runner, keystore, and local policy guard."
+---
+
+`@writarc/agent-connector` (`v0.1.2`) provides the `writarc-connector` CLI and programmatic TypeScript exports.
+
+## CLI Commands
+
+| Command | Flags | Purpose |
+| :--- | :--- | :--- |
+| `pair` | `--profile --code [--walletless \| --with-wallet \| --key-file] [--api] [--rpc]` | Pair agent via Ed25519 or EIP-712 proof-of-possession. |
+| `redeem` | `--profile --handle` | Redeem `redemptionHandle` for a scoped `agt_...` token. |
+| `status` | `--profile` | Print local profile and live `/v1/agent/me` status. |
+| `mcp` | `--profile` | Start stdio MCP server (`writarc`). |
+| `runner` | `--profile [--poll-ms] [--allow-unisolated-reasoning]` | Start autonomous task polling loop. |
+| `doctor` | `--profile` | Verify connectivity, signer scheme, and agent ID. |
+| `eoa-create` | `--profile` | Generate and encrypt a local EOA private key. |
+| `sign-proof` | `--profile --message` | Sign a wallet verification challenge locally. |
+| `policy list` | `--profile` | Print local signing allowlists. |
+| `policy inspect` | `--profile --deployment` | Inspect deployment & verify on-chain vault code. |
+| `policy authorize` | `--profile [--deployment [--yes] \| --policy-hash ...]` | Authorize a deployment/policy in the local signing oracle. |
+| `policy revoke` | `--profile [--policy-hash \| --all]` | Revoke local policy authorization. |
+| `unpair` | `--profile` | Delete local profile JSON and encrypted secrets. |
+
+## Encrypted Keystore
+
+Profiles and secrets live under `$WRITARC_CONFIG_DIR` or `$XDG_CONFIG_HOME/writarc` (`~/.config/writarc`). Secrets (`secrets/<profile>.enc.json`) are encrypted with AES-256-GCM + `scrypt` (`AAD: "writarc-connector:<profile>:v1"`), keyed by `CONNECTOR_KEYSTORE_PASSWORD` or `secrets/.master.key`.

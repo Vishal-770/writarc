@@ -1,0 +1,15 @@
+---
+title: "@writarc/bloxchain-adapter"
+description: "TypeScript adapter for BasicFactory, GuardController, RuntimeRBAC, and transaction reconciliation."
+---
+
+`@writarc/bloxchain-adapter` (`v0.1.0`) bridges Writarc's Policy IR and Bloxchain's on-chain contracts (`@bloxchain/contracts@2.0.0`, `@bloxchain/sdk@2.0.2`).
+
+## Key Modules
+
+- **`catalog.ts` (`resolveDeployment`):** Resolves official `createx-v1.1.0` addresses for `BasicFactory`, `BasicAccount`, `GuardControllerDefinitions`, `RuntimeRBACDefinitions`, and `SecureOwnableDefinitions`, verifying on-chain bytecode.
+- **`manifest.ts` (`NATIVE_ROLE_HASHES`):** Computes canonical `bytes32` role hashes (`OWNER_ROLE`, `BROADCASTER_ROLE`, `RECOVERY_ROLE`, etc.) via `keccak256(toBytes(...))` (avoiding the `@bloxchain/sdk@2.0.2` double-`toHex` bug).
+- **`account.ts`:** `deployAccount` (`BasicFactory.cloneBlox` + `isClone` check) and `inspectAccount` (reads `GuardController` state into `AccountSnapshot`).
+- **`materialize.ts`:** `materializeConfig` (plans missing selectors, whitelists, roles, and permissions), `applyConfiguration` (`guardConfigBatchRequestAndApprove` + `roleConfigBatchRequestAndApprove`), and `verifyConfiguration`.
+- **`request.ts` & `approval.ts`:** `createRequest` (`executeWithTimeLock`), `readRequest`, `cancelRequest`, `buildApproval`, `signApprovalWithWallet`, and `submitApproval` (`approveTimeLockExecutionWithMetaTx`).
+- **`reconcile.ts`:** `reconcile`, `executionState` (`failed | cancelled | confirmed | pending`), and `waitForCompletedExecution`.

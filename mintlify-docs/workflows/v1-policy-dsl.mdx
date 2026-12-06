@@ -1,0 +1,38 @@
+---
+title: "V1 Standalone Policy DSL"
+description: "Reference for schemaVersion: 1 SourcePolicy JSON used by standalone settlement policies and lowered FINANCIAL_V1 workflows."
+---
+
+While V3 (`schemaVersion: 3`) is used for full DAG workflows, the underlying financial settlement layer compiles to **V1 `SourcePolicy` (`schemaVersion: 1`)** (`packages/policy-ir/src/types.ts`).
+
+## Structure (`examples/policies/sequential.json`)
+
+```json
+{
+  "schemaVersion": 1,
+  "chainId": 84532,
+  "account": "0x...",
+  "token": "0x693e2b15488998243ad64255cba0e1f58bd7786c",
+  "actors": {
+    "requester": "0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2",
+    "proposer": {
+      "address": "0xbFDd1e6923b58789003A01c458e9D3ce11Bf97c2",
+      "scheme": "eoa"
+    },
+    "reviewer": "0x...",
+    "approver": "0x..."
+  },
+  "totalBudget": "70000000",
+  "expiry": "1893456000",
+  "actions": [
+    { "id": "A", "recipient": "0x...", "maxAmount": "20000000", "requires": [] },
+    { "id": "B", "recipient": "0x...", "maxAmount": "50000000", "requires": ["A"] }
+  ]
+}
+```
+
+## Validation Rules
+
+- `actions`: `1` to `4` actions (`id` matches `/^[A-Za-z][A-Za-z0-9_-]{0,31}$/`).
+- `requires`: Transitive closure is compiled into a 4-bit `dependencyMask` (e.g., `"B"` requiring `"A"` sets `dependencyMask = 1`).
+- `totalBudget` & `maxAmount`: Positive `uint256` decimal strings; `maxAmount <= totalBudget` (`E_CAP_EXCEEDS_BUDGET`). If `sum(maxAmount) > totalBudget`, compiler emits `W_SUM_CAPS_EXCEEDED_BUDGET`.

@@ -1,0 +1,40 @@
+---
+title: "Data & Logic Nodes"
+description: "Transform payloads, filter arrays, branch conditionally, and merge parallel paths with pure deterministic nodes."
+---
+
+Pure data and logic nodes execute deterministically in-process (`packages/runtime/src/v3.ts`) with `onError: 'stop-only'`.
+
+## `data.set`
+
+Constructs or coerces fields into a typed JSON object (`in` → `out`).
+- **Config:** `{ fields: Array<{ targetKey, type: 'string'|'uint'|'decimal'|'address'|'boolean'|'json', decimals?: 0..36, valueBinding: Binding }> }`
+- **`decimal` coercion:** Safely scales decimal strings (e.g. `"12.34"` with `decimals: 6` → `"12340000"`) without floating-point rounding.
+
+## `data.filter`
+
+Filters an array binding (`in` → `out`).
+- **Config:** `{ arrayBinding: Binding, path?: string[], op: 'eq'|'ne'|'lt'|'lte'|'gt'|'gte'|'exists'|'contains', valueType: 'string'|'uint'|'boolean', compareValue?: string, maxResults?: 1..1000 }`
+- **Output (`out`):** `{ items: Json[], matchedCount: number, inputCount: number }`
+
+## `data.output`
+
+Terminal node (`in` → no outputs) that shapes the final `Run.output[nodeId]` and optionally validates against `outputSchema` (`OUTPUT_SCHEMA_MISMATCH` on failure).
+
+## `logic.if`
+
+Evaluates a boolean condition (`in` → `true` | `false`).
+- **Config:** `{ left: Binding, op: 'eq'|'ne'|'lt'|'lte'|'gt'|'gte'|'exists', right?: Binding, valueType: 'string'|'uint'|'boolean' }`
+- **Output:** `{ input: upstreamOutputs, decision: boolean }` on the active port (`true` or `false`).
+
+## `logic.switch`
+
+Routes execution to the first matching case (`c.value === String(resolved)`) or `default` (`in` → `[...cases.map(c => c.id), 'default']`).
+- **Config:** `{ valueBinding: Binding, cases: Array<{ id, label, value }> }`
+- **Output:** `{ value: resolved, selectedCase: string }`
+
+## `data.merge`
+
+Joins 2–4 incoming edges (`in_1`..`in_4` → `out`).
+- **`selected-branch`:** Expects exactly one `ACTIVE` incoming edge (`AMBIGUOUS_MERGE_JOIN` otherwise). Outputs `{ selectedPort, value }`.
+- **`wait-all`:** Waits for all incoming edges to be `ACTIVE`. Outputs `{ inputs: Record<portId, Json> }`. Compiler rejects `wait-all` if branches originate from mutually exclusive ports of the same `logic.if`/`logic.switch` (`AMBIGUOUS_MERGE_WAIT_ALL`).

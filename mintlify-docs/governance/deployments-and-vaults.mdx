@@ -1,0 +1,25 @@
+---
+title: "Deployments & WorkflowVaults"
+description: "Deploy per-run WorkflowVault contracts, configure Bloxchain GuardController & RuntimeRBAC, verify state, and fund custody."
+---
+
+Every `LIVE` run of a `FINANCIAL_V1` workflow requires its own immutable **`WorkflowVault`** deployment under a `BasicAccount`.
+
+## Lifecycle Setup (`/deployments/[id]`)
+
+<Steps>
+  <Step title="1. Deploy WorkflowVault">
+    Owner (`O`) signs the `WorkflowVault` constructor transaction (`POST /v1/deployments/:id/prepare` → `sendTransactionAsync` → `POST /v1/deployments/:id/reconcile`). The contract pins `account`, `token`, `proposer`, `riskSigner`, `humanApprover`, `signerScheme`, `totalBudget`, `expiry`, `policyHash`, `runId`, and 1–4 `Action` DAG entries.
+  </Step>
+  <Step title="2. Configure Bloxchain Roles & Guards (0-gas meta-tx)">
+    Owner (`O`) signs off-chain EIP-712 `GuardConfigBatch` and `RoleConfigBatch` meta-transactions (`POST /v1/deployments/:id/config/prepare` → `signTypedDataAsync` → `POST /v1/deployments/:id/config/submit`). Broadcaster (`B`) relays them on-chain (`POST /v1/deployments/:id/relay-confirm`). `materializeConfig` deduplicates already-whitelisted targets on `BasicAccount`.
+  </Step>
+  <Step title="3. Verify On-Chain State">
+    Click **Verify** (`POST /v1/deployments/:id/verify`) to confirm all Bloxchain schemas, target whitelists, and role permissions match the compiled `PermissionManifest`. The deployment becomes `ACTIVE`.
+  </Step>
+  <Step title="4. Fund the Vault">
+    Owner (`O`) transfers `TestToken` (`TUSDC`) base units directly to `WorkflowVault` (`POST /v1/deployments/:id/fund/prepare` → `sendTransactionAsync` → `POST /v1/deployments/:id/fund/reconcile`).
+  </Step>
+</Steps>
+
+Live vault custody (`tokenBalance`, `availableBudget`, `revoked`) is polled via `GET /v1/deployments/:id/vault-state`.

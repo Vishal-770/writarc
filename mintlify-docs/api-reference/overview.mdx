@@ -1,0 +1,25 @@
+---
+title: "REST API Reference (/v1)"
+description: "Complete overview of Writarc's NestJS /v1 REST endpoints, session/CSRF guards, and agent Bearer auth."
+---
+
+All API routes are prefixed with `/v1` (`apps/api/src/main.ts`).
+- **User Auth (`SessionGuard`):** `gwc_session` `HttpOnly` cookie (or `x-session-token`) + `x-csrf-token` on mutations.
+- **Agent Auth (`AgentTokenGuard`):** `Authorization: Bearer agt_...`.
+
+## Endpoint Summary
+
+| Group | Endpoints |
+| :--- | :--- |
+| **Health** | `GET /v1/health/live`, `GET /v1/health/ready` |
+| **Auth** | `POST /v1/auth/challenge`, `POST /v1/auth/verify`, `POST /v1/auth/logout`, `GET /v1/me` |
+| **Workspaces** | `POST /v1/workspaces`, `GET /v1/workspaces/:id`, `POST /v1/workspaces/:id/members` |
+| **Accounts** | `GET /v1/accounts`, `POST /v1/accounts/prepare`, `POST /v1/accounts/reconcile`, `GET /v1/accounts/:id/config` |
+| **Agents (User)** | `GET/POST /v1/agents`, `GET /v1/agents/:id`, `POST /v1/agents/:id/pairings`, `.../confirm`, `POST /v1/agents/:id/assign-signer`, `POST /v1/agents/:id/rotate-token`, `PATCH /v1/agents/:id/profile`, `POST /v1/agents/:id/test`, `.../disable` |
+| **Agents (Pairing & Runtime)** | `POST /v1/agent-pairings/exchange`, `prove`, `credential`; `GET /v1/agent/me`, `POST /v1/agent/heartbeat`, `GET /v1/agent/workflows`, `/:deploymentId`, `GET /v1/agent/tasks`, `POST /v1/tasks/:id/claim`, `heartbeat`, `complete`, `fail` |
+| **Wallets & Signers** | `GET /v1/wallets`, `POST /v1/wallets/challenge`, `/:id/verify`, `/:id/disable`, `GET /v1/wallets/:id/affected-policies`; `GET /v1/signers`, `POST /v1/signers/eoa`, `/:id/verify-eoa`, `POST /v1/signers/ceremonies`, `/:id/result`, `/:id/confirm`, `POST /v1/signing-sessions`, `/:id/result`, `/:id/abort` |
+| **Workflows & Versions** | `GET /v1/node-registry`, `GET/POST /v1/workflows`, `/import`, `/:id/clone`, `/:id/archive`, `/:id/export`, `PUT /:id/draft`, `POST /:id/compile`, `/:id/publish`, `GET /v1/versions/:id`, `/:id/artifacts` |
+| **Deployments & Activations** | `GET /v1/deployments`, `/:id`, `POST /:id/prepare`, `/reconcile`, `/config/prepare`, `/config/submit`, `/verify`, `GET /:id/vault-state`, `POST /:id/fund/prepare`, `/fund/reconcile`, `/relay-confirm`, `/revoke/prepare`, `/revoke/reconcile`, `/refund/prepare`, `/refund/reconcile`; `GET/POST /v1/activations`, `PATCH /v1/activations/:id` |
+| **Runs & Approvals** | `POST /v1/activations/:id/invoke`, `/agent-invoke`, `GET /v1/runs`, `GET /v1/runs/:id`, `POST /v1/runs/:id/cancel`, `/retry`, `POST /v1/runs/test-node`; `GET /v1/approvals`, `/:id`, `POST /:id/prepare-signature`, `/signature`, `/decline` |
+| **Contracts & Connections** | `GET/POST /v1/contracts`, `GET /v1/contracts/:id`, `POST /:id/revisions`, `/test-read`, `/simulate`, `/test-event`, `/archive`; `GET/POST /v1/connections`, `POST /:id/test`, `/revoke` |
+| **Email Settings** | `GET/POST /v1/settings/email`, `POST /v1/settings/email/verify`, `/test` |
