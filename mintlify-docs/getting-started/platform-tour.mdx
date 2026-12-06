@@ -1,0 +1,29 @@
+---
+title: "Platform Tour"
+description: "Navigate the Writarc Console across Workspace, Resources, Governance, and Preferences."
+---
+
+The [Writarc Console](https://writarc.0xvishal.xyz) is organized into four sidebar sections designed for clear operational and governance boundaries.
+
+## 1. Workspace
+
+- **Overview (`/dashboard`):** Displays live counts of Workflows, `ONLINE` Agents, pending Approvals, and `ACTIVE` Deployments, plus quick actions and recent execution status.
+- **Workflows (`/workflows`):** Create, import, duplicate, filter, or archive workflows and launch **Workflow Studio** (`/studio/[id]`).
+- **Executions (`/runs`):** Inspect live and historical runs, node timelines, agent task leases, and Base Sepolia transaction receipts (`/runs/[id]`).
+
+## 2. Resources
+
+- **Agents (`/agents`):** Register AI agents (`CLAUDE_CODE`, `CODEX`, `ANTIGRAVITY`, `CUSTOM`), generate 10-minute pairing codes, inspect MCP / runner setup, and run 2-of-2 MPC key ceremonies.
+- **Wallets & Signers (`/wallets`):** Link human governance wallets (`OWNER`, `HUMAN_APPROVER`, `RECOVERY`, etc.), verify Local EOA signers, and view 2-of-2 DKLs23 MPC signers.
+- **Contracts (`/contracts`):** Import Base Sepolia contracts, verify live bytecode, test `view`/`pure` reads, simulate calls, and sample event logs.
+- **Connections (`/connections`):** Register HTTPS API origins with optional encrypted Bearer tokens for `http.read` nodes.
+
+## 3. Governance
+
+- **Accounts (`/accounts`):** Deploy Bloxchain `BasicAccount` smart accounts and inspect live `GuardController` roles and balances.
+- **Deployments (`/deployments`):** Deploy per-run `WorkflowVault` contracts, configure Bloxchain roles via 0-gas meta-transactions, fund vaults, and trigger emergency `revoke` / `refund`.
+- **Approvals (`/approvals`):** Review and sign pending `APPLICATION` (`WorkflowVault`) and `NATIVE` (`SIGN_META_APPROVE`) approvals.
+
+## 4. Preferences
+
+- **Settings (`/settings` & `/settings/email`):** Invite `APPROVER` workspace members, switch themes, and verify email recipients for `notify.email` alerts.

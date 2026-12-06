@@ -1,0 +1,30 @@
+---
+title: "Walkthrough: Vendor Settlement Demo"
+description: "Follow the flagship 9-node Vendor Settlement Demo (Dev + Auditor) from trigger through two sequential governed payouts."
+---
+
+The **Vendor Settlement Demo (Dev + Auditor)** (`examples/vendor-settlement-demo.json`) demonstrates how Writarc combines off-chain AI reasoning with sequential on-chain payouts on Base Sepolia.
+
+## Workflow Graph
+
+```mermaid
+flowchart LR
+  T["1. trigger (trigger.agent)"] --> H["2. read_invoices (http.read)"]
+  H --> B["3. read_balance (chain.balance)"]
+  B --> A["4. agent_analysis (agent.task)"]
+  A --> PA["5. propose_a (agent.propose)"]
+  PA --> PAYA["6. pay_a (chain.protectedPayment A)"]
+  PAYA --> PB["7. propose_b (agent.propose)"]
+  PB --> PAYB["8. pay_b (chain.protectedPayment B)"]
+  PAYB --> N["9. notify_report (notify.email)"]
+```
+
+## What Happens at Each Step
+
+1. **`trigger` (`trigger.agent`):** A paired AI agent triggers the active workflow.
+2. **`read_invoices` (`http.read`):** Fetches `/demo/invoices.json` over HTTPS with strict SSRF protection.
+3. **`read_balance` (`chain.balance`):** Reads the live ERC-20 (`TUSDC`) balance on Base Sepolia.
+4. **`agent_analysis` (`agent.task`):** The analyst agent evaluates the invoices against the vault balance and outputs structured JSON (`{ summary, developerAmount, auditorAmount }`).
+5. **`propose_a` (`agent.propose`) → `pay_a` (`chain.protectedPayment`, Action `A`):** Proposer suggests the developer payout (capped at `60,000,000` base units = `60 TUSDC`). Risk Reviewer signs `RiskApproval`, Human Approver signs `APPLICATION` + `NATIVE` in `/approvals/[id]`, and `WorkflowVault` settles Action `A` on Base Sepolia.
+6. **`propose_b` (`agent.propose`) → `pay_b` (`chain.protectedPayment`, Action `B`):** Only **after** Action `A` is `SETTLED`, Action `B` (auditor payout, capped at `40 TUSDC`) unlocks and runs through the same 3-signature + Bloxchain pipeline.
+7. **`notify_report` (`notify.email`):** Sends the final settlement summary to verified workspace recipients.

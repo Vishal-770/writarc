@@ -1,0 +1,43 @@
+---
+title: "End-to-End Settlement Flow"
+description: "Complete architectural walkthrough of how a governed payment moves from AI proposal to on-chain Bloxchain + WorkflowVault settlement."
+---
+
+This page traces the exact cryptographic and on-chain lifecycle of a single `chain.protectedPayment` action in Writarc — useful for both operators and security reviewers evaluating the platform's guarantees.
+
+## Sequence Diagram
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Proposer (EOA or 2-of-2 MPC M)
+  participant R as Risk Reviewer (R)
+  participant H as Human Approver (H)
+  participant B as Broadcaster (B)
+  participant GC as Bloxchain GuardController (BasicAccount)
+  participant WV as WorkflowVault (Base Sepolia)
+
+  Note over P,WV: Stage 1–2: Off-Chain Intent & Risk Review
+  P->>P: Sign EIP-712 Intent (policyHash, runId, amount, recipient, deadline)
+  R->>R: Evaluate intent & sign EIP-712 RiskApproval (allowed: true)
+
+  Note over H,WV: Stage 3: Human Application Approval
+  H->>H: Review in /approvals/[id] & sign EIP-712 HumanApproval
+
+  Note over P,GC: Stage 4: Bloxchain Native Request
+  P->>GC: executeWithTimeLock(WorkflowVault.settle(...))
+  Note right of GC: Enforces PROPOSER_ROLE & whitelisted target
+
+  Note over H,WV: Stage 5–6: Review-Before-Settle & Execution
+  H->>H: Sign Bloxchain SIGN_META_APPROVE MetaTransaction
+  B->>GC: Relay approveTimeLockExecutionWithMetaTx
+  GC->>WV: settle(intent, proposerSig, risk, riskSig, human, humanSig)
+  WV->>WV: Verify policyHash, 3 EIP-712 sigs, budget, dependencyMask
+  WV-->>B: Emit ActionSettled & transfer ERC-20 to recipient
+```
+
+## Why This Architecture Matters
+
+1. **No Unilateral AI Spend:** Even if an AI Proposer agent is compromised, it can only sign an `Intent` within `maxAmountBaseUnits` and `totalBudget` — it cannot pass `RiskApproval` (`R`) or `HumanApproval` (`H`).
+2. **No Compromised Broadcaster Risk:** The backend Broadcaster (`B`) only relays pre-signed `MetaTransaction` payloads; `GuardController` enforces `MetaTxRecordMismatchStoredTx` if calldata is altered.
+3. **Deterministic Ordering:** `WorkflowVault` enforces `dependencyMask` on-chain, so downstream payments (like Action `B`) revert with `MissingDependency` if attempted before Action `A` settles.

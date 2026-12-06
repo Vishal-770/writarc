@@ -18,13 +18,14 @@
               "index",
               "quickstart",
               "getting-started/core-concepts",
-              "getting-started/local-development"
+              "getting-started/platform-tour"
             ]
           },
           {
             "group": "Architecture",
             "pages": [
               "architecture/overview",
+              "architecture/end-to-end-settlement-flow",
               "architecture/execution-engine",
               "architecture/compiler-and-policy-ir",
               "architecture/cryptography-and-signing",
@@ -51,6 +52,7 @@
             "pages": [
               "workflows/overview",
               "workflows/create-workflow-guide",
+              "workflows/vendor-settlement-walkthrough",
               "workflows/studio-editor",
               "workflows/triggers",
               "workflows/data-and-logic-nodes",
@@ -108,13 +110,6 @@
               "contracts/workflow-vault",
               "contracts/workflow-call-gate",
               "contracts/networks-and-addresses"
-            ]
-          },
-          {
-            "group": "Deployment",
-            "pages": [
-              "deployment/docker-and-vm",
-              "deployment/vercel-frontend"
             ]
           }
         ]
