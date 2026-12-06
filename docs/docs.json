@@ -1,0 +1,61 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Writarc",
+  "colors": {
+    "primary": "#16A34A",
+    "light": "#07C983",
+    "dark": "#15803D"
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "index",
+              "architecture",
+              "local-setup",
+              "configuration",
+              "deployment-readiness"
+            ]
+          },
+          {
+            "group": "2-of-2 DKLs23 MPC",
+            "pages": [
+              "mpc/architecture",
+              "mpc/setup",
+              "mpc/proof"
+            ]
+          },
+          {
+            "group": "Bloxchain & Verification",
+            "pages": [
+              "sponsor/integration",
+              "sponsor/api-map",
+              "sponsor/permissions-matrix",
+              "sponsor/proof",
+              "status",
+              "testing/test-matrix"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/Vishal-770/writarc"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Open App",
+      "href": "https://writarc.0xvishal.xyz"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+---
+title: "Writarc"
+description: "Governed Execution Infrastructure for AI Agents"
+---
+
+# Writarc — Governed Execution Infrastructure for AI Agents
+
+AI agents can reason and propose actions, but giving them unrestricted access to wallets, treasuries, and smart contracts introduces serious security risks. Writarc introduces a cryptographic governance and on-chain enforcement layer between agent intelligence and execution.
+
+> **Agents decide what should happen. Governance determines what they're allowed to do. Cryptography and smart contracts enforce it.**
+
+## Four-Layer Architecture
+
+1. **Agent Intelligence (BYOA)** — Connect Claude Code, Codex, Antigravity, or custom TypeScript agents via MCP and SDKs, including walletless Ed25519 proof-of-possession onboarding.
+2. **Writarc Governance Engine** — Deterministic policy compilation converts workflow DAGs into immutable execution plans, graph/plan hashes, and canonical policy hashes, backed by independent risk evaluation, human approvals, and Gmail alerts.
+3. **Cryptographic Signing** — Authorizes EIP-712 payment intents via local encrypted EOA keystores or **2-of-2 DKLs23 threshold ECDSA MPC**, where independent participant processes hold encrypted key shares.
+4. **On-Chain Enforcement** — **Bloxchain** (`BasicAccount`, `RuntimeRBAC`, `GuardController`) and `WorkflowVault` enforce roles, target/function restrictions, token & recipient allowlists, per-action caps, global budgets, expiry, and execution dependencies on Base Sepolia (`84532`).
