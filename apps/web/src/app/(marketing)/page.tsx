@@ -53,7 +53,7 @@ export default function LandingPage() {
       </header>
       <section id="content" aria-labelledby="hero-title" className="wr-stage">
         <svg className="wr-wires" viewBox="0 0 1000 440" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="8 5"><path d="M-30 30 115 150 80 318 500 338 905 305 940 145 1040 64"/><path d="M80 318 50 417 -20 417 M905 305 935 421 1030 421"/></g></svg>
-        <div className="wr-lead"><p className="wr-kicker">Not another n8n · On-chain Agent Governance</p><h1 id="hero-title">Governed execution<br/>for AI agents</h1><p>Agents decide what should happen. Governance determines what they&apos;re allowed to do. Cryptography and Bloxchain smart contracts enforce it on-chain—not an API server.</p><a href="#workflow" className="wr-button">See the policy compiler <ArrowUpRight/></a></div>
+        <div className="wr-lead"><p className="wr-kicker">On-chain permissions for agent payments</p><h1 id="hero-title">Governed execution<br/>for AI agents</h1><p>Agents propose payments. On Base Sepolia, Bloxchain checks who may execute them, and WorkflowVault verifies the signatures and spending policy before releasing funds.</p><a href="#workflow" className="wr-button">See the policy compiler <ArrowUpRight/></a></div>
         <div className="wr-hub" aria-hidden="true"><i className="wr-mark"/></div>
         {nodes.map(({label,icon:Icon,href},i)=><a className={`wr-port wr-port-${i}`} key={label} href={href} aria-label={label}><Icon/></a>)}
       </section>
@@ -61,10 +61,10 @@ export default function LandingPage() {
     </div>
     <main>
       <section id="workflow">
-        <div className="wr-wrap wr-intro"><p className="wr-kicker">Policy Compiler · Not Webhook Automation</p><h2>The graph is the interface.<br/>On-chain contracts are the enforcer.</h2><p>Studio compiles workflows into immutable execution plans and canonical on-chain policies. Protected financial actions are verified cryptographically by Bloxchain and WorkflowVault before a single token moves.</p><Link href="/workflows" className="wr-button">Open Studio <ArrowUpRight/></Link></div>
+        <div className="wr-wrap wr-intro"><p className="wr-kicker">From workflow automation to financial authorization</p><h2>Define the policy in Studio.<br/>Enforce it on-chain.</h2><p>If you use n8n, the workflow graph will feel familiar. Writarc adds a separate authorization step for moving funds. A completed task can propose a transfer. Only a permitted account call with valid signatures, an approved recipient, and sufficient budget can settle it.</p><Link href="/workflows" className="wr-button">Open Studio <ArrowUpRight/></Link></div>
         <div className="wr-grid">{[
           {value:'420',title:'USDC intent bound to policy',body:'The signed EIP-712 intent binds the approved token, recipient, workflow run, and canonical policy hash.',icon:FileCheck,detail:'Policy-bound EIP-712 intent'},
-          {value:'500',title:'USDC on-chain vault limit',body:'WorkflowVault enforces token & recipient restrictions, per-action caps, global budgets, expiry, and dependencies.',icon:Wallet,detail:'Enforced in Solidity, not JS'},
+          {value:'500',title:'USDC on-chain vault limit',body:'WorkflowVault enforces token & recipient restrictions, per-action caps, global budgets, expiry, and dependencies.',icon:Wallet,detail:'Checked by WorkflowVault'},
           {value:'2/2',title:'DKLs23 MPC + Multi-party',body:'2-of-2 threshold ECDSA signing plus independent risk review and human approval—zero full keys in DB.',icon:KeyRound,detail:'2-of-2 MPC + Risk + Human'},
         ].map(({value,title,body,icon:Icon,detail})=><article key={title}><strong>{value}</strong><h3>{title}</h3><p>{body}</p><div className="wr-sample"><Icon/>{detail}</div></article>)}</div>
       </section>

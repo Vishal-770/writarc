@@ -960,8 +960,8 @@ function V3StudioInner({
   );
 
   const nodeLibraryBody = (
-    <div className="flex h-full flex-col bg-muted/20">
-      <div className="p-3 border-b border-border space-y-2">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-muted/20">
+      <div className="shrink-0 p-3 border-b border-border space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold flex items-center gap-1.5">
             <Layers className="h-3.5 w-3.5" />
@@ -981,7 +981,7 @@ function V3StudioInner({
           />
         </div>
       </div>
-      <ScrollArea className="flex-1 p-2.5">
+      <div role="region" aria-label="Available nodes" tabIndex={0} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5">
         <div className="space-y-4">
           {groupedRegistry.map(([category, items]) => (
             <div key={category} className="space-y-1.5">
@@ -1039,7 +1039,7 @@ function V3StudioInner({
             </div>
           ))}
         </div>
-      </ScrollArea>
+      </div>
     </div>
   );
 
