@@ -14,7 +14,7 @@ const repo = 'https://github.com/Vishal-770/writarc';
 const docsUrl = 'https://writarc.mintlify.site';
 const nav = [
   { label: 'Policy compiler', href: '#workflow' }, { label: 'Architecture', href: '#features' },
-  { label: 'On-chain proof', href: '#proof' }, { label: 'Docs', href: docsUrl },
+  { label: 'Showcase', href: '/showcase' }, { label: 'Docs', href: docsUrl },
 ];
 const nodes = [
   { label: 'BYOA & MCP', icon: Plug, href: '#features' },
@@ -79,6 +79,6 @@ export default function LandingPage() {
       <section id="resources"><div className="wr-wrap wr-intro"><p className="wr-kicker">Resources</p><h2>Build with Writarc</h2><p>Set up an agent or inspect the contracts behind a protected payment.</p></div>
         <div className="wr-grid">{[['Connect an agent','Pair an MCP client with your workspace.','Connector guide',docsUrl+'/ai-connections/byoa-mcp'],['Build a custom runner','Use the TypeScript SDK and agent runner guide.','SDK guide',docsUrl+'/ai-connections/antigravity-and-custom'],['Inspect the contracts','Read how Bloxchain and WorkflowVault enforce policies.','Contracts docs',docsUrl+'/contracts/workflow-vault']].map(([title,body,label,href])=><article key={title}><h3>{title}</h3><p>{body}</p><a href={href} target="_blank" rel="noreferrer" className="wr-button">{label}<ArrowUpRight/></a></article>)}</div></section>
     </main>
-    <footer className="wr-ink"><div className="wr-wordmark" aria-hidden="true"><i className="wr-mark"/>Writarc</div><div className="wr-wrap wr-foot"><Link href="/" className="wr-brand">Writarc</Link><nav aria-label="Footer navigation"><a href="#workflow">Workflow</a><a href="#faq">FAQ</a><a href={docsUrl} target="_blank" rel="noreferrer">Docs</a><a href={repo}>GitHub</a><Link href="/dashboard">Workspace</Link></nav></div></footer>
+    <footer className="wr-ink"><div className="wr-wordmark" aria-hidden="true"><i className="wr-mark"/>Writarc</div><div className="wr-wrap wr-foot"><Link href="/" className="wr-brand">Writarc</Link><nav aria-label="Footer navigation"><a href="#workflow">Workflow</a><Link href="/showcase">Showcase</Link><a href="#faq">FAQ</a><a href={docsUrl} target="_blank" rel="noreferrer">Docs</a><a href={repo}>GitHub</a><Link href="/dashboard">Workspace</Link></nav></div></footer>
   </div>;
 }
