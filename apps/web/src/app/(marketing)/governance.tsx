@@ -32,7 +32,7 @@ export function ExecutionRecord({ repository }: { repository: string }) {
     <div className="wr-wrap wr-record">
       <h3>Verified on Base Sepolia &amp; automated suites</h3>
       <p>Live Base Sepolia runs verified Bloxchain BasicAccount deployments, dual-payment dependency ordering, multi-deployment vault isolation, native cancellation, and replay rejection—backed by automated compiler, runtime, API security, and 2-of-2 DKLs23 MPC tests.</p>
-      <a className="wr-link" href={repository + '/blob/main/docs/status.md'}>Read verification report (docs/status.md) <ArrowUpRight /></a>
+      <a className="wr-link" href={repository + '/architecture/end-to-end-settlement-flow'} target="_blank" rel="noreferrer">Read settlement architecture <ArrowUpRight /></a>
     </div>
   );
 }

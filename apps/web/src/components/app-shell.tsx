@@ -196,7 +196,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </BreadcrumbList>
                 </Breadcrumb>
               </div>
-              <WalletMenu sessionAddress={session.user.walletAddress} signingOut={signingOut} onSignOut={signOut} />
+              <div className="flex items-center gap-2">
+                <a
+                  href="https://writarc.mintlify.site"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  Docs
+                </a>
+                <WalletMenu sessionAddress={session.user.walletAddress} signingOut={signingOut} onSignOut={signOut} />
+              </div>
             </header>
             <main id="workspace-main" className="mx-auto min-w-0 w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               {children}

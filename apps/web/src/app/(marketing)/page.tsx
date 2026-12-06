@@ -11,9 +11,10 @@ export const metadata = {
 };
 
 const repo = 'https://github.com/Vishal-770/writarc';
+const docsUrl = 'https://writarc.mintlify.site';
 const nav = [
   { label: 'Policy compiler', href: '#workflow' }, { label: 'Architecture', href: '#features' },
-  { label: 'On-chain proof', href: '#proof' }, { label: 'Resources', href: '#resources' },
+  { label: 'On-chain proof', href: '#proof' }, { label: 'Docs', href: docsUrl },
 ];
 const nodes = [
   { label: 'BYOA & MCP', icon: Plug, href: '#features' },
@@ -70,14 +71,14 @@ export default function LandingPage() {
       </section>
       <section id="features" className="wr-muted"><div className="wr-wrap wr-split"><div><p className="wr-kicker">Four-layer architecture</p><h2>Intelligence proposes.<br/>Cryptography enforces.</h2><p>Connect Claude, Codex, or custom agents. Writarc separates reasoning from authorization, threshold signing, and on-chain Bloxchain settlement.</p></div><div>{features.map(({title,body,icon:Icon,field,value},i)=><article className="wr-feature" key={title}><div><small>0{i+1}</small><h3>{title}</h3><p>{body}</p></div><div className="wr-spec"><Icon/><small>{field}</small><b>{value}</b></div></article>)}</div></div></section>
       <AuthorityRoles />
-      <section id="proof" className="wr-ink"><div className="wr-proof"><div className="wr-events">{['2-of-2 MPC signed','Risk review passed','Bloxchain approved'].map(v=><span key={v}><Check/>{v}</span>)}</div><div className="wr-seal"><Check/></div><p className="wr-kicker">Base Sepolia · Live Proof</p><h2>3 verified receipts</h2><p>Real Base Sepolia transactions proving 2-of-2 DKLs23 MPC settlement, dependency enforcement, and native cancellation.</p><a className="wr-button" href={repo+'/blob/main/docs/status.md'}>Verification report <ArrowUpRight/></a></div>
+      <section id="proof" className="wr-ink"><div className="wr-proof"><div className="wr-events">{['2-of-2 MPC signed','Risk review passed','Bloxchain approved'].map(v=><span key={v}><Check/>{v}</span>)}</div><div className="wr-seal"><Check/></div><p className="wr-kicker">Base Sepolia · Live Proof</p><h2>3 verified receipts</h2><p>Real Base Sepolia transactions proving 2-of-2 DKLs23 MPC settlement, dependency enforcement, and native cancellation.</p><a className="wr-button" href={docsUrl+'/architecture/end-to-end-settlement-flow'} target="_blank" rel="noreferrer">Settlement architecture <ArrowUpRight/></a></div>
         <div className="wr-grid">{proof.map(([title,body,hash])=><article key={title}><h3>{title}</h3><p>{body}</p><a className="wr-link" href={'https://sepolia.basescan.org/tx/'+hash}>Inspect receipt <ArrowUpRight/></a></article>)}</div>
-        <ExecutionRecord repository={repo} />
+        <ExecutionRecord repository={docsUrl} />
       </section>
       <section className="wr-muted" id="faq"><div className="wr-wrap wr-split"><div><p className="wr-kicker">FAQ</p><h2>Frequently asked questions</h2></div><div>{questions.map(([q,a])=><details className="wr-question" key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</div></div></section>
       <section id="resources"><div className="wr-wrap wr-intro"><p className="wr-kicker">Resources</p><h2>Build with Writarc</h2><p>Set up an agent or inspect the contracts behind a protected payment.</p></div>
-        <div className="wr-grid">{[['Connect an agent','Pair an MCP client with your workspace.','Connector guide','/tree/main/docs/providers'],['Build a custom runner','Use the TypeScript integration example.','View example','/blob/main/examples/custom-agent-runner.ts'],['Inspect the contracts','Read how Bloxchain and the vault enforce a policy.','Integration guide','/blob/main/docs/sponsor/integration.md']].map(([title,body,label,path])=><article key={title}><h3>{title}</h3><p>{body}</p><a href={repo+path} className="wr-button">{label}<ArrowUpRight/></a></article>)}</div></section>
+        <div className="wr-grid">{[['Connect an agent','Pair an MCP client with your workspace.','Connector guide',docsUrl+'/ai-connections/byoa-mcp'],['Build a custom runner','Use the TypeScript SDK and agent runner guide.','SDK guide',docsUrl+'/ai-connections/antigravity-and-custom'],['Inspect the contracts','Read how Bloxchain and WorkflowVault enforce policies.','Contracts docs',docsUrl+'/contracts/workflow-vault']].map(([title,body,label,href])=><article key={title}><h3>{title}</h3><p>{body}</p><a href={href} target="_blank" rel="noreferrer" className="wr-button">{label}<ArrowUpRight/></a></article>)}</div></section>
     </main>
-    <footer className="wr-ink"><div className="wr-wordmark" aria-hidden="true"><i className="wr-mark"/>Writarc</div><div className="wr-wrap wr-foot"><Link href="/" className="wr-brand">Writarc</Link><nav aria-label="Footer navigation"><a href="#workflow">Workflow</a><a href="#faq">FAQ</a><a href={repo}>GitHub</a><Link href="/dashboard">Workspace</Link></nav></div></footer>
+    <footer className="wr-ink"><div className="wr-wordmark" aria-hidden="true"><i className="wr-mark"/>Writarc</div><div className="wr-wrap wr-foot"><Link href="/" className="wr-brand">Writarc</Link><nav aria-label="Footer navigation"><a href="#workflow">Workflow</a><a href="#faq">FAQ</a><a href={docsUrl} target="_blank" rel="noreferrer">Docs</a><a href={repo}>GitHub</a><Link href="/dashboard">Workspace</Link></nav></div></footer>
   </div>;
 }

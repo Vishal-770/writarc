@@ -118,8 +118,8 @@ export function ConnectorExplorer({ repository }: { repository: string }) {
         </div>
       </div>
       <div className="grid gap-px border-t bg-border sm:grid-cols-2">
-        <a href={`${repository}/tree/main/docs/providers`} className="flex min-h-12 items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted sm:px-6">Connector guide <ArrowRight className="size-4 shrink-0 text-primary-text" /></a>
-        <a href={`${repository}/blob/main/examples/custom-agent-runner.ts`} className="flex min-h-12 items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted sm:px-6">TypeScript SDK example <ArrowRight className="size-4 shrink-0 text-primary-text" /></a>
+        <a href="https://writarc.mintlify.site/ai-connections/byoa-mcp" target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted sm:px-6">Connector &amp; MCP guide <ArrowRight className="size-4 shrink-0 text-primary-text" /></a>
+        <a href="https://writarc.mintlify.site/packages/agent-sdk" target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-between gap-2 bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-muted sm:px-6">TypeScript SDK docs <ArrowRight className="size-4 shrink-0 text-primary-text" /></a>
       </div>
     </div>
   );
