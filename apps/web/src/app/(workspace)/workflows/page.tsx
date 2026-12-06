@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, ArrowUpRight, Copy, Ellipsis, Loader2, Plus, Search, Upload, Workflow } from 'lucide-react';
+import { Archive, ArrowUpRight, Copy, Ellipsis, Globe, Loader2, Plus, Search, Upload, Workflow } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -109,6 +109,22 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
     }
   }
 
+  async function togglePublic(workflow: WorkflowSummary) {
+    if (busy) return;
+    setBusy(true);
+    setMutationError('');
+    const next = !workflow.isPublic;
+    try {
+      await apiFetch(`/workflows/${workflow.id}/public`, { method: 'POST', body: JSON.stringify({ isPublic: next }) });
+      setWorkflows((prev) => prev.map((w) => (w.id === workflow.id ? { ...w, isPublic: next } : w)));
+      toast.success(next ? 'Workflow is now public on /showcase' : 'Workflow is now private');
+    } catch (cause) {
+      setMutationError(cause instanceof Error ? cause.message : 'Unable to update public visibility.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function update(workflow: WorkflowSummary, action: 'clone' | 'archive') {
     if (busy) return;
     setBusy(true);
@@ -161,7 +177,12 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
                 {rows.map((workflow) => {
                   const run = latestRuns.get(workflow.id);
                   return <TableRow key={workflow.id}>
-                    <TableCell><Link href={`/studio/${workflow.id}`} className="font-medium hover:underline">{workflow.name}</Link></TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Link href={`/studio/${workflow.id}`} className="font-medium hover:underline">{workflow.name}</Link>
+                        {workflow.isPublic && <span className="rounded border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Public</span>}
+                      </div>
+                    </TableCell>
                     <TableCell><StatusBadge status={workflow.versions?.length ? 'Published' : 'Draft'} /></TableCell>
                     <TableCell>{activations ? <StatusBadge status={activeIds.has(workflow.id) ? 'Active' : 'Inactive'} /> : 'Unavailable'}</TableCell>
                     <TableCell>{workflowKind(workflow)}</TableCell>
@@ -172,6 +193,7 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
                       <DropdownMenuContent align="end" className="w-40">
                         <DropdownMenuItem onClick={() => router.push(`/studio/${workflow.id}`)}><ArrowUpRight />Open editor</DropdownMenuItem>
                         {owner && <>
+                          <DropdownMenuItem disabled={busy} onClick={() => togglePublic(workflow)}><Globe />{workflow.isPublic ? 'Make private' : 'Make public'}</DropdownMenuItem>
                           <DropdownMenuItem disabled={busy} onClick={() => update(workflow, 'clone')}><Copy />Duplicate</DropdownMenuItem>
                           <DropdownMenuItem disabled={busy} variant="destructive" onClick={() => { setMutationError(''); setArchive(workflow); }}><Archive />Archive</DropdownMenuItem>
                         </>}

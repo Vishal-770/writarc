@@ -797,6 +797,34 @@ export class RunsController {
     return jsonSafe({ runs });
   }
 
+  @Get('public/workflows')
+  async listPublicWorkflows() {
+    const workflows = await this.prisma.workflow.findMany({
+      where: { isPublic: true, archivedAt: null },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        updatedAt: true,
+        versions: {
+          orderBy: { versionNo: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            versionNo: true,
+            protectedProfile: true,
+            runs: {
+              orderBy: { createdAt: 'desc' },
+              take: 10,
+              select: { id: true, mode: true, status: true, triggerKind: true, createdAt: true },
+            },
+          },
+        },
+      },
+    });
+    return jsonSafe({ workflows });
+  }
+
   @Get('runs/:id')
   async getRun(@Param('id') id: string) {
     const run = await this.prisma.run.findUnique({

@@ -1,42 +1,78 @@
+'use client';
+
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { ArrowUpRight, Bot, GitBranch, ShieldCheck } from 'lucide-react';
 import { Brand } from '@/components/brand';
+import { PageSkeleton, StatusBadge, shortHex } from '@/components/shared';
+import { apiFetch } from '@/lib/api';
 
-const showcases = [
+type PublicRunSummary = {
+  id: string;
+  mode: string;
+  status: string;
+  triggerKind?: string;
+  createdAt: string;
+};
+
+type PublicWorkflow = {
+  id: string;
+  name: string;
+  updatedAt: string;
+  versions: Array<{
+    id: string;
+    versionNo: number;
+    protectedProfile: string;
+    runs: PublicRunSummary[];
+  }>;
+};
+
+const fallbackWorkflows: PublicWorkflow[] = [
   {
-    id: 'f3eb7328-c4ea-476f-a95d-2c42a7442c54',
-    title: 'Vendor Settlement Demo (Dev + Auditor)',
-    badge: 'FINANCIAL_V1 · Base Sepolia',
-    summary:
-      '9-node governed treasury workflow with HTTP invoice read, ERC-20 balance check, Codex AI analysis, 2-of-2 DKLs23 MPC intent signing, independent Risk Review, two-stage Human Approval, and sequential on-chain settlement.',
-    highlights: [
-      'Action A settled 60,000,000 TUSDC on Base Sepolia',
-      'Action B unlocked only after Action A settled (40,000,000 TUSDC)',
-      '2-of-2 DKLs23 MPC + Bloxchain GuardController & WorkflowVault',
+    id: 'featured-vendor-settlement',
+    name: 'Vendor Settlement Demo (Dev + Auditor)',
+    updatedAt: '2026-12-06T12:25:00.000Z',
+    versions: [
+      {
+        id: 'v1',
+        versionNo: 1,
+        protectedProfile: 'FINANCIAL_V1',
+        runs: [{ id: 'f3eb7328-c4ea-476f-a95d-2c42a7442c54', mode: 'LIVE', status: 'COMPLETED', triggerKind: 'trigger.agent', createdAt: '2026-12-06T08:42:00.000Z' }],
+      },
     ],
-    icon: ShieldCheck,
   },
   {
-    id: 'b71810c6-f3bb-4ef0-b38a-cdb16cdfc838',
-    title: 'Conditional Treasury Triage (Multi-Branch AI + Logic.if)',
-    badge: 'Ordinary · Multi-Branch DAG',
-    summary:
-      '10-node conditional workflow reading live BasicAccount TUSDC balance, running Codex AI risk & liquidity scoring, branching through nested logic.if gates, and cleanly halting at escalation.',
-    highlights: [
-      'Reads live BasicAccount ERC-20 balance on Base Sepolia',
-      'AI returns schema-validated healthScore & summary',
-      'Deterministic logic.if routing and branch skipping',
+    id: 'featured-conditional-triage',
+    name: 'Conditional Treasury Triage (Multi-Branch AI + Logic.if)',
+    updatedAt: '2026-12-06T12:25:00.000Z',
+    versions: [
+      {
+        id: 'v2',
+        versionNo: 2,
+        protectedProfile: 'NONE',
+        runs: [{ id: 'b71810c6-f3bb-4ef0-b38a-cdb16cdfc838', mode: 'LIVE', status: 'COMPLETED', triggerKind: 'trigger.manual', createdAt: '2026-12-06T12:24:00.000Z' }],
+      },
     ],
-    icon: GitBranch,
   },
 ];
 
-export const metadata = {
-  title: 'Live Execution Showcase — Writarc',
-  description: 'Publicly inspectable workflow executions, execution graphs, and Base Sepolia settlement receipts.',
-};
-
 export default function ShowcasePage() {
+  const [workflows, setWorkflows] = useState<PublicWorkflow[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ workflows: PublicWorkflow[] }>('/public/workflows')
+      .then((res) => {
+        if (active) setWorkflows(res.workflows.length > 0 ? res.workflows : fallbackWorkflows);
+      })
+      .catch(() => {
+        if (active) setWorkflows(fallbackWorkflows);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b bg-card">
@@ -58,44 +94,55 @@ export default function ShowcasePage() {
           <p className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
             <Bot className="size-4" /> Public Execution Showcase
           </p>
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Live Verified Workflow Executions</h1>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Public Workflows &amp; Live Executions</h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            Inspect real completed runs without signing in — including full DAG execution graphs, node attempt timelines, AI outputs, and Base Sepolia transaction receipts.
+            Inspect workflows marked public by workspace owners without signing in — including live DAG execution graphs, node attempt timelines, AI outputs, and Base Sepolia receipts.
           </p>
         </div>
 
-        <div className="grid gap-6 md:grid-cols-2">
-          {showcases.map((item) => (
-            <article key={item.id} className="flex flex-col justify-between rounded-xl border bg-card p-6 shadow-xs">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted px-2.5 py-0.5 text-xs font-medium">
-                    <item.icon className="size-3.5" /> {item.badge}
-                  </span>
-                  <span className="font-mono text-xs text-muted-foreground">{item.id.slice(0, 8)}...</span>
-                </div>
-                <h2 className="text-xl font-semibold tracking-tight">{item.title}</h2>
-                <p className="text-sm leading-relaxed text-muted-foreground">{item.summary}</p>
-                <ul className="space-y-1.5 text-xs text-muted-foreground">
-                  {item.highlights.map((h) => (
-                    <li key={h} className="flex items-start gap-2">
-                      <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
-                      <span>{h}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="mt-6 pt-4 border-t">
-                <Link
-                  href={`/showcase/${item.id}`}
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-                >
-                  Inspect live execution graph &amp; receipts <ArrowUpRight className="size-4" />
-                </Link>
-              </div>
-            </article>
-          ))}
-        </div>
+        {!workflows ? <PageSkeleton /> : (
+          <div className="grid gap-6 md:grid-cols-2">
+            {workflows.map((wf) => {
+              const latest = wf.versions?.[0];
+              const isFinancial = latest?.protectedProfile === 'FINANCIAL_V1';
+              const Icon = isFinancial ? ShieldCheck : GitBranch;
+              const runs = latest?.runs ?? [];
+              return (
+                <article key={wf.id} className="flex flex-col justify-between rounded-xl border bg-card p-6 shadow-xs">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted px-2.5 py-0.5 text-xs font-medium">
+                        <Icon className="size-3.5" /> {isFinancial ? 'FINANCIAL_V1 · Base Sepolia' : 'Ordinary · V3 DAG'}
+                      </span>
+                      {latest && <span className="font-mono text-xs text-muted-foreground">v{latest.versionNo}</span>}
+                    </div>
+                    <h2 className="text-xl font-semibold tracking-tight">{wf.name}</h2>
+                    <div className="space-y-2">
+                      <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Public Executions ({runs.length})</div>
+                      {runs.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">No executions yet.</p>
+                      ) : (
+                        <ul className="divide-y rounded-md border">
+                          {runs.map((run) => (
+                            <li key={run.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                              <div className="flex items-center gap-2">
+                                <StatusBadge status={run.status} />
+                                <span className="font-mono text-muted-foreground">{shortHex(run.id, 8, 4)}</span>
+                              </div>
+                              <Link href={`/showcase/${run.id}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                                Inspect <ArrowUpRight className="size-3.5" />
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </main>
     </div>
   );

@@ -241,6 +241,7 @@ model Workflow {
   draftSource   Json      @map("draft_source")
   layout        Json
   draftRevision Int       @default(1) @map("draft_revision")
+  isPublic      Boolean   @default(false) @map("is_public")
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
