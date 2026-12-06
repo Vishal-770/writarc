@@ -1725,16 +1725,16 @@ function V3StudioInner({
 
       {/* Financial Governance Header & Guard Inspector Dialog */}
       <Dialog open={financialDialogOpen} onOpenChange={setFinancialDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[95vw] max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Financial Governance Header (FINANCIAL_V1)</DialogTitle>
             <DialogDescription>
               Configure immutable on-chain WorkflowVault actors, token, global cap, and expiry for workflows containing Protected Payment nodes.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Governed Account (A)</Label>
                 <Select
                   value={selectedAccountId}
@@ -1761,7 +1761,7 @@ function V3StudioInner({
                     }
                   }}
                 >
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select BasicAccount" /></SelectTrigger>
+                  <SelectTrigger className="h-8 w-full min-w-0 text-xs"><SelectValue placeholder="Select BasicAccount" /></SelectTrigger>
                   <SelectContent>
                     {accounts.map((a) => (
                       <SelectItem key={a.id} value={a.id}>{shortHex(a.address)}</SelectItem>
@@ -1769,7 +1769,7 @@ function V3StudioInner({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Signer Scheme</Label>
                 <Select
                   value={String(graph.financial?.signerScheme ?? 'eoa')}
@@ -1780,7 +1780,7 @@ function V3StudioInner({
                     }))
                   }
                 >
-                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-8 w-full min-w-0 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="eoa">EOA Signer</SelectItem>
                     <SelectItem value="threshold-ecdsa-2of2">2-of-2 DKLs23 MPC</SelectItem>
@@ -1788,8 +1788,8 @@ function V3StudioInner({
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Proposer Agent (P)</Label>
                 <Select
                   value={selectedProposerId}
@@ -1809,7 +1809,7 @@ function V3StudioInner({
                     }
                   }}
                 >
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select Proposer Agent" /></SelectTrigger>
+                  <SelectTrigger className="h-8 w-full min-w-0 text-xs"><SelectValue placeholder="Select Proposer Agent" /></SelectTrigger>
                   <SelectContent>
                     {agents.filter((a) => a.lifecycle !== 'DISABLED' && Boolean(a.intentAddress) && a.id !== selectedRiskId).map((a) => (
                       <SelectItem key={a.id} value={a.id}>{a.name} · {a.role} ({shortHex(a.intentAddress)})</SelectItem>
@@ -1817,7 +1817,7 @@ function V3StudioInner({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Risk Reviewer Agent (R)</Label>
                 <Select
                   value={selectedRiskId}
@@ -1833,16 +1833,27 @@ function V3StudioInner({
                     }
                   }}
                 >
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select Risk Reviewer Agent" /></SelectTrigger>
+                  <SelectTrigger className="h-8 w-full min-w-0 text-xs"><SelectValue placeholder="Select Risk Reviewer Agent" /></SelectTrigger>
                   <SelectContent>
                     {agents.filter((a) => a.lifecycle !== 'DISABLED' && Boolean(a.intentAddress) && a.id !== selectedProposerId).map((a) => (
                       <SelectItem key={a.id} value={a.id}>{a.name} · {a.role} ({shortHex(a.intentAddress)})</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <Input
+                  value={graph.financial?.riskReviewer ?? ''}
+                  onChange={(e) =>
+                    updateGraph((prev) => ({
+                      ...prev,
+                      financial: { ...(prev.financial ?? {}), riskReviewer: e.target.value },
+                    }))
+                  }
+                  placeholder="0x... (risk reviewer address)"
+                  className="h-8 w-full text-xs font-mono"
+                />
               </div>
             </div>
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1.5">
               <Label className="text-xs">Human Approver Address (H)</Label>
               {wallets.filter((w) => w.status === 'VERIFIED').length > 0 && (
                 <Select
@@ -1855,7 +1866,7 @@ function V3StudioInner({
                     }));
                   }}
                 >
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select verified workspace wallet" /></SelectTrigger>
+                  <SelectTrigger className="h-8 w-full min-w-0 text-xs"><SelectValue placeholder="Select verified workspace wallet" /></SelectTrigger>
                   <SelectContent>
                     {wallets.filter((w) => w.status === 'VERIFIED').map((w) => (
                       <SelectItem key={w.id} value={w.address}>
@@ -1874,11 +1885,11 @@ function V3StudioInner({
                   }))
                 }
                 placeholder="0x... (verified human approver)"
-                className="h-8 text-xs font-mono"
+                className="h-8 w-full text-xs font-mono"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Token Address (ERC-20)</Label>
                 {contracts.some((c) => (c.revisions?.length ?? 0) > 0) && (
                   <Select
@@ -1895,7 +1906,7 @@ function V3StudioInner({
                       }));
                     }}
                   >
-                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select imported contract" /></SelectTrigger>
+                    <SelectTrigger className="h-8 w-full min-w-0 text-xs"><SelectValue placeholder="Select imported contract" /></SelectTrigger>
                     <SelectContent>
                       {contracts.flatMap((c) =>
                         (c.revisions ?? []).map((r: any) => (
@@ -1916,10 +1927,10 @@ function V3StudioInner({
                       financial: { ...(prev.financial ?? {}), token: e.target.value },
                     }))
                   }
-                  className="h-8 text-xs font-mono"
+                  className="h-8 w-full text-xs font-mono"
                 />
               </div>
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Global Cap (base units)</Label>
                 <Input
                   value={graph.financial?.globalCapBaseUnits ?? '50000000'}
@@ -1929,13 +1940,13 @@ function V3StudioInner({
                       financial: { ...(prev.financial ?? {}), globalCapBaseUnits: e.target.value },
                     }))
                   }
-                  className="h-8 text-xs font-mono"
+                  className="h-8 w-full text-xs font-mono"
                 />
               </div>
             </div>
             {latestVersion?.deployments?.[0] && (
-              <div className="rounded border p-2 flex items-center justify-between">
-                <span>Latest Deployment: {shortHex(latestVersion.deployments[0].id)} ({latestVersion.deployments[0].state})</span>
+              <div className="rounded border p-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-all">Latest Deployment: {shortHex(latestVersion.deployments[0].id)} ({latestVersion.deployments[0].state})</span>
                 <Button size="xs" variant="outline" render={<Link href={`/deployments/${latestVersion.deployments[0].id}`} />}>
                   Deploy / Fund
                 </Button>
