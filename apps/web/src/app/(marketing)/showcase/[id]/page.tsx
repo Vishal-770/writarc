@@ -19,6 +19,7 @@ type PublicRun = {
   status: string;
   triggerKind?: string;
   createdAt: string;
+  updatedAt?: string;
   input: unknown;
   output?: unknown;
   version?: { executionPlan?: unknown; workflow?: { name: string } };
@@ -28,7 +29,10 @@ type PublicRun = {
     actionId: string;
     actionIndex: number;
     status: string;
-    settledTxHash?: string;
+    completedTx?: string;
+    nativeOperations?: Array<{
+      txAttempts?: Array<{ txHash?: string; receiptStatus?: string }>;
+    }>;
     intents: Array<{
       id: string;
       intentHash: string;
@@ -47,9 +51,9 @@ export default function PublicShowcaseRunPage() {
 
   useEffect(() => {
     let active = true;
-    apiFetch<PublicRun>(`/runs/${id}`)
+    apiFetch<{ run: PublicRun }>(`/runs/${id}`)
       .then((data) => {
-        if (active) setRun(data);
+        if (active) setRun(data.run);
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : 'Unable to load public execution.');
@@ -96,8 +100,8 @@ export default function PublicShowcaseRunPage() {
             </div>
 
             {hasGraph && plan && (
-              <section className="space-y-2">
-                <h2 className="text-lg font-medium">Execution Graph</h2>
+              <section className="overflow-hidden rounded-xl border bg-card">
+                <div className="border-b px-4 py-2.5 text-sm font-medium">Execution Graph</div>
                 <ExecutionGraph plan={plan} runs={run.nodeRuns ?? []} />
               </section>
             )}
@@ -106,37 +110,42 @@ export default function PublicShowcaseRunPage() {
               <section className="space-y-3">
                 <h2 className="text-lg font-medium">Protected Settlements (Base Sepolia)</h2>
                 <div className="grid gap-4 md:grid-cols-2">
-                  {run.actionRuns?.map((ar) => (
-                    <div key={ar.id} className="space-y-2 rounded-lg border bg-card p-4 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium">Action {ar.actionId} (index {ar.actionIndex})</span>
-                        <StatusBadge status={ar.status} />
-                      </div>
-                      {ar.settledTxHash && (
-                        <a
-                          href={`https://sepolia.basescan.org/tx/${ar.settledTxHash}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
-                        >
-                          BaseScan Receipt: {shortHex(ar.settledTxHash, 10, 8)} <ExternalLink className="size-3" />
-                        </a>
-                      )}
-                      {ar.intents.map((intent) => (
-                        <div key={intent.id} className="space-y-1 border-t pt-2 text-xs text-muted-foreground">
-                          <div className="font-mono">
-                            {intent.amount} base units → {shortHex(intent.recipient)}
-                          </div>
-                          {intent.riskReviews.map((rr, i) => (
-                            <div key={i}>Risk Review: <strong className="uppercase">{rr.decision}</strong> — {rr.rationale}</div>
-                          ))}
-                          {intent.approvals.map((ap, i) => (
-                            <div key={i}>{ap.kind} Approval: <strong>{ap.status}</strong> ({shortHex(ap.expectedSigner)})</div>
-                          ))}
+                  {run.actionRuns?.map((ar) => {
+                    const txHash =
+                      ar.completedTx ??
+                      ar.nativeOperations?.flatMap((n) => n.txAttempts ?? []).find((t) => t.txHash)?.txHash;
+                    return (
+                      <div key={ar.id} className="space-y-2 rounded-lg border bg-card p-4 text-sm">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium">Action {ar.actionId} (index {ar.actionIndex})</span>
+                          <StatusBadge status={ar.status} />
                         </div>
-                      ))}
-                    </div>
-                  ))}
+                        {txHash && (
+                          <a
+                            href={`https://sepolia.basescan.org/tx/${txHash}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+                          >
+                            BaseScan Receipt: {shortHex(txHash, 10, 8)} <ExternalLink className="size-3" />
+                          </a>
+                        )}
+                        {ar.intents.map((intent) => (
+                          <div key={intent.id} className="space-y-1 border-t pt-2 text-xs text-muted-foreground">
+                            <div className="font-mono">
+                              {intent.amount} base units → {shortHex(intent.recipient)}
+                            </div>
+                            {intent.riskReviews.map((rr, i) => (
+                              <div key={i}>Risk Review: <strong className="uppercase">{rr.decision}</strong>{rr.rationale ? ` — ${rr.rationale}` : ''}</div>
+                            ))}
+                            {intent.approvals.map((ap, i) => (
+                              <div key={i}>{ap.kind} Approval: <strong>{ap.status}</strong> ({shortHex(ap.expectedSigner)})</div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
