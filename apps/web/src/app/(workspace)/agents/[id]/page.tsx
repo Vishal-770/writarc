@@ -429,8 +429,8 @@ export default function AgentDetailPage() {
               Install globally from npm (or run with <code>npx @writarc/agent-connector@0.1.2</code>).
             </p>
             <div className="flex items-center justify-between gap-2 rounded bg-muted p-2">
-              <code className="min-w-0 break-all text-xs">npm install -g @writarc/agent-connector@0.1.2</code>
-              <CopyButton value="npm install -g @writarc/agent-connector@0.1.2" />
+              <code className="min-w-0 break-all text-xs">npm install -g @writarc/agent-connector@0.1.3</code>
+              <CopyButton value="npm install -g @writarc/agent-connector@0.1.3" />
             </div>
           </section>
 

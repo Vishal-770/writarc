@@ -370,7 +370,10 @@ async function main() {
         account = wf.account;
         const actions: any[] = wf.policy?.actions ?? [];
         recipients = actions.map((a) => a.recipient).filter((v) => isAddress(v));
-        tokens = actions.map((a) => a.token).filter((v) => isAddress(v));
+        tokens = uniq([
+          ...actions.map((a) => a.token).filter((v) => isAddress(v)),
+          ...(isAddress(wf.policy?.token) ? [wf.policy.token] : []),
+        ]);
         if (profile.rpcUrl && vault && isAddress(vault)) {
           try {
             const pc = createPublicClient({ chain: baseSepolia, transport: http(profile.rpcUrl) });
