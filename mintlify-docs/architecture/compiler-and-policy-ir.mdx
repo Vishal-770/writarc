@@ -1,31 +1,34 @@
 ---
-title: "Compiler & Policy IR"
-description: "Deterministic V3 graph compilation, static safety checks, canonical hashing, and lowering to FINANCIAL_V1."
+title: "Governance Compiler"
+description: "How Writarc compiles visual V3 DAGs into deterministic execution plans, canonical policy hashes, and Bloxchain permission manifests."
 ---
 
-The Writarc compiler (`packages/compiler`) transforms visual V3 workflow graphs (`packages/policy-ir`) into immutable, content-addressed execution plans and Bloxchain permission manifests.
+A visual workflow graph describes **control flow** (what runs when), whereas a financial governance policy describes **immutable on-chain constraints** (who can sign, which recipients and tokens are allowed, spending caps, and dependency order). The **Writarc Governance Compiler** (`@writarc/compiler`) bridges both deterministically.
 
-## V3 Compilation Pipeline (`V3_COMPILER_VERSION = '0.3.0'`)
+## Compilation Pipeline
 
-1. **Strict Schema Validation:** Validates the graph against `graphSchema` (`1..64` nodes, `0..128` edges, mutually exclusive `financial` / `customCall` headers).
-2. **Node & Config Validation:** Verifies every node kind exists in `NODE_DEFINITIONS`, `implemented === true` (rejecting `chain.governedCall` with `NODE_UNAVAILABLE`), `onError` compatibility, and validates `config` via `validateRestrictedSchema`.
-3. **Topology Checks:**
-   - Exactly **1 trigger** node (`INVALID_TRIGGER_COUNT` otherwise).
-   - Maximum **4** `chain.protectedPayment` nodes per workflow.
-   - Kahn's topological sort with deterministic tie-breaking (`CYCLE_DETECTED` on cycles).
-   - Reachability from trigger (`ORPHAN_NODE` on unreachable nodes).
-   - Merge validation: `data.merge` requires `>= 2` incoming edges, and `wait-all` mode rejects inputs originating from mutually exclusive branches of the same `logic.if` or `logic.switch` (`AMBIGUOUS_MERGE_WAIT_ALL`).
-4. **Binding & Proposal Checks:**
-   - Every `ref` binding must point to a **strict upstream ancestor** (`NON_ANCESTOR_BINDING`) and cannot access `__proto__`, `prototype`, or `constructor` (`FORBIDDEN_BINDING_PATH`).
-   - Any `agent.propose.linkedPaymentNodeId` must reference a downstream `chain.protectedPayment` node.
-5. **Deterministic Hashing:** Canonicalizes via `stableStringify` to produce `graphHash` and `planHash`.
+```mermaid
+flowchart LR
+  Graph["Visual V3 Graph (nodes, edges, financial header)"] --> Validate["Schema & Registry Validation"]
+  Validate --> Topo["Kahn Topological Sort & Cycle Check"]
+  Topo --> Bind["Ancestor Binding & Wait-All Branch Check"]
+  Bind --> Hash["Deterministic graphHash & planHash"]
+  Hash --> Lower["Lower protectedPayment Nodes to V1 Policy"]
+  Lower --> PolicyHash["Canonical ABI Encode -> policyHash"]
+  Lower --> Manifest["Synthesize Bloxchain PermissionManifest"]
+```
 
-## Lowering to `FINANCIAL_V1`
+## Static Safety Checks
 
-When a V3 workflow includes a `financial` header (or `chain.protectedPayment` nodes):
+1. **Graph & Registry Validation:** Enforces `1..64` nodes, `0..128` edges, exactly `1` trigger node, `<= 4` `chain.protectedPayment` nodes, and rejects disabled nodes (`chain.governedCall` emits `NODE_UNAVAILABLE`).
+2. **Cycle Detection & Reachability:** Kahn's topological sort rejects cycles (`CYCLE_DETECTED`) and unreachable nodes (`ORPHAN_NODE`).
+3. **Branch & Binding Safety:** Rejects `wait-all` merges fed by mutually exclusive `logic.if`/`logic.switch` branches (`AMBIGUOUS_MERGE_WAIT_ALL`) and rejects any `ref` binding that does not reference a strict upstream ancestor (`NON_ANCESTOR_BINDING`).
+4. **Conditional Protected Path Guard:** Fails closed with `UNSUPPORTED_CONDITIONAL_PROTECTED_PATH` if any `chain.protectedPayment` node is placed inside a `logic.if` or `logic.switch` branch.
+5. **Role Collision & Budget Checks:** Verifies `P`, `R`, and `H` are distinct (`E_ROLE_COLLISION`) and every action cap is `<= totalBudget` (`E_CAP_EXCEEDS_BUDGET`).
 
-- **No Conditional Protected Paths:** Placing `chain.protectedPayment` inside a `logic.if` or `logic.switch` branch fails compilation with `UNSUPPORTED_CONDITIONAL_PROTECTED_PATH`.
-- **V1 Lowering:** Protected payment nodes and their transitive `chain.protectedPayment` ancestors are lowered into a V1 `SourcePolicy` (`schemaVersion: 1`) and compiled with the V1 compiler (`packages/compiler/src/index.ts`), producing:
-  - `financialPolicyHash` (`keccak256` of ABI-encoded `CANONICAL_POLICY_ABI`)
-  - `financialPolicy` (normalized addresses, `actionId = keccak256(id)`, `dependencyMask` bitmask `0..3`)
-  - `financialManifest` (Bloxchain `PermissionManifest` specifying required and forbidden native roles)
+## Worked Example: Two Dependent Payments
+
+Suppose a treasury workflow pays a **Developer (`A`, max `60 TUSDC`)** and then an **Auditor (`B`, max `40 TUSDC`)** under a `100 TUSDC` global budget:
+- **Dependency Mask:** Because `pay_b` is downstream of `pay_a`, the compiler assigns Action `A` index `0` (`dependencyMask = 0`) and Action `B` index `1` (`dependencyMask = 1`, bit `0` set).
+- **Canonical `policyHash`:** ABI-encodes `(chainId, account, token, requester, proposer, signerScheme, reviewer, approver, totalBudget, expiry, actions[])` and hashes with `keccak256`.
+- **Immutable Versions:** Modifying any node, recipient, cap, or actor produces a new `graphHash` and `policyHash` in a new unpublished draft — never mutating already-published or deployed `WorkflowVault` contracts.

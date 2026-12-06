@@ -1,0 +1,31 @@
+---
+title: "Glossary"
+description: "Definitions of core terms across Writarc, Bloxchain, cryptography, and threshold MPC."
+---
+
+- **ABI (Application Binary Interface):** JSON specification of a smart contract's functions and events.
+- **BasicAccount:** Bloxchain smart account cloned via `BasicFactory.cloneBlox` that serves as the `onlyAccount` caller for `WorkflowVault`.
+- **Broadcaster (`B`):** Restricted transaction relayer (`BROADCASTER_ROLE`) that submits pre-signed meta-transactions without approval authority.
+- **BYOA (Bring Your Own Agent):** Architecture allowing external AI clients (Claude Code, Codex, Antigravity, custom) to connect without uploading LLM keys.
+- **DAG (Directed Acyclic Graph):** Cycle-free graph of workflow nodes and edges.
+- **Dependency Mask (`dependencyMask`):** 4-bit on-chain bitmask in `WorkflowVault` requiring prerequisite actions to settle first.
+- **DKG (Distributed Key Generation):** Interactive protocol where two MPC participants generate key shares without reconstructing a full key.
+- **DKLs23:** Threshold ECDSA protocol used by `@writarc/mpc-participant`.
+- **ECDSA (`secp256k1`):** Elliptic-curve signature algorithm used by Ethereum and Base Sepolia.
+- **Ed25519:** Edwards-curve signature scheme used for walletless agent proof-of-possession pairing.
+- **EIP-712:** Ethereum standard for domain-separated typed structured data signing.
+- **EOA (Externally Owned Account):** Standard private-key Ethereum account.
+- **GuardController:** Bloxchain contract enforcing target whitelists, function schemas, and time-lock / meta-tx execution.
+- **Intent:** EIP-712 structured payment proposal bound to `policyHash`, `runId`, `actionIndex`, `recipient`, `amount`, and `deadline`.
+- **IR (Intermediate Representation):** Typed, validated workflow/policy representation (`@writarc/policy-ir`).
+- **Materialization (`materializeConfig`):** Planning and applying idempotent Bloxchain guard/role updates for a `WorkflowVault`.
+- **MCP (Model Context Protocol):** Open JSON-RPC standard connecting AI clients to local Writarc tools.
+- **Meta-Transaction:** Off-chain EIP-712 signed instruction relayed on-chain by a gas-paying Broadcaster.
+- **MPC (Multi-Party Computation):** Cryptographic protocol splitting key operations across independent participants.
+- **Policy Hash (`policyHash`):** Canonical `keccak256` digest of an encoded `FINANCIAL_V1` policy.
+- **Proposer (`P_intent` / `M` & `P_native`):** Agent/wallet proposing payment intents and submitting native Bloxchain requests.
+- **Reconciliation:** Inspecting mined transaction receipts and inner Bloxchain outcomes (`COMPLETED` vs. `FAILED`).
+- **Risk Reviewer (`R`):** Independent signer who evaluates proposed intents and signs `RiskApproval`.
+- **RuntimeRBAC:** Bloxchain contract enforcing dynamic role-to-function permissions.
+- **SIWE (Sign-In with Ethereum):** Wallet-based challenge-response authentication used at `/login`.
+- **WorkflowVault:** Per-run immutable ERC-20 settlement vault enforcing budgets, recipients, dependencies, and 3-party signatures.

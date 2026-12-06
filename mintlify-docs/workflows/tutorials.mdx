@@ -1,0 +1,32 @@
+---
+title: "End-to-End Workflow Tutorials"
+description: "Four practical tutorials: Ordinary AI workflow, External Contract Monitoring, Governed Vendor Settlement, and Adversarial Governance."
+---
+
+## Tutorial A — Ordinary AI Workflow (No BasicAccount Required)
+
+1. Go to **Resources → Agents** (`/agents`), register a `GENERAL` or `TASK_EXECUTOR` agent, pair it with `writarc-connector pair --walletless`, and start `writarc-connector runner` (or MCP).
+2. Create a `v3-blank` workflow in `/workflows` and connect: `trigger.manual` → `http.read` (fetch JSON) → `agent.task` (summarize with `outputSchema`) → `notify.email`.
+3. Click **Save draft → Compile → Publish → Activate → Run (`LIVE`)**. No `BasicAccount` or `WorkflowVault` is needed.
+
+## Tutorial B — External Contract Monitoring
+
+1. Go to **Resources → Contracts** (`/contracts`), click **Import Contract**, and import a deployed Base Sepolia ERC-20 or custom contract.
+2. In Workflow Studio, connect `trigger.blockchainEvent` (selecting an event such as `Transfer`) → `chain.read` (querying `balanceOf` using the event's address argument) → `agent.task` → `notify.email`.
+3. Publish and activate; `EventsService` automatically triggers runs after `CHAIN_CONFIRMATIONS` (`3`) blocks.
+
+## Tutorial C — Governed Vendor Settlement (Showcase)
+
+See the dedicated [Vendor Settlement Walkthrough](/workflows/vendor-settlement-walkthrough) and [Create & Run a Workflow (A–Z)](/workflows/create-workflow-guide) for the full 9-node treasury pipeline paying a **Developer (`A`, max 60 TUSDC)** followed by a **Security Auditor (`B`, max 40 TUSDC)** with 2-of-2 MPC, Risk Review, and Human Approval.
+
+## Tutorial D — Adversarial Governance Demonstration
+
+Writarc's governance checks operate at distinct layers — here is how each invalid action fails:
+
+| Adversarial Scenario | Where It Fails | Observed Result |
+| :--- | :--- | :--- |
+| **Proposer exceeds action cap** | API / Studio validation & `WorkflowVault.settle` | `PROPOSAL_CAP_EXCEEDED` off-chain; on-chain cap revert in `SettlementTest` |
+| **Unauthorized caller invokes vault** | `WorkflowVault` `onlyAccount` & Bloxchain `GuardController` | Mined tx revert / `NoPermission` |
+| **Payment B attempted before Payment A** | `WorkflowVault.settle` `dependencyMask` | Reverts with `MissingDependency` (verified in Foundry `testV03` & Base Sepolia) |
+| **Cancelled native meta-tx** | Bloxchain `cancelTimeLockExecutionWithMetaTx` | Subsequent approval reverts with `TransactionStatusMismatch` (verified on Base Sepolia) |
+| **Replay of settled intent** | `WorkflowVault` `completedMask` | Reverts on replay (`testV05_ReplayReverts` in Foundry) |

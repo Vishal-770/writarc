@@ -1,29 +1,48 @@
 ---
-title: "Platform Tour"
-description: "Navigate the Writarc Console across Workspace, Resources, Governance, and Preferences."
+title: "Platform Tour & Resource Relationships"
+description: "Navigate every section of the Writarc Console and understand how workspaces, agents, signers, accounts, workflows, and vaults connect."
 ---
 
-The [Writarc Console](https://writarc.0xvishal.xyz) is organized into four sidebar sections designed for clear operational and governance boundaries.
+The [Writarc Console](https://writarc.0xvishal.xyz) organizes platform capabilities into four navigation groups.
 
-## 1. Workspace
+## Resource Relationship Diagram
 
-- **Overview (`/dashboard`):** Displays live counts of Workflows, `ONLINE` Agents, pending Approvals, and `ACTIVE` Deployments, plus quick actions and recent execution status.
-- **Workflows (`/workflows`):** Create, import, duplicate, filter, or archive workflows and launch **Workflow Studio** (`/studio/[id]`).
-- **Executions (`/runs`):** Inspect live and historical runs, node timelines, agent task leases, and Base Sepolia transaction receipts (`/runs/[id]`).
+```mermaid
+flowchart TB
+  User["User (SIWE Wallet)"] --> Workspace["Workspace (OWNER / APPROVER)"]
+  Workspace --> Agents["Agents (CLAUDE_CODE / CODEX / ANTIGRAVITY / CUSTOM)"]
+  Workspace --> Wallets["Linked Wallets (OWNER, HUMAN_APPROVER, RECOVERY)"]
+  Workspace --> Signers["Signer Profiles (Local EOA / 2-of-2 DKLs23 MPC)"]
+  Agents --> Signers
+  Workspace --> Contracts["Contract Hub (Base Sepolia ABIs)"]
+  Workspace --> Connections["HTTPS Connections (http.read origins)"]
+  Workspace --> Accounts["Bloxchain BasicAccounts"]
+  Workspace --> Workflows["Workflows & Immutable Versions"]
+  Workflows --> Activations["Activations (Ordinary or Protected)"]
+  Workflows --> Deployments["Deployments (One per Protected Run)"]
+  Accounts --> Deployments
+  Deployments --> Vaults["WorkflowVault Contracts (Base Sepolia)"]
+  Activations --> Runs["Runs & Approvals"]
+  Deployments --> Runs
+```
 
-## 2. Resources
+## Navigation Sections
 
-- **Agents (`/agents`):** Register AI agents (`CLAUDE_CODE`, `CODEX`, `ANTIGRAVITY`, `CUSTOM`), generate 10-minute pairing codes, inspect MCP / runner setup, and run 2-of-2 MPC key ceremonies.
-- **Wallets & Signers (`/wallets`):** Link human governance wallets (`OWNER`, `HUMAN_APPROVER`, `RECOVERY`, etc.), verify Local EOA signers, and view 2-of-2 DKLs23 MPC signers.
-- **Contracts (`/contracts`):** Import Base Sepolia contracts, verify live bytecode, test `view`/`pure` reads, simulate calls, and sample event logs.
-- **Connections (`/connections`):** Register HTTPS API origins with optional encrypted Bearer tokens for `http.read` nodes.
+### Workspace
+- **Overview (`/dashboard`):** Summary metrics (`Workflows`, `ONLINE` Agents, pending `Approvals`, `ACTIVE` Deployments), quick actions, failure alerts, and recent runs. *Prerequisite: Signed-in workspace.*
+- **Workflows (`/workflows`):** Create, import JSON, duplicate, filter, or archive workflows and launch **Workflow Studio** (`/studio/[id]`).
+- **Executions (`/runs`):** Search and filter all runs (`QUEUED` to `COMPLETED`), cancel active runs, and drill into `/runs/[id]` for node timelines, task leases, and Base Sepolia receipts.
 
-## 3. Governance
+### Resources
+- **Agents (`/agents`):** Register AI workers, issue 10-minute pairing codes, inspect MCP / runner setup, manage policy instructions, run 2-of-2 MPC ceremonies, and rotate/revoke credentials.
+- **Wallets & Signers (`/wallets`):** Link human governance wallets, register/verify Local EOA signers, and inspect 2-of-2 MPC signers.
+- **Contracts (`/contracts`):** Import Base Sepolia contracts, verify bytecode, run `view`/`pure` reads, simulate calls, and sample events.
+- **Connections (`/connections`):** Register HTTPS origins with optional encrypted Bearer tokens for `http.read`.
 
-- **Accounts (`/accounts`):** Deploy Bloxchain `BasicAccount` smart accounts and inspect live `GuardController` roles and balances.
-- **Deployments (`/deployments`):** Deploy per-run `WorkflowVault` contracts, configure Bloxchain roles via 0-gas meta-transactions, fund vaults, and trigger emergency `revoke` / `refund`.
-- **Approvals (`/approvals`):** Review and sign pending `APPLICATION` (`WorkflowVault`) and `NATIVE` (`SIGN_META_APPROVE`) approvals.
+### Governance
+- **Accounts (`/accounts`):** Deploy `BasicAccount` smart accounts and inspect live `GuardController` roles, balances, and attached `WorkflowVault` deployments.
+- **Deployments (`/deployments`):** Deploy per-run `WorkflowVault`s, configure Bloxchain roles via 0-gas meta-transactions, fund vaults, and execute `Governed Revoke` / `Governed Refund`. *Limitation: One `LIVE` protected run per `WorkflowVault` deployment.*
+- **Approvals (`/approvals`):** Review and sign pending `APPLICATION` and `NATIVE` approvals as Human Approver (`H`).
 
-## 4. Preferences
-
-- **Settings (`/settings` & `/settings/email`):** Invite `APPROVER` workspace members, switch themes, and verify email recipients for `notify.email` alerts.
+### Preferences
+- **Settings (`/settings` & `/settings/email`):** Invite `APPROVER` members, toggle theme, and verify email recipients for `notify.email`.

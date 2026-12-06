@@ -1,30 +1,50 @@
 ---
-title: "Introduction"
-description: "Governed execution infrastructure for AI agents — separating off-chain reasoning from on-chain financial authority."
+title: "Introduction to Writarc"
+description: "Governed execution infrastructure for AI agents — separating off-chain AI intelligence from on-chain financial authority."
 ---
 
-Writarc is governed execution infrastructure for AI agents. It allows teams to compose multi-step workflows that combine external AI reasoning (Claude Code, OpenAI Codex CLI, Antigravity, or custom agents) with deterministic policy compilation, 2-of-2 threshold MPC signing, and on-chain Bloxchain settlement on **Base Sepolia** (`chainId: 84532`).
+Writarc is **governed execution infrastructure for AI agents**. It enables teams to connect their existing AI agents to multi-step workflows where agents can read external data, reason, and propose actions — while deterministic smart-account policies, 2-of-2 threshold cryptography, and human approvals enforce every on-chain settlement on **Base Sepolia** (`chainId: 84532`).
 
 <CardGroup cols={2}>
-  <Card title="Quickstart" icon="rocket" href="/quickstart">
-    Launch your first workspace, pair an AI agent, and run a workflow in minutes.
+  <Card title="Complete User Manual" icon="book-open" href="/getting-started/complete-user-manual">
+    Step-by-step 23-stage walkthrough from wallet sign-in to on-chain settlement.
   </Card>
-  <Card title="Create a Workflow (A–Z)" icon="diagram-project" href="/workflows/create-workflow-guide">
-    Step-by-step guide to authoring, compiling, deploying, and settling a governed workflow.
+  <Card title="System Architecture" icon="layer-group" href="/architecture/overview">
+    Explore the 4-layer trust model across BYOA, Compiler, MPC, and Bloxchain.
   </Card>
-  <Card title="AI Connections & MCP" icon="plug" href="/ai-connections/byoa-mcp">
-    Connect Claude Code, Codex CLI, Antigravity, or custom TypeScript/Python runners.
+  <Card title="Bring Your Own Agent (MCP)" icon="plug" href="/ai-connections/byoa-mcp">
+    Connect Claude Code, Codex CLI, Antigravity, or custom runners without uploading API keys.
   </Card>
-  <Card title="Governance & Bloxchain" icon="shield-check" href="/governance/overview">
-    Explore separation of duties, 2-of-2 DKLs23 MPC, and on-chain WorkflowVault enforcement.
+  <Card title="On-Chain Proofs" icon="shield-check" href="/verification/on-chain-evidence">
+    Inspect verified Base Sepolia receipts for MPC settlement, dependencies, and cancellation.
   </Card>
 </CardGroup>
 
-## Core Design Principle
+## The Problem: Why Agents Should Never Hold Unrestricted Keys
 
-AI agents are great at reading invoices, evaluating off-chain data, and proposing actions — but they should **never** hold unilateral custody of funds. Writarc enforces a strict boundary between:
+Autonomous AI agents excel at reading invoices, monitoring smart contracts, and proposing treasury actions. However, giving an AI agent a raw hot wallet or unrestricted API key creates unacceptable risk:
+- **Prompt injection or hallucination** can trigger unauthorized transfers or drain a treasury.
+- **Single-key custody** merges reasoning and spending authority into one failure domain.
+- **Traditional workflow tools (like n8n or Zapier)** execute off-chain scripts where one compromised server or API token has total authority over connected accounts.
 
-1. **Off-chain Reasoning (BYOA / MCP):** Registered agents run locally or in isolated containers via `@writarc/agent-connector` or `@writarc/agent-sdk`. No LLM keys or private keys are ever uploaded to the Writarc API.
-2. **Deterministic Policy Compilation (`@writarc/compiler`):** Workflow graphs (`schemaVersion: 3`) compile into deterministic `executionPlan`s, `graphHash`es, `policyHash`es, and Bloxchain `PermissionManifest`s.
-3. **2-of-2 Threshold MPC & EIP-712 (`@writarc/mpc-participant`):** Financial proposals can be signed by a 2-of-2 DKLs23 threshold ECDSA key (`M`) where neither party holds the complete key.
-4. **On-Chain Governance (`BasicAccount` + `WorkflowVault`):** Every protected payout is gated by Bloxchain `GuardController` + `RuntimeRBAC`, an independent Risk Reviewer (`R`), and two-stage Human Approver (`H`) signatures.
+## Intelligence, Identity, Authorization, and Execution
+
+Writarc is more than a visual workflow builder — the graph is the interface for compiling **enforced governance**:
+
+| Layer | Responsibility | Where It Lives |
+| :--- | :--- | :--- |
+| **Intelligence** | Reads data, evaluates context, proposes amounts | External AI agent (Claude Code, Codex, Antigravity, custom SDK) |
+| **Identity** | Proves which agent or human is acting | Ed25519 proof-of-possession (agents) & SIWE (humans) |
+| **Authorization** | Validates intent, risk, and human approval | EIP-712 `Intent`, `RiskApproval`, `HumanApproval` + 2-of-2 DKLs23 MPC |
+| **Execution** | Enforces recipients, caps, budgets, and order | Bloxchain `BasicAccount` (`GuardController`, `RuntimeRBAC`) + `WorkflowVault` |
+
+## Ordinary vs. Protected Financial Workflows
+
+- **Ordinary Workflows:** Run off-chain tasks (`http.read`, `chain.read`, `chain.simulate`, `agent.task`, `logic.if`, `flow.wait`, `notify.email`) with **no `BasicAccount` or `WorkflowVault` required**.
+- **Protected Financial Workflows (`FINANCIAL_V1`):** Include a `financial` governance header and `1` to `4` `chain.protectedPayment` nodes. Every `LIVE` run is bound to an immutable `WorkflowVault` deployment under a `BasicAccount`.
+
+## Who Should Use Writarc & Real-World Applications
+
+- **DAO & Protocol Treasuries:** Automated vendor/contributor payouts with independent AI risk review and human approval.
+- **On-Chain Operations Teams:** Event-driven contract monitoring (`trigger.blockchainEvent`) paired with AI triage and bounded payouts.
+- **AI Agent Builders:** Safe BYOA execution where agents propose settlements without holding unilateral custody.

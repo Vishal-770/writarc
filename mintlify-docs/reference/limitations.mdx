@@ -1,0 +1,14 @@
+---
+title: "Current Limitations"
+description: "Transparent summary of current network, workflow, contract, MPC, and operational constraints."
+---
+
+Writarc enforces strict safety boundaries in its current release:
+
+1. **Supported Network:** Execution and Bloxchain deployments target **Base Sepolia (`chainId: 84532`)** only.
+2. **One Run Per `WorkflowVault`:** Each `LIVE` protected financial run requires its own `WorkflowVault` deployment (`Run.deploymentId` is unique).
+3. **Maximum 4 Protected Actions:** A `FINANCIAL_V1` workflow supports `1` to `4` `chain.protectedPayment` nodes per deployment.
+4. **No Conditional Protected Paths:** `chain.protectedPayment` cannot be placed inside `logic.if` or `logic.switch` branches (`UNSUPPORTED_CONDITIONAL_PROTECTED_PATH`).
+5. **Arbitrary Governed Contract Calls Disabled:** `chain.governedCall` (`WorkflowCallGate.sol`) is tested in Foundry (`4/4`) only and **disabled (`implemented: false`)** in Workflow Studio until verified on Base Sepolia.
+6. **Gas & Deadlines:** `Owner` (`O`) pays gas to deploy `BasicAccount`, deploy/fund `WorkflowVault`, and `Proposer Native` (`P_native`) pays gas for `executeWithTimeLock`; `Broadcaster` (`B`) pays gas to relay `H` and `O` meta-transactions. Expired EIP-712 deadlines require re-running or cancelling.
+7. **2-of-2 MPC Availability & Recovery:** Both MPC participants (`party-0` and `party-1`) must be online to sign; losing a share makes that threshold key unrecoverable. `@silencelaboratories/dkls-wasm-ll-node@1.2.0` carries a non-commercial license.

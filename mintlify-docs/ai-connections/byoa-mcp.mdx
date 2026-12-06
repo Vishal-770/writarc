@@ -1,25 +1,52 @@
 ---
-title: "Interactive MCP Server Setup"
-description: "Run @writarc/agent-connector as a stdio MCP server for Claude Code, Codex CLI, and Antigravity."
+title: "Model Context Protocol (MCP)"
+description: "First-principles guide to MCP in Writarc — client, server, stdio transport, pairing, and communication sequence."
 ---
 
-`@writarc/agent-connector` exposes a **Model Context Protocol (MCP)** server (`name: "writarc"`, `StdioServerTransport`) so AI coding agents can inspect workflows, invoke runs, claim tasks, and complete reasoning interactively.
+The **Model Context Protocol (MCP)** is an open standard that lets AI clients (like Claude Code, OpenAI Codex CLI, and Antigravity) discover and invoke external tools over a structured JSON-RPC interface.
 
-## Prerequisites
+## Why Writarc Uses MCP
 
-1. Install the connector:
+Instead of giving an AI agent raw shell scripts or direct database/wallet access, Writarc exposes a local stdio MCP server (`writarc-connector mcp --profile <slug>`). This ensures:
+- **Zero Uploaded Keys:** Your LLM API keys stay in your local AI client; your signing keys stay encrypted in your local connector keystore.
+- **Scope-Gated Capabilities:** The MCP server only registers tools permitted by the agent's assigned role (`GENERAL`, `TASK_EXECUTOR`, `PROPOSER`, or `RISK_REVIEWER`).
+- **Signing Isolation:** Even when an agent calls `sign_intent`, `@writarc/agent-connector` enforces local policy allowlists (`trustedPolicyHashes`, `trustedVaultAddresses`, `allowedRecipients`, `allowedTokens`) before signing.
+
+## MCP Communication Sequence
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant AI as AI Client (Claude / Codex / Antigravity)
+  participant MCP as Local MCP Server (writarc-connector mcp)
+  participant API as Writarc Platform
+  participant Signer as Local Keystore / 2-of-2 MPC
+
+  AI->>MCP: stdio JSON-RPC (list_pending_tasks)
+  MCP->>API: Fetch pending tasks (Bearer agt_...)
+  API-->>MCP: Task list
+  MCP-->>AI: Pending tasks
+
+  AI->>MCP: claim_task(taskId)
+  MCP->>API: Acquire fenced lease (generation, attemptToken)
+  API-->>MCP: Task payload + inputSchema
+
+  Note over AI: AI reasons off-chain over task input
+  AI->>MCP: complete_agent_task(taskId, output)
+  MCP->>API: Submit schema-validated result
+
+  Note over AI,Signer: For Proposer / Risk agents only
+  AI->>MCP: sign_intent(taskId)
+  MCP->>Signer: Verify local allowlists & sign EIP-712 Intent
+  Signer-->>MCP: Signature
+  MCP->>API: Submit signed Intent
+```
+
+## Getting Started
+
+1. Install `@writarc/agent-connector@0.1.2` globally:
    ```bash
    npm install -g @writarc/agent-connector@0.1.2
    ```
-2. Pair and redeem a profile:
-   ```bash
-   writarc-connector status --profile <slug>
-   ```
-
-## Launch Command
-
-```bash
-writarc-connector mcp --profile <slug>
-```
-
-The MCP server dynamically registers tools based on `profile.scopes` granted by the agent's role (`GENERAL`, `TASK_EXECUTOR`, `PROPOSER`, or `RISK_REVIEWER`). See the [MCP Tools Reference](/ai-connections/mcp-tools-reference) for every tool and its required scope.
+2. Pair and redeem your agent profile in `/agents`.
+3. Register `writarc-connector mcp --profile <slug>` in your AI client (see [Claude Code](/ai-connections/claude-code), [Codex CLI](/ai-connections/codex-cli), or [Antigravity](/ai-connections/antigravity-and-custom)).

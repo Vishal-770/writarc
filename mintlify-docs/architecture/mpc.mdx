@@ -1,43 +1,78 @@
 ---
-title: "2-of-2 DKLs23 Threshold MPC"
-description: "Split Proposer intent signing across two isolated DKLs23 nodes so neither party ever holds a complete private key."
+title: "MPC & Threshold ECDSA"
+description: "First-principles guide to 2-of-2 DKLs23 threshold ECDSA, distributed key generation, runtime signing, and realistic security assumptions."
 ---
 
-Writarc supports **2-of-2 DKLs23 threshold ECDSA** (`signerScheme: 'threshold-ecdsa-2of2'`) powered by `@writarc/mpc-participant` and `@silencelaboratories/dkls-wasm-ll-node@1.2.0`.
+Storing a complete private key in a single environment creates a single point of compromise. Writarc supports **2-of-2 DKLs23 threshold ECDSA** (`signerScheme: 'threshold-ecdsa-2of2'`) powered by `@writarc/mpc-participant` and `@silencelaboratories/dkls-wasm-ll-node@1.2.0`.
 
 <Warning>
 `@silencelaboratories/dkls-wasm-ll-node@1.2.0` is distributed under the Silence Laboratories Non-Commercial Use License (`docs/mpc/license-review.md`). Review licensing terms before commercial deployment.
 </Warning>
 
-## Architecture & Isolation
+## Threshold Signing vs. Multisig Contracts
+
+- **Multisig Contract:** Requires multiple on-chain signatures (`n` of `m` addresses) verified by a smart contract, increasing gas and exposing signer topology on-chain.
+- **2-of-2 Threshold ECDSA:** Two participants each hold an encrypted secret share and jointly compute **one standard secp256k1 ECDSA signature** off-chain. `WorkflowVault` verifies that single signature (`M`) on-chain with `ecrecover`, without ever reconstructing the private key.
+
+## 1. Distributed Key Generation (DKG)
 
 ```mermaid
 sequenceDiagram
-  participant Agent as Proposer Agent (Connector)
-  participant P0 as MPC Party 0 (Share 0)
-  participant P1 as MPC Party 1 (Share 1)
-  participant Vault as WorkflowVault (Base Sepolia)
+  autonumber
+  participant Coord as Coordinator (writarc-mpc keygen)
+  participant P0 as Party 0 (share-0)
+  participant P1 as Party 1 (share-1)
 
-  Agent->>P0: /sign/start (EIP-712 Intent + x-mpc-hmac)
-  Agent->>P1: /sign/start (EIP-712 Intent + x-mpc-hmac)
-  Note over P0,P1: Both verify EIP-712 digest, expiry & local consent allowlists
-  Agent->>P0: Rounds 2–4 & Combine
-  Agent->>P1: Rounds 2–4 & Combine
-  P0-->>Agent: Threshold Signature (M)
-  Note over Vault: Recovers signer M without key reconstruction
+  Coord->>P0: /dkg/start (ceremonyId)
+  Coord->>P1: /dkg/start (ceremonyId)
+  Note over P0,P1: 4 DKG rounds exchanged via Coordinator (x-mpc-hmac)
+  Coord->>P0: /dkg/finish -> save share-0-<keyId>.enc.json
+  Coord->>P1: /dkg/finish -> save share-1-<keyId>.enc.json
+  P0-->>Coord: Shared publicKeyHex & Ethereum address M
 ```
 
-- **No Key Reconstruction:** Neither Party 0, Party 1, the Writarc API, nor PostgreSQL ever sees the full private key.
-- **Encrypted Share Storage:** Each participant stores its share in `share-${partyId}-${keyId}.enc.json` (`0o600`), encrypted with AES-256-GCM + `scrypt` (`AAD: "${partyId}:${keyId}"`).
-- **Typed Context & Consent Allowlists:** Participants verify `verifyTypedIntentContext` (EIP-712 digest + expiry) and local `onSignConsent` policies (`MPC_MAX_AMOUNT`, `MPC_ALLOWED_RECIPIENTS`, `MPC_ALLOWED_POLICIES`, `MPC_ALLOWED_TOKENS`, `MPC_ALLOWED_VAULTS`).
+## 2. Runtime Threshold Signing Sequence
 
-## Setting Up 2-of-2 MPC in the UI (`/agents/[id]?tab=mpc`)
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Agent as Proposer Agent (ThresholdECDSASigner)
+  participant P0 as Party 0
+  participant P1 as Party 1
+  participant Vault as WorkflowVault (Base Sepolia)
 
-1. Open your `PROPOSER` agent in **Resources → Agents → [Agent]** and select the **2-of-2 MPC** tab.
-2. **Register Participants:** Enter your Party 0 and Party 1 URLs and click **Register Participants** to create a ceremony.
-3. **Run Distributed Keygen (`writarc-mpc keygen`):** Copy the generated command and run it locally against your two running `writarc-mpc serve` nodes to derive the shared threshold address `M`.
-4. **Record & Sign Challenge:** Submit the threshold address `M` in the UI, run the copied `writarc-mpc sign-challenge` command, and click **Confirm** to verify and attach the MPC signer to the agent.
+  Agent->>P0: /sign/start (digest + EIP-712 Intent + x-mpc-hmac)
+  Agent->>P1: /sign/start (digest + EIP-712 Intent + x-mpc-hmac)
+  Note over P0,P1: Both independently verify EIP-712 digest, expiry & consent allowlists
+  Agent->>P0: Rounds 2–4 & /sign/combine
+  Agent->>P1: Rounds 2–4 & /sign/combine
+  P0-->>Agent: Standard ECDSA Signature (M)
+  Note over Vault: Recovers M via ecrecover (no key reconstruction)
+```
 
-<Note>
-In `threshold-ecdsa-2of2` mode, `M` (`intentAddress`) signs the off-chain EIP-712 `Intent`, while a separate standard EOA `P_native` (`nativeAddress`) submits `GuardController.executeWithTimeLock` on Bloxchain `BasicAccount`.
-</Note>
+## Configuration Steps (UI + CLI)
+
+1. Start two participant servers (`party 0` and `party 1`) with independent `MPC_SHARE_SECRET`, `MPC_HMAC_SECRET`, and optional consent allowlists (`--max-amount`, `--allowed-recipients`, `--allowed-policies`, `--allowed-tokens`, `--allowed-vaults`):
+   ```bash
+   writarc-mpc serve --party 0 --port 4210 --storage ./mpc-0
+   writarc-mpc serve --party 1 --port 4211 --storage ./mpc-1
+   ```
+2. Open your `PROPOSER` agent in `/agents/[id]` → **2-of-2 MPC** and click **Register Participants**.
+3. Run `writarc-mpc keygen --ceremony <id> --peer0 <url> --peer1 <url>` to derive the shared threshold address `M`.
+4. Submit `M` in the UI, run `writarc-mpc sign-challenge`, and click **Confirm** to attach the verified MPC signer.
+5. Authorize the deployment locally (`writarc-connector policy authorize --profile <slug> --deployment <id>`).
+
+## What MPC Signs vs. What Uses EOA (and Gas)
+
+- **MPC Signs (`M`):** Off-chain EIP-712 `Intent` (`SIGN_INTENT`) for `WorkflowVault`. *No gas.*
+- **EOA Signs (`P_native`):** Submits `GuardController.executeWithTimeLock` on Base Sepolia. *Requires gas.*
+- **Human Approver (`H`) & Risk Reviewer (`R`):** Sign separate EIP-712 approvals (`RiskApproval`, `HumanApproval`, `SIGN_META_APPROVE`).
+
+## Failure & Compromise Analysis
+
+- **One participant unavailable:** Signing cannot proceed (2-of-2 threshold).
+- **One share lost:** Threshold key `M` is permanently unrecoverable; deploy a new signer/policy.
+- **One participant compromised:** Attacker cannot forge signatures without the other participant's share and consent check.
+- **Coordinator compromised:** Cannot forge signatures, though it could attempt to reorder/stall round messages (mitigated by per-participant `verifyTypedIntentContext` and `onSignConsent`).
+- **Single-host vs. multi-host:** Running Party 0 and Party 1 on the same computer is convenient for testing, but does **not** provide independent host security boundaries.
+- **MPC vs. Multi-Party Approval:** 2-of-2 MPC splits the *Proposer's* key `M`; it does **not** replace the independent Risk Reviewer (`R`) or Human Approver (`H`).

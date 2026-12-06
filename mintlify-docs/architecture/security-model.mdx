@@ -1,34 +1,56 @@
 ---
-title: "Security Model & Guards"
-description: "Defense-in-depth across key isolation, fail-closed signing oracles, SSRF protection, and ReDoS-safe schemas."
+title: "Security Model & Trust Boundaries"
+description: "Realistic threat model, trust boundaries, cryptographic vs. smart-contract controls, and residual risks."
 ---
 
-Writarc is built with defense-in-depth across agent processes, API inputs, HTTP reads, and on-chain execution.
+Writarc enforces defense-in-depth across four distinct trust boundaries.
 
-## 1. Process & Key Isolation
+<Warning>
+Writarc is research and infrastructure software tested against automated suites and Base Sepolia proofs. It is **not** a substitute for a professional third-party production security audit.
+</Warning>
 
-- **No Keys in DB:** Agent LLM keys and EOA/MPC signing keys are never stored in PostgreSQL or sent to the API.
-- **Encrypted Local Keystore:** `@writarc/agent-connector` stores keys in `$XDG_CONFIG_HOME/writarc/secrets/<profile>.enc.json` using AES-256-GCM + `scrypt` (`AAD: "writarc-connector:<profile>:v1"`).
-- **Reasoning Isolation Guard:** `writarc-connector runner` refuses to spawn `claude` or `codex` CLI subprocesses from a profile holding a local private key (`REASONING_ISOLATION_REQUIRED`) unless `--allow-unisolated-reasoning` or `WRITARC_ALLOW_UNISOLATED_REASONING=1` is explicitly passed.
-- **Environment Scrubbing:** `buildScrubbedEnv()` strips `CONNECTOR_PRIVATE_KEY`, `CONNECTOR_KEYSTORE_PASSWORD`, `BROADCASTER_PRIVATE_KEY`, `DATABASE_URL`, `MPC_SHARE_SECRET`, `MPC_HMAC_SECRET*`, `PAYLOAD_ENCRYPTION_KEY`, `SESSION_TOKEN_PEPPER`, `GMAIL_APP_PASSWORD`, and `WRITARC_AGENT_TOKEN` from every spawned reasoning subprocess.
+## Trust Boundaries
 
-## 2. Fail-Closed Signing Oracle
+```mermaid
+flowchart TB
+  subgraph TB1["Boundary 1: Browser & Human Wallets"]
+    Browser["SIWE Session + Owner (O) + Human Approver (H)"]
+  end
+  subgraph TB2["Boundary 2: AI Agent & Local Signing"]
+    AI["External LLM (Claude / Codex / Antigravity)"]
+    Conn["@writarc/agent-connector (Local Keystore & Policy Oracle)"]
+  end
+  subgraph TB3["Boundary 3: Isolated MPC Hosts"]
+    P0["MPC Party 0 (Share 0 + Consent Guard)"]
+    P1["MPC Party 1 (Share 1 + Consent Guard)"]
+  end
+  subgraph TB4["Boundary 4: Writarc Off-Chain Engine"]
+    API["Compiler, Queue, Broadcaster (B)"]
+  end
+  subgraph TB5["Boundary 5: Base Sepolia (84532)"]
+    BC["Bloxchain BasicAccount + WorkflowVault"]
+  end
 
-Before signing `SIGN_INTENT`, `EVALUATE_RISK`, or `CREATE_NATIVE_REQUEST`, `@writarc/agent-connector` verifies:
-- Matching `chainId` (`84532`)
-- Valid amount and deadline bounds
-- Decoded `WorkflowVault.settle` calldata (for `CREATE_NATIVE_REQUEST`)
-- Local profile allowlists configured via `writarc-connector policy authorize` (`trustedPolicyHashes`, `trustedVaultAddresses`, `allowedRecipients`, `allowedTokens`, `allowedNativeAccounts`).
+  TB1 --> TB4
+  AI <--> Conn
+  Conn --> TB4
+  Conn <--> TB3
+  TB4 --> TB5
+```
 
-## 3. HTTP SSRF Protection (`http.read`)
+## Threat-to-Mitigation Matrix
 
-`assertSafeHttpsOrigin` and `safeHttpRead` enforce:
-- `https://` protocol only
-- Blocks `localhost`, `.local`, `.internal`, loopback, link-local, RFC1918 private ranges, and cloud metadata IPs (including after DNS resolution)
-- Disables HTTP redirects (`redirect: 'error'`)
-- Requires `application/json` response content-type and enforces `maxBytes` (`1024..262144`).
-
-## 4. Restricted JSON Schemas & Safe Paths
-
-- `validateRestrictedSchema` limits schemas to depth `12`, `64` properties, regex length `<= 128`, and rejects nested quantifiers (ReDoS protection) and prototype keys.
-- `resolveSafePath` limits path depth to `16` and blocks `__proto__`, `prototype`, and `constructor`.
+| Threat | Enforcement Layer & Mitigation | Residual Risk / Assumption |
+| :--- | :--- | :--- |
+| **Malicious / prompt-injected AI agent** | `agent.propose` capped by `maxAmountBaseUnits`; `R` and `H` must independently sign; `WorkflowVault` enforces caps & recipients | If `R` and `H` rubber-stamp bad proposals, funds within policy caps can still settle |
+| **Compromised agent identity (`agt_...`)** | Scoped tokens; `PROPOSER` cannot approve or broadcast; tokens revocable in `/agents/[id]` | Attacker can propose within policy caps until revoked |
+| **Compromised proposer signing environment** | 2-of-2 DKLs23 MPC splits `M` across two hosts with independent consent allowlists | Single-host MPC loses host isolation |
+| **Compromised Broadcaster (`B`)** | `BROADCASTER_ROLE` has zero approval authority; `GuardController` enforces `MetaTxRecordMismatchStoredTx` | Broadcaster can censor/delay relay (DoS), not redirect funds |
+| **Backend / Database compromise** | No user keys, MPC shares, or LLM keys in DB; `WorkflowVault` verifies `O`/`P`/`R`/`H` signatures on-chain | Backend compromise can stall runs or serve deceptive UI if unverified in wallet |
+| **Modified transaction calldata** | `GuardController` hashes stored tx and rejects mismatched meta-tx calldata | — |
+| **Signature replay** | `WorkflowVault` tracks `completedMask` + `intentHash` + `policyHash` + `runId` | — |
+| **Unauthorized contract targets** | `GuardController` enforces `TargetNotWhitelisted` and `NoPermission` | — |
+| **Dependency bypass (B before A)** | `WorkflowVault` enforces `dependencyMask` on-chain (`MissingDependency` revert) | — |
+| **Spending-limit violation** | `WorkflowVault` enforces `action.maxAmount` and remaining `totalBudget` on-chain | — |
+| **Reorganizations** | `CHAIN_CONFIRMATIONS=3` and `EventCheckpoint` block-hash verification | Deep reorgs beyond confirmation depth |
+| **SSRF via `http.read`** | `https://` only, private/metadata IP blocking (including DNS), no redirects, JSON-only | Compromised allowlisted origin |

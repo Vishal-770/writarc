@@ -1,0 +1,78 @@
+---
+title: "Complete User Manual (Steps 1–23)"
+description: "Sequential end-to-end manual from opening Writarc to deploying BasicAccount, pairing agents, funding WorkflowVault, and settling on Base Sepolia."
+---
+
+This manual walks through every step required to operate Writarc from scratch, noting **which wallet signs**, **which steps cost gas**, and **which steps happen off-chain**.
+
+<Steps>
+  <Step title="1. Connect a wallet">
+    Open [Writarc](https://writarc.0xvishal.xyz/login) and click **Connect Wallet** (RainbowKit). Switch to **Base Sepolia (`84532`)** if prompted. *Off-chain, no gas.*
+  </Step>
+  <Step title="2. Sign in using SIWE">
+    Click **Sign In** and sign the Sign-In with Ethereum (SIWE) message in your wallet. *Off-chain, no gas.*
+  </Step>
+  <Step title="3. Create and select a workspace">
+    On **Overview** (`/dashboard`), create your first workspace (your SIWE wallet becomes `OWNER`). Use the sidebar workspace switcher to change workspaces. *Off-chain, no contract deployed.*
+  </Step>
+  <Step title="4. Understand workspace isolation">
+    Every workflow, agent, signer, contract, connection, account, and approval belongs strictly to a single workspace.
+  </Step>
+  <Step title="5. Navigate the application">
+    Use the sidebar across **Workspace** (Overview, Workflows, Executions), **Resources** (Agents, Wallets & Signers, Contracts, Connections), **Governance** (Accounts, Deployments, Approvals), and **Preferences** (Settings).
+  </Step>
+  <Step title="6. Register an AI agent">
+    Go to **Resources → Agents** (`/agents`), click **Register Agent**, choose a **Provider** (`CLAUDE_CODE`, `CODEX`, `ANTIGRAVITY`, `CUSTOM`) and **Role** (`GENERAL`, `TASK_EXECUTOR`, `PROPOSER`, `RISK_REVIEWER`). *Off-chain.*
+  </Step>
+  <Step title="7. Connect an agent through MCP">
+    Click **Pair** on the agent row to generate a 10-minute `pair_...` code, run `writarc-connector pair --profile <slug> --code pair_... --walletless`, click **Confirm Pairing** in the UI, run `writarc-connector redeem`, and start `writarc-connector mcp --profile <slug>`. *Off-chain.*
+  </Step>
+  <Step title="8. Configure signer profiles">
+    For `PROPOSER` or `RISK_REVIEWER` agents, either create a Local EOA (`writarc-connector eoa-create`, register under **Wallets & Signers**, sign proof, assign in `/agents/[id]`) or run a **2-of-2 MPC** ceremony under `/agents/[id]` → **2-of-2 MPC**. *Off-chain.*
+  </Step>
+  <Step title="9. Create or register a Bloxchain BasicAccount">
+    Go to **Governance → Accounts** (`/accounts`), click **Deploy BasicAccount**, enter a **Recovery (`X`)** address, and confirm with your **Owner (`O`)** wallet. *On-chain, Owner pays gas.*
+  </Step>
+  <Step title="10. Register human approval wallets">
+    Go to **Resources → Wallets & Signers** (`/wallets`), click **Link Wallet**, choose purpose (`HUMAN_APPROVER`, `RECOVERY`, etc.), and sign the verification message with that wallet. *Off-chain, no gas.*
+  </Step>
+  <Step title="11. Import external smart contracts">
+    Go to **Resources → Contracts** (`/contracts`), click **Import Contract**, and provide the Base Sepolia address and ABI JSON. Writarc verifies live bytecode automatically. *Read-only RPC, no gas.*
+  </Step>
+  <Step title="12. Create a workflow">
+    Go to **Workspace → Workflows** (`/workflows`), click **Create workflow**, select a template (`v3-starter`, `v3-blank`, `v3-governed`), and open **Workflow Studio** (`/studio/[id]`). *Off-chain.*
+  </Step>
+  <Step title="13. Configure workflow nodes">
+    Add nodes from the **Node Library** and configure their parameters, timeouts, and retries in the **Node Inspector**.
+  </Step>
+  <Step title="14. Connect nodes and bind data">
+    Draw edges from output ports (`out`, `true`, `false`) to downstream input ports (`in`), and use `ref` bindings in the Inspector to map upstream outputs.
+  </Step>
+  <Step title="15. Validate and compile a workflow">
+    Click **Save draft** (`Ctrl/Cmd+S`) then **Compile** to verify DAG topology, bindings, and `policyHash` generation. *Off-chain.*
+  </Step>
+  <Step title="16. Publish and deploy a workflow">
+    Click **Publish** to freeze an immutable version, then **Activate**. For `FINANCIAL_V1` workflows, open **Governance → Deployments** (`/deployments/[id]`) and click **Deploy WorkflowVault** (**Owner (`O`)** signs, *pays gas*), then click **Configure Bloxchain Roles & Verify** (**Owner (`O`)** signs 0-gas EIP-712 meta-transactions; Broadcaster relays).
+  </Step>
+  <Step title="17. Configure financial governance policies">
+    In Studio, click **Financial Governance** to set `BasicAccount`, token, `proposer`, `riskReviewer`, `humanApprover`, `broadcaster`, `signerScheme`, `globalCapBaseUnits`, and `expiryUnix`.
+  </Step>
+  <Step title="18. Fund a WorkflowVault">
+    On `/deployments/[id]`, click **Fund Vault** to transfer ERC-20 tokens (`TUSDC`) from your **Owner (`O`)** wallet to the `WorkflowVault`. *On-chain, Owner pays gas.*
+  </Step>
+  <Step title="19. Execute a workflow">
+    Ensure your agents are running (`writarc-connector runner` or MCP), authorize the deployment locally (`writarc-connector policy authorize`), and click **Run** (`TEST` or `LIVE`) in Studio.
+  </Step>
+  <Step title="20. Reviewing and approving transactions">
+    Go to **Governance → Approvals** (`/approvals/[id]`). The **Human Approver (`H`)** wallet signs **Stage 1 (`APPLICATION`)** and **Stage 2 (`NATIVE` `SIGN_META_APPROVE`)** off-chain (*no gas for `H`; Broadcaster pays gas to relay*).
+  </Step>
+  <Step title="21. Inspect execution results and blockchain receipts">
+    Open **Workspace → Executions → [Run]** (`/runs/[id]`) to inspect node attempts, intents, risk reviews, MPC sessions, and Base Sepolia transaction links.
+  </Step>
+  <Step title="22. Cancel pending transactions">
+    Before `NATIVE` approval completes, the **Owner (`O`)** can cancel a pending Bloxchain request via `cancelTimeLockExecutionWithMetaTx`.
+  </Step>
+  <Step title="23. Revoke policies and recover remaining funds">
+    On `/deployments/[id]`, **Owner (`O`)** can click **Governed Revoke** (blocks all unsettled payouts) and then **Governed Refund** (returns remaining ERC-20 tokens to `BasicAccount`). *0-gas meta-tx signed by `O`, relayed by Broadcaster.*
+  </Step>
+</Steps>

@@ -29,6 +29,7 @@
             "pages": [
               "index",
               "quickstart",
+              "getting-started/complete-user-manual",
               "getting-started/core-concepts",
               "getting-started/platform-tour"
             ]
@@ -64,6 +65,7 @@
             "pages": [
               "workflows/overview",
               "workflows/create-workflow-guide",
+              "workflows/tutorials",
               "workflows/vendor-settlement-walkthrough",
               "workflows/studio-editor",
               "workflows/triggers",
@@ -97,6 +99,15 @@
               "resources/contracts",
               "resources/connections",
               "resources/settings-and-email"
+            ]
+          },
+          {
+            "group": "Proofs & Reference",
+            "pages": [
+              "verification/on-chain-evidence",
+              "reference/limitations",
+              "reference/faq",
+              "reference/glossary"
             ]
           }
         ]

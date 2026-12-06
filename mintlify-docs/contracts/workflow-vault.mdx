@@ -1,26 +1,24 @@
 ---
 title: "WorkflowVault.sol"
-description: "Per-run ERC-20 settlement vault enforcing policyHash, dependencyMask, budgets, and 3-party EIP-712 signatures."
+description: "Per-run ERC-20 settlement vault enforcing policyHash, dependencyMask, budgets, and 3-party EIP-712 signatures on Base Sepolia."
 ---
 
-`WorkflowVault.sol` (`contracts/src/WorkflowVault.sol`, Solidity `0.8.24`, `EIP712("GovernedWorkflowVault", "1")`, `ReentrancyGuard`) is an immutable per-deployment ERC-20 settlement vault.
+While Bloxchain `BasicAccount` governs **account-level** roles and callable targets, `WorkflowVault.sol` (`contracts/src/WorkflowVault.sol`, Solidity `0.8.24`) enforces **workflow-specific** financial constraints on Base Sepolia independently of the backend.
 
-## Constructor Parameters
+## Why WorkflowVault Rejects Invalid Settlements
 
-- `account`: Bloxchain `BasicAccount` (`onlyAccount` modifier restricts `settle`, `revoke`, `refund`)
-- `token`: ERC-20 settlement token
-- `nativeRequester`, `proposer`, `riskSigner`, `humanApprover`
-- `signerScheme`: `0` (`eoa`, `nativeRequester == proposer`) or `1` (`threshold-ecdsa-2of2`, `nativeRequester != proposer`)
-- `totalBudget`, `expiry`, `policyHash`, `runId`
-- `actions`: `1..4` `Action` structs (`actionId`, `recipient`, `maxAmount`, `dependencyMask`)
+Every `WorkflowVault` pins `account`, `token`, `nativeRequester`, `proposer`, `riskSigner`, `humanApprover`, `signerScheme`, `totalBudget`, `expiry`, `policyHash`, `runId`, and `1..4` `Action` entries in immutable storage:
 
-## Core Functions
+| Invalid Operation | On-Chain Enforcement |
+| :--- | :--- |
+| **Paying an unauthorized recipient** | `settle()` checks `intent.recipient == action.recipient` and reverts on mismatch. |
+| **Exceeding an action cap** | Checks `0 < intent.amount <= action.maxAmount` and reverts if exceeded. |
+| **Exceeding global budget** | Tracks `spentTotal` and reverts if `spentTotal + intent.amount > totalBudget`. |
+| **Executing Payment B before A** | Checks `(completedMask & action.dependencyMask) == action.dependencyMask`; reverts with `MissingDependency`. |
+| **Reusing an already-executed intent** | Checks `completedMask` bit for `actionIndex` and marks it settled; replay reverts. |
+| **Executing an expired or revoked policy** | Checks `block.timestamp <= expiry` and `!revoked`; `revoke()` permanently blocks unsettled payouts. |
+| **Settling without required signatures** | Verifies 3 distinct EIP-712 ECDSA signatures (`Intent` from `P`/`M`, `RiskApproval` with `allowed == true` from `R`, `HumanApproval` from `H`). |
 
-- **`settle(intent, proposerSig, riskApproval, riskSig, humanApproval, humanSig)` (`onlyAccount`, `nonReentrant`):**
-  - Verifies not revoked or expired
-  - Verifies `policyHash`, `runId`, `account`, `token`, `actionIndex`, non-replay (`completedMask`), and `dependencyMask`
-  - Verifies `recipient`, `0 < amount <= action.maxAmount`, remaining `totalBudget`, and vault balance
-  - Verifies 3 distinct EIP-712 ECDSA signatures (`Intent`, `RiskApproval` with `allowed == true`, `HumanApproval`)
-  - Transfers ERC-20 via `SafeERC20` and emits `ActionSettled`
-- **`revoke()` (`onlyAccount`):** Permanently blocks unsettled payouts.
-- **`refund()` (`onlyAccount`, `nonReentrant`):** Returns remaining ERC-20 balance to `account` after revocation.
+## Custody & Refund
+
+Each protected deployment receives its own `WorkflowVault` funded with ERC-20 tokens (`TestToken`). Only the governing `BasicAccount` (`onlyAccount`) can call `settle()`, `revoke()`, or `refund()` (which returns remaining tokens to `BasicAccount` after revocation).
