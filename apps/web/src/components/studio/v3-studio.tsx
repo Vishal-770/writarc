@@ -318,6 +318,25 @@ function V3StudioInner({
   const [selectedProposerId, setSelectedProposerId] = useState('');
   const [selectedRiskId, setSelectedRiskId] = useState('');
 
+  const effectiveAccountId =
+    selectedAccountId ||
+    (accounts.find((a) => a.address?.toLowerCase() === String(graph.financial?.account ?? '').toLowerCase())?.id ?? '');
+  const effectiveProposerId =
+    selectedProposerId ||
+    (agents.find(
+      (a) =>
+        a.lifecycle !== 'DISABLED' &&
+        a.intentAddress?.toLowerCase() === String(graph.financial?.proposer ?? '').toLowerCase()
+    )?.id ?? '');
+  const effectiveRiskId =
+    selectedRiskId ||
+    (agents.find(
+      (a) =>
+        a.lifecycle !== 'DISABLED' &&
+        a.intentAddress?.toLowerCase() === String(graph.financial?.riskReviewer ?? '').toLowerCase() &&
+        a.id !== effectiveProposerId
+    )?.id ?? '');
+
   const [rfNodes, setRfNodes, onRfNodesChange] = useNodesState<Node>([]);
   const [rfEdges, setRfEdges, onRfEdgesChange] = useEdgesState<Edge>([]);
 
@@ -793,11 +812,11 @@ function V3StudioInner({
         method: 'POST',
         body: JSON.stringify({
           expectedRevision: rev,
-          ...(graph.financial && selectedAccountId
+          ...(graph.financial && effectiveAccountId
             ? {
-                accountId: selectedAccountId,
-                proposerAgentId: selectedProposerId,
-                riskAgentId: selectedRiskId,
+                accountId: effectiveAccountId,
+                proposerAgentId: effectiveProposerId,
+                riskAgentId: effectiveRiskId,
               }
             : {}),
         }),
@@ -1737,7 +1756,7 @@ function V3StudioInner({
               <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Governed Account (A)</Label>
                 <Select
-                  value={selectedAccountId}
+                  value={effectiveAccountId}
                   onValueChange={(v) => {
                     if (!v) return;
                     setSelectedAccountId(v);
@@ -1792,7 +1811,7 @@ function V3StudioInner({
               <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Proposer Agent (P)</Label>
                 <Select
-                  value={selectedProposerId}
+                  value={effectiveProposerId}
                   onValueChange={(v) => {
                     if (!v) return;
                     setSelectedProposerId(v);
@@ -1820,7 +1839,7 @@ function V3StudioInner({
               <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs">Risk Reviewer Agent (R)</Label>
                 <Select
-                  value={selectedRiskId}
+                  value={effectiveRiskId}
                   onValueChange={(v) => {
                     if (!v) return;
                     setSelectedRiskId(v);
