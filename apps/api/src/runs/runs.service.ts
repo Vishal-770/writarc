@@ -271,6 +271,9 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         where: { id: prepNode.id },
         data: { status: 'WAITING', startedAt: new Date() },
       });
+      await tx.agentTask.deleteMany({
+        where: { nodeRunId: prepNode.id, status: { in: ['FAILED', 'CANCELLED'] } },
+      });
       await tx.agentTask.create({
         data: {
           nodeRunId: prepNode.id,
@@ -1169,6 +1172,9 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
           startedAt: nr.startedAt ?? new Date(),
           inputRef: jsonSafe(taskPayload),
         },
+      });
+      await tx.agentTask.deleteMany({
+        where: { nodeRunId: nr.id, status: { in: ['FAILED', 'CANCELLED'] } },
       });
       await tx.agentTask.create({
         data: {

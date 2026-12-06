@@ -1,0 +1,206 @@
+{
+  "name": "Conditional Treasury Triage (Multi-Branch AI + Logic.if)",
+  "source": {
+    "schemaVersion": 3,
+    "name": "Conditional Treasury Triage (Multi-Branch AI + Logic.if)",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger.manual",
+        "version": 1,
+        "label": "Treasury Request Trigger",
+        "config": {
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "requestReason": { "type": "string" },
+              "requestedAmountBaseUnits": { "type": "string" }
+            },
+            "required": ["requestReason", "requestedAmountBaseUnits"],
+            "additionalProperties": false
+          },
+          "defaultInput": {
+            "requestReason": "Q4 security audit & developer milestone",
+            "requestedAmountBaseUnits": "25000000"
+          },
+          "helpText": "Provide a treasury request reason and requested amount in TUSDC base units (6 decimals)."
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 1000, "onError": "stop" }
+      },
+      {
+        "id": "read_balance",
+        "kind": "chain.balance",
+        "version": 1,
+        "label": "Read BasicAccount TUSDC",
+        "config": {
+          "addressBinding": {
+            "kind": "literal",
+            "value": "0x0d0af88ae4a23e43782d8a0df273278d2f919b95"
+          },
+          "assetKind": "erc20",
+          "tokenAddress": "0x693e2b15488998243ad64255cba0e1f58bd7786c",
+          "decimals": 6
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 2, "retryBackoffMs": 1000, "onError": "stop" }
+      },
+      {
+        "id": "agent_triage",
+        "kind": "agent.task",
+        "version": 1,
+        "label": "AI Risk & Liquidity Triage",
+        "config": {
+          "agentId": "8405e7bf-9f80-4bc7-af9b-6b616a2eb7fe",
+          "instructions": "Compare requestedAmountBaseUnits against BasicAccount TUSDC balanceBaseUnits. Return an integer healthScore from 0 to 100 (80+ if balance is sufficient and requestReason is clear, <50 if insufficient or suspicious) and a concise summary.",
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "healthScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "summary": { "type": "string", "minLength": 1, "maxLength": 500 }
+            },
+            "required": ["healthScore", "summary"],
+            "additionalProperties": false
+          },
+          "maxOutputBytes": 8192
+        },
+        "bindings": {
+          "requestReason": { "kind": "ref", "nodeId": "trigger", "port": "out", "path": ["input", "requestReason"] },
+          "requestedAmountBaseUnits": { "kind": "ref", "nodeId": "trigger", "port": "out", "path": ["input", "requestedAmountBaseUnits"] },
+          "balanceBaseUnits": { "kind": "ref", "nodeId": "read_balance", "port": "out", "path": ["balanceBaseUnits"] }
+        },
+        "settings": { "timeoutMs": 120000, "maxAttempts": 2, "retryBackoffMs": 2000, "onError": "stop" }
+      },
+      {
+        "id": "check_score",
+        "kind": "logic.if",
+        "version": 1,
+        "label": "Health Score >= 50?",
+        "config": {
+          "left": { "kind": "ref", "nodeId": "agent_triage", "port": "out", "path": ["healthScore"] },
+          "op": "gte",
+          "right": { "kind": "literal", "value": "50" },
+          "valueType": "uint"
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 1000, "onError": "stop" }
+      },
+      {
+        "id": "check_tier",
+        "kind": "logic.if",
+        "version": 1,
+        "label": "Amount <= 50 TUSDC?",
+        "config": {
+          "left": { "kind": "ref", "nodeId": "trigger", "port": "out", "path": ["input", "requestedAmountBaseUnits"] },
+          "op": "lte",
+          "right": { "kind": "literal", "value": "50000000" },
+          "valueType": "uint"
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 1000, "onError": "stop" }
+      },
+      {
+        "id": "fast_track_set",
+        "kind": "data.set",
+        "version": 1,
+        "label": "Format Fast-Track Memo",
+        "config": {
+          "fields": [
+            { "targetKey": "tier", "type": "string", "valueBinding": { "kind": "literal", "value": "STANDARD_FAST_TRACK" } },
+            { "targetKey": "memo", "type": "string", "valueBinding": { "kind": "ref", "nodeId": "agent_triage", "port": "out", "path": ["summary"] } }
+          ]
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 1000, "onError": "stop" }
+      },
+      {
+        "id": "senior_audit",
+        "kind": "agent.task",
+        "version": 1,
+        "label": "High-Value AI Deep Audit",
+        "config": {
+          "agentId": "8405e7bf-9f80-4bc7-af9b-6b616a2eb7fe",
+          "instructions": "High-value request (>50 TUSDC). Perform a strict secondary audit on requestReason and balanceBaseUnits, and return tier='HIGH_VALUE_AUDITED' plus a detailed memo.",
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "tier": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "memo": { "type": "string", "minLength": 1, "maxLength": 500 }
+            },
+            "required": ["tier", "memo"],
+            "additionalProperties": false
+          },
+          "maxOutputBytes": 8192
+        },
+        "bindings": {
+          "requestReason": { "kind": "ref", "nodeId": "trigger", "port": "out", "path": ["input", "requestReason"] },
+          "requestedAmountBaseUnits": { "kind": "ref", "nodeId": "trigger", "port": "out", "path": ["input", "requestedAmountBaseUnits"] },
+          "balanceBaseUnits": { "kind": "ref", "nodeId": "read_balance", "port": "out", "path": ["balanceBaseUnits"] }
+        },
+        "settings": { "timeoutMs": 120000, "maxAttempts": 2, "retryBackoffMs": 2000, "onError": "stop" }
+      },
+      {
+        "id": "merge_decision",
+        "kind": "data.merge",
+        "version": 1,
+        "label": "Merge Approved Branch",
+        "config": {
+          "mode": "selected-branch"
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 1000, "onError": "stop" }
+      },
+      {
+        "id": "notify_pass",
+        "kind": "notify.email",
+        "version": 1,
+        "label": "Notify Treasury Triage Passed",
+        "config": {
+          "subject": "Writarc Treasury Triage Approved",
+          "messageBinding": { "kind": "ref", "nodeId": "merge_decision", "port": "out", "path": ["value", "memo"] }
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 1000, "onError": "stop" }
+      },
+      {
+        "id": "stop_escalate",
+        "kind": "flow.stop",
+        "version": 1,
+        "label": "Stop & Escalate",
+        "config": {
+          "scope": "branch",
+          "result": "stopped",
+          "reason": "AI triage healthScore below 50; manual review required."
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 1000, "onError": "stop" }
+      }
+    ],
+    "edges": [
+      { "id": "e_1", "from": "trigger", "fromPort": "out", "to": "read_balance", "toPort": "in" },
+      { "id": "e_2", "from": "read_balance", "fromPort": "out", "to": "agent_triage", "toPort": "in" },
+      { "id": "e_3", "from": "agent_triage", "fromPort": "out", "to": "check_score", "toPort": "in" },
+      { "id": "e_4", "from": "check_score", "fromPort": "true", "to": "check_tier", "toPort": "in" },
+      { "id": "e_5", "from": "check_score", "fromPort": "false", "to": "stop_escalate", "toPort": "in" },
+      { "id": "e_6", "from": "check_tier", "fromPort": "true", "to": "fast_track_set", "toPort": "in" },
+      { "id": "e_7", "from": "check_tier", "fromPort": "false", "to": "senior_audit", "toPort": "in" },
+      { "id": "e_8", "from": "fast_track_set", "fromPort": "out", "to": "merge_decision", "toPort": "in_1" },
+      { "id": "e_9", "from": "senior_audit", "fromPort": "out", "to": "merge_decision", "toPort": "in_2" },
+      { "id": "e_10", "from": "merge_decision", "fromPort": "out", "to": "notify_pass", "toPort": "in" }
+    ]
+  },
+  "layout": {
+    "nodes": {
+      "trigger": { "x": 60, "y": 220 },
+      "read_balance": { "x": 320, "y": 220 },
+      "agent_triage": { "x": 580, "y": 220 },
+      "check_score": { "x": 840, "y": 220 },
+      "check_tier": { "x": 1120, "y": 110 },
+      "stop_escalate": { "x": 1120, "y": 360 },
+      "fast_track_set": { "x": 1400, "y": 40 },
+      "senior_audit": { "x": 1400, "y": 200 },
+      "merge_decision": { "x": 1680, "y": 110 },
+      "notify_pass": { "x": 1960, "y": 110 }
+    }
+  }
+}
