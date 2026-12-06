@@ -135,6 +135,10 @@
   "navbar": {
     "links": [
       {
+        "label": "Live Showcase",
+        "href": "https://writarc.0xvishal.xyz/showcase"
+      },
+      {
         "label": "GitHub",
         "href": "https://github.com/Vishal-770/writarc"
       }

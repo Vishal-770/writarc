@@ -20,6 +20,7 @@ type PublicRunSummary = {
 type PublicWorkflow = {
   id: string;
   name: string;
+  description?: string | null;
   updatedAt: string;
   versions: Array<{
     id: string;
@@ -136,6 +137,9 @@ export default function ShowcasePage() {
                         {latest && <span className="font-mono text-xs text-muted-foreground">v{latest.versionNo}</span>}
                       </div>
                       <h2 className="text-xl font-semibold tracking-tight">{wf.name}</h2>
+                      {wf.description && (
+                        <p className="mt-2 max-w-3xl whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{wf.description}</p>
+                      )}
                     </div>
                     <span className="text-xs text-muted-foreground">{allRuns.length} execution{allRuns.length === 1 ? '' : 's'}</span>
                   </div>

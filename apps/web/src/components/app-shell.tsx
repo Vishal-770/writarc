@@ -197,6 +197,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Breadcrumb>
               </div>
               <div className="flex items-center gap-2">
+                <Link
+                  href="/showcase"
+                  target="_blank"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  Showcase
+                </Link>
                 <a
                   href="https://writarc.mintlify.site"
                   target="_blank"

@@ -1,6 +1,7 @@
 export type WorkflowSummary = {
   id: string;
   name: string;
+  description?: string | null;
   isPublic?: boolean;
   updatedAt: string;
   draftSource?: { schemaVersion?: number; nodes?: { kind: string }[]; actions?: unknown[] };

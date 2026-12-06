@@ -41,6 +41,7 @@ export default function PublicShowcaseRunPage() {
   const plan = (run?.version?.executionPlan ?? run?.deployment?.version?.executionPlan) as CompiledGraphPlan | undefined;
   const hasGraph = Boolean(plan && Array.isArray(plan.nodes) && Array.isArray(plan.topologicalOrder));
   const title = run?.version?.workflow?.name ?? run?.deployment?.version?.workflow?.name ?? 'Workflow Execution';
+  const description = run?.version?.workflow?.description ?? run?.deployment?.version?.workflow?.description;
   const durationSec = run ? Math.max(0, Math.round((new Date(run.updatedAt ?? run.createdAt).getTime() - new Date(run.createdAt).getTime()) / 1000)) : 0;
 
   return (
@@ -69,6 +70,9 @@ export default function PublicShowcaseRunPage() {
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Public Read-Only Execution</p>
                 <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
                 <p className="font-mono text-xs text-muted-foreground">Run {run.id}</p>
+                {description && (
+                  <p className="mt-2 max-w-3xl whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{description}</p>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="font-mono text-xs">{run.mode ?? 'LIVE'}</Badge>

@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, ArrowUpRight, Copy, Ellipsis, Globe, Loader2, Plus, Search, Upload, Workflow } from 'lucide-react';
+import { Archive, ArrowUpRight, Copy, Ellipsis, FileText, Globe, Loader2, Plus, Search, Upload, Workflow } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -55,6 +55,8 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
   const [template, setTemplate] = useState<WorkflowTemplate>('v3-starter');
   const [file, setFile] = useState<File>();
   const [archive, setArchive] = useState<WorkflowSummary>();
+  const [descTarget, setDescTarget] = useState<WorkflowSummary>();
+  const [descText, setDescText] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -104,6 +106,26 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
       router.push(`/studio/${created.workflow.id}`);
     } catch (cause) {
       setMutationError(cause instanceof Error ? cause.message : 'Unable to create workflow.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDescription(e: FormEvent) {
+    e.preventDefault();
+    if (!descTarget || busy) return;
+    setBusy(true);
+    setMutationError('');
+    try {
+      const res = await apiFetch<{ workflow: { description?: string | null } }>(`/workflows/${descTarget.id}/description`, {
+        method: 'POST',
+        body: JSON.stringify({ description: descText }),
+      });
+      setWorkflows((prev) => prev.map((w) => (w.id === descTarget.id ? { ...w, description: res.workflow.description } : w)));
+      setDescTarget(undefined);
+      toast.success('Workflow description saved');
+    } catch (cause) {
+      setMutationError(cause instanceof Error ? cause.message : 'Unable to save description.');
     } finally {
       setBusy(false);
     }
@@ -177,11 +199,14 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
                 {rows.map((workflow) => {
                   const run = latestRuns.get(workflow.id);
                   return <TableRow key={workflow.id}>
-                    <TableCell>
+                    <TableCell className="max-w-md">
                       <div className="flex items-center gap-2">
                         <Link href={`/studio/${workflow.id}`} className="font-medium hover:underline">{workflow.name}</Link>
                         {workflow.isPublic && <span className="rounded border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Public</span>}
                       </div>
+                      {workflow.description && (
+                        <p className="mt-1 line-clamp-2 whitespace-pre-line text-xs text-muted-foreground">{workflow.description}</p>
+                      )}
                     </TableCell>
                     <TableCell><StatusBadge status={workflow.versions?.length ? 'Published' : 'Draft'} /></TableCell>
                     <TableCell>{activations ? <StatusBadge status={activeIds.has(workflow.id) ? 'Active' : 'Inactive'} /> : 'Unavailable'}</TableCell>
@@ -193,6 +218,7 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
                       <DropdownMenuContent align="end" className="w-40">
                         <DropdownMenuItem onClick={() => router.push(`/studio/${workflow.id}`)}><ArrowUpRight />Open editor</DropdownMenuItem>
                         {owner && <>
+                          <DropdownMenuItem disabled={busy} onClick={() => { setMutationError(''); setDescText(workflow.description ?? ''); setDescTarget(workflow); }}><FileText />Edit description</DropdownMenuItem>
                           <DropdownMenuItem disabled={busy} onClick={() => togglePublic(workflow)}><Globe />{workflow.isPublic ? 'Make private' : 'Make public'}</DropdownMenuItem>
                           <DropdownMenuItem disabled={busy} onClick={() => update(workflow, 'clone')}><Copy />Duplicate</DropdownMenuItem>
                           <DropdownMenuItem disabled={busy} variant="destructive" onClick={() => { setMutationError(''); setArchive(workflow); }}><Archive />Archive</DropdownMenuItem>
@@ -220,6 +246,31 @@ function WorkspaceWorkflows({ workspaceId, owner }: { workspaceId: string; owner
           </>}
           {mutationError && <Alert variant="destructive"><AlertDescription>{mutationError}</AlertDescription></Alert>}
           <DialogFooter><Button type="submit" disabled={busy || !(mode === 'import' ? file : name.trim())}>{busy && <Loader2 className="animate-spin" />}{mode === 'import' ? 'Import and open' : 'Create and open'}</Button></DialogFooter>
+        </form></DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(descTarget)} onOpenChange={(open) => { if (!open && !busy) setDescTarget(undefined); }}>
+        <DialogContent className="sm:max-w-lg"><form className="space-y-4" onSubmit={saveDescription}>
+          <DialogHeader>
+            <DialogTitle>Edit workflow description</DialogTitle>
+            <DialogDescription>Describe what {descTarget?.name} does. Multi-line text is displayed on Workflows and the public Showcase.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Label htmlFor="workflow-desc">Description</Label>
+            <textarea
+              id="workflow-desc"
+              rows={6}
+              maxLength={4000}
+              value={descText}
+              onChange={(e) => setDescText(e.target.value)}
+              placeholder="Describe triggers, AI agents, governance rules, and outputs..."
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+          </div>
+          {mutationError && <Alert variant="destructive"><AlertDescription>{mutationError}</AlertDescription></Alert>}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setDescTarget(undefined)}>Cancel</Button>
+            <Button type="submit" disabled={busy}>{busy && <Loader2 className="animate-spin" />}Save description</Button>
+          </DialogFooter>
         </form></DialogContent>
       </Dialog>
       <AlertDialog open={Boolean(archive)} onOpenChange={(open) => { if (!open && !busy) setArchive(undefined); }}>

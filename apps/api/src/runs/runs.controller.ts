@@ -805,6 +805,7 @@ export class RunsController {
       select: {
         id: true,
         name: true,
+        description: true,
         updatedAt: true,
         versions: {
           orderBy: { versionNo: 'desc' },

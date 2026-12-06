@@ -238,6 +238,7 @@ model Workflow {
   workspaceId   String    @map("workspace_id") @db.Uuid
   name          String
   slug          String
+  description   String?
   draftSource   Json      @map("draft_source")
   layout        Json
   draftRevision Int       @default(1) @map("draft_revision")

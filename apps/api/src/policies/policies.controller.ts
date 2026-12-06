@@ -230,6 +230,19 @@ export class PoliciesController {
     return { workflow };
   }
 
+  @Post('workflows/:id/description')
+  async setWorkflowDescription(@Param('id') id: string, @Body() body: unknown, @Req() req: any) {
+    const wf = await this.prisma.workflow.findUnique({ where: { id } });
+    if (!wf) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Workflow not found' });
+    await this.assertMember(wf.workspaceId, req.user.id, true);
+    const parsed = z.object({ description: z.string().max(4000).nullable().optional() }).parse(body);
+    const workflow = await this.prisma.workflow.update({
+      where: { id },
+      data: { description: parsed.description?.trim() ? parsed.description.trim() : null },
+    });
+    return { workflow };
+  }
+
   @Get('workflows/:id/export')
   async exportWorkflow(@Param('id') id: string, @Req() req: any) {
     const wf = await this.prisma.workflow.findUnique({ where: { id } });
