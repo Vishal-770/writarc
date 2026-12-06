@@ -1,0 +1,203 @@
+{
+  "name": "Vendor Settlement Demo (Dev + Auditor)",
+  "source": {
+    "schemaVersion": 3,
+    "name": "Vendor Settlement Demo (Dev + Auditor)",
+    "financial": {
+      "account": "0x0000000000000000000000000000000000000001",
+      "token": "0x693e2b15488998243ad64255cba0e1f58bd7786c",
+      "proposer": "0x0000000000000000000000000000000000000003",
+      "nativeRequester": "0x0000000000000000000000000000000000000003",
+      "riskReviewer": "0x0000000000000000000000000000000000000004",
+      "humanApprover": "0x0000000000000000000000000000000000000005",
+      "broadcaster": "0x0000000000000000000000000000000000000006",
+      "signerScheme": "mpc",
+      "globalCapBaseUnits": "100000000",
+      "expiryUnix": 1797000000
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger.agent",
+        "version": 1,
+        "label": "Agent Trigger (Codex)",
+        "config": {
+          "allowedAgentIds": [],
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "payload": { "type": "string" }
+            },
+            "required": ["payload"]
+          },
+          "defaultInput": { "payload": "Initiate vendor settlement" }
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "read_invoices",
+        "kind": "http.read",
+        "version": 1,
+        "label": "Read Invoice Data",
+        "config": {
+          "connectionId": "",
+          "path": "/demo/invoices.json",
+          "timeoutMs": 10000,
+          "maxBytes": 262144
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "read_balance",
+        "kind": "chain.balance",
+        "version": 1,
+        "label": "Read Vault Balance (TUSDC)",
+        "config": {
+          "assetKind": "erc20",
+          "tokenAddress": "0x693e2b15488998243ad64255cba0e1f58bd7786c",
+          "decimals": 6,
+          "addressBinding": {
+            "kind": "literal",
+            "value": "0x0000000000000000000000000000000000000001"
+          }
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "agent_analysis",
+        "kind": "agent.task",
+        "version": 1,
+        "label": "Agent Analysis",
+        "config": {
+          "agentId": "",
+          "instructions": "Review the outstanding vendor invoices and vault TUSDC balance, then determine eligible developer and auditor payouts.",
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "summary": { "type": "string", "maxLength": 1000 },
+              "developerAmount": { "type": "string", "maxLength": 64 },
+              "auditorAmount": { "type": "string", "maxLength": 64 }
+            },
+            "required": ["summary", "developerAmount", "auditorAmount"],
+            "additionalProperties": false
+          },
+          "toolAllowlist": ["get_run"],
+          "maxOutputBytes": 16384
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "propose_a",
+        "kind": "agent.propose",
+        "version": 1,
+        "label": "Payment Proposal A (Developer)",
+        "config": {
+          "agentId": "",
+          "instructions": "Propose the Developer vendor payout (max 60 TUSDC = 60000000 base units).",
+          "maxAmountBaseUnits": "60000000",
+          "linkedPaymentNodeId": "pay_a"
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "pay_a",
+        "kind": "chain.protectedPayment",
+        "version": 1,
+        "label": "Protected Payment A — Developer",
+        "config": {
+          "actionId": "A",
+          "recipient": "0x3333333333333333333333333333333333333333",
+          "maxAmountBaseUnits": "60000000",
+          "riskPrompt": "Verify Developer invoice amount <= 60 TUSDC and matches approved recipient."
+        },
+        "bindings": {
+          "amountBaseUnits": {
+            "kind": "ref",
+            "nodeId": "propose_a",
+            "port": "out",
+            "path": ["amountBaseUnits"]
+          }
+        },
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "propose_b",
+        "kind": "agent.propose",
+        "version": 1,
+        "label": "Payment Proposal B (Auditor)",
+        "config": {
+          "agentId": "",
+          "instructions": "After Payment A settles, propose the Auditor payout (max 40 TUSDC = 40000000 base units).",
+          "maxAmountBaseUnits": "40000000",
+          "linkedPaymentNodeId": "pay_b"
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "pay_b",
+        "kind": "chain.protectedPayment",
+        "version": 1,
+        "label": "Protected Payment B — Auditor",
+        "config": {
+          "actionId": "B",
+          "recipient": "0x4444444444444444444444444444444444444444",
+          "maxAmountBaseUnits": "40000000",
+          "riskPrompt": "Verify Auditor invoice amount <= 40 TUSDC and confirm Payment A settled on-chain."
+        },
+        "bindings": {
+          "amountBaseUnits": {
+            "kind": "ref",
+            "nodeId": "propose_b",
+            "port": "out",
+            "path": ["amountBaseUnits"]
+          }
+        },
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      },
+      {
+        "id": "notify_report",
+        "kind": "notify.email",
+        "version": 1,
+        "label": "Email Settlement Report",
+        "config": {
+          "subject": "Writarc Vendor Settlement Report (Developer + Auditor)",
+          "messageBinding": {
+            "kind": "literal",
+            "value": "Both protected vendor payments (Developer + Auditor) settled on Base Sepolia via 2-of-2 MPC, Risk Review, Human Approval, and Bloxchain."
+          }
+        },
+        "bindings": {},
+        "settings": { "timeoutMs": 30000, "maxAttempts": 1, "retryBackoffMs": 0, "onError": "stop" }
+      }
+    ],
+    "edges": [
+      { "id": "e_1", "from": "trigger", "fromPort": "out", "to": "read_invoices", "toPort": "in" },
+      { "id": "e_2", "from": "read_invoices", "fromPort": "out", "to": "read_balance", "toPort": "in" },
+      { "id": "e_3", "from": "read_balance", "fromPort": "out", "to": "agent_analysis", "toPort": "in" },
+      { "id": "e_4", "from": "agent_analysis", "fromPort": "out", "to": "propose_a", "toPort": "in" },
+      { "id": "e_5", "from": "propose_a", "fromPort": "out", "to": "pay_a", "toPort": "in" },
+      { "id": "e_6", "from": "pay_a", "fromPort": "out", "to": "propose_b", "toPort": "in" },
+      { "id": "e_7", "from": "propose_b", "fromPort": "out", "to": "pay_b", "toPort": "in" },
+      { "id": "e_8", "from": "pay_b", "fromPort": "out", "to": "notify_report", "toPort": "in" }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "trigger": { "x": 40, "y": 120 },
+      "read_invoices": { "x": 300, "y": 120 },
+      "read_balance": { "x": 560, "y": 120 },
+      "agent_analysis": { "x": 820, "y": 120 },
+      "propose_a": { "x": 1080, "y": 120 },
+      "pay_a": { "x": 1340, "y": 120 },
+      "propose_b": { "x": 1600, "y": 120 },
+      "pay_b": { "x": 1860, "y": 120 },
+      "notify_report": { "x": 2120, "y": 120 }
+    }
+  }
+}

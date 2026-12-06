@@ -1,0 +1,24 @@
+{
+  "batchId": "inv-batch-2026-12",
+  "currency": "TUSDC",
+  "decimals": 6,
+  "invoices": [
+    {
+      "invoiceId": "INV-DEV-101",
+      "role": "developer",
+      "vendorName": "Core Protocol Developer",
+      "amountDisplay": "60.00",
+      "amountBaseUnits": "60000000",
+      "status": "APPROVED_FOR_SETTLEMENT"
+    },
+    {
+      "invoiceId": "INV-AUD-102",
+      "role": "auditor",
+      "vendorName": "Security Auditor",
+      "amountDisplay": "40.00",
+      "amountBaseUnits": "40000000",
+      "requiresInvoice": "INV-DEV-101",
+      "status": "APPROVED_FOR_SETTLEMENT"
+    }
+  ]
+}
