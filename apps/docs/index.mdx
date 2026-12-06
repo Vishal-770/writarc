@@ -1,0 +1,19 @@
+---
+title: "Introduction"
+description: "Writarc — Governed Execution Infrastructure for AI Agents"
+---
+
+AI agents can reason and propose actions, but giving them unrestricted access to wallets, treasuries, and smart contracts introduces serious security risks.
+
+Writarc is **not** another off-chain workflow automation tool. The workflow builder is just the interface—the core product is the **governance and cryptographic execution layer** between agent intelligence and on-chain settlement.
+
+> **Agents decide what should happen. Governance determines what they are allowed to do. Cryptography and smart contracts enforce it.**
+
+## Core Capabilities
+
+- **On-chain Agent Permissions:** Token and recipient allowlists, per-action spending limits, global budgets, expiry, and execution dependencies enforced in Solidity.
+- **Separation of Duties:** Authority is split across **Agent Proposer**, **Independent Risk Reviewer**, **Human Approver**, and a **Restricted Broadcaster** (transaction relayer).
+- **2-of-2 DKLs23 MPC Signing:** Distributed key generation and threshold ECDSA signing across independent participant processes—no complete private key ever exists in the API or database.
+- **Native Bloxchain Governance:** Deploys `BasicAccount` via `BasicFactory.cloneBlox` and enforces `RuntimeRBAC`, `GuardController`, and meta-transaction approvals/cancellations.
+- **Bring Your Own Agents (BYOA):** Connect Claude Code, Codex, Antigravity, or custom TypeScript agents via MCP and `@writarc/agent-connector`.
+- **Deterministic Policy Compilation:** Validates DAG structure and dependencies into immutable versions with graph, plan, and canonical policy hashes.

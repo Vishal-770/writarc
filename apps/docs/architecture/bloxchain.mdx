@@ -1,0 +1,17 @@
+---
+title: "Bloxchain Governance"
+description: "On-chain role separation, target whitelisting, and meta-transaction approvals with Bloxchain"
+---
+
+Writarc integrates **Particle CS / Bloxchain** (`@bloxchain/sdk` and `@bloxchain/contracts`, cloning the official `createx-v1.1.0` deployment on Base Sepolia `84532`) as its on-chain governance layer.
+
+## Governed Contract Stack
+
+- **`BasicFactory.cloneBlox` → `BasicAccount`:** Deploys an isolated governed smart account per workspace.
+- **`RuntimeRBAC`:** Enforces role-based permissions across `OWNER_ROLE`, `PROPOSER_ROLE`, `APPROVER_ROLE`, and `BROADCASTER_ROLE`.
+- **`GuardController`:** Whitelists only the deployed `WorkflowVault` target addresses and allowed function selectors (`settle`), blocking arbitrary external calls.
+- **Meta-Transaction Lifecycle:**
+  1. `executeWithTimeLock` creates a pending governed request (`txId`) on `GuardController`.
+  2. `approveTimeLockExecutionWithMetaTx` settles the request once signed by the `APPROVER_ROLE` and relayed by `BROADCASTER_ROLE`.
+  3. `cancelTimeLockExecutionWithMetaTx` lets the Owner cancel pending requests, rejecting any replayed approvals (`TransactionStatusMismatch`).
+- **`WorkflowVault`:** Verifies `onlyAccount` (`BasicAccount`), immutable `policyHash`, token and recipient allowlists, per-action caps, `totalBudget`, `expiry`, and prerequisite `dependencyMask` before transferring ERC-20 funds.

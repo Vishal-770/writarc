@@ -1,0 +1,14 @@
+---
+title: "2-of-2 DKLs23 MPC Signing"
+description: "Distributed key generation and threshold ECDSA signing without assembling a full private key"
+---
+
+Writarc implements **2-of-2 DKLs23 threshold ECDSA** (`@writarc/mpc-participant`) so Proposer intent keys are never stored in full in the API, database, or any single participant process.
+
+## How It Works
+
+1. **Independent Participant Processes:** Two participant services (`party 0` and `party 1`) maintain separate encrypted key-share storage and authenticate ceremony/signing requests via HMAC.
+2. **Distributed Key Generation (DKG):** Both participants run a keygen ceremony to derive a shared Ethereum threshold address (`M`) and public key fingerprint, then jointly sign a ceremony verification proof (`sign-challenge`) before the signer profile is marked `VERIFIED`.
+3. **Threshold Intent Signing:** During `SIGN_INTENT`, both participants jointly produce one valid EIP-712 ECDSA signature for `WorkflowVault.settle(...)` without reconstructing the full private key.
+
+> Running the two MPC participant services on separate hosts gives them independent host security boundaries.

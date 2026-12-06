@@ -1,0 +1,37 @@
+---
+title: "Quickstart"
+description: "Set up a governed AI agent workflow on Base Sepolia"
+---
+
+## 1. Deploy a Bloxchain `BasicAccount`
+Open **Accounts** (`/accounts`), connect your Owner wallet on Base Sepolia (`84532`), specify a separate Recovery (`X`) address, and deploy your `BasicAccount`.
+
+## 2. Link Wallets & Signers
+On **Wallets & Signers** (`/wallets`), link and verify:
+- **Human Approver (`H`)** — your wallet that approves protected payments and Bloxchain meta-transactions.
+- **Native Requester (`P_native`)** — funded with a small amount of Base Sepolia ETH for `executeWithTimeLock`.
+
+## 3. Register & Pair Agents
+On **Agents** (`/agents`), register your **Proposer (`P`)** and **Risk Reviewer (`R`)** agents, then install the connector:
+
+```bash
+npm install -g @writarc/agent-connector@0.1.2
+```
+
+Pair your agent (`writarc-connector pair ...`), confirm pairing in the UI, run `writarc-connector redeem ...`, and start the runner:
+
+```bash
+writarc-connector runner --profile <profile-slug>
+```
+
+## 4. Compile, Publish, Deploy & Fund
+1. In **Studio**, build or import a workflow graph and configure the **Financial Governance Header** (`BasicAccount`, `Proposer`, `Risk Reviewer`, `Human Approver`, ERC-20 `Token`, `Global Cap`).
+2. Click **Save draft → Compile → Publish**.
+3. Open **Deployments** (`/deployments/[id]`):
+   - **1. Deploy `WorkflowVault`**
+   - **2. Configure Bloxchain Roles & Verify** (`RuntimeRBAC` + `GuardController`)
+   - **Fund Vault** with ERC-20 tokens.
+4. Activate the version in Studio and click **Run**.
+
+## 5. Approve & Settle
+When a protected payment pauses for human intervention, open **Approvals** (`/approvals`) to inspect the Proposer + Risk Reviewer signatures and sign the Bloxchain approval meta-transaction.

@@ -13,32 +13,24 @@
         "tab": "Documentation",
         "groups": [
           {
-            "group": "Overview",
+            "group": "Getting Started",
             "pages": [
               "index",
-              "architecture",
-              "local-setup",
-              "configuration",
-              "deployment-readiness"
+              "quickstart"
             ]
           },
           {
-            "group": "2-of-2 DKLs23 MPC",
+            "group": "Architecture",
             "pages": [
-              "mpc/architecture",
-              "mpc/setup",
-              "mpc/proof"
+              "architecture/overview",
+              "architecture/mpc",
+              "architecture/bloxchain"
             ]
           },
           {
-            "group": "Bloxchain & Verification",
+            "group": "Guides",
             "pages": [
-              "sponsor/integration",
-              "sponsor/api-map",
-              "sponsor/permissions-matrix",
-              "sponsor/proof",
-              "status",
-              "testing/test-matrix"
+              "guides/byoa-mcp"
             ]
           }
         ]

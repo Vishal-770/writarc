@@ -1,0 +1,20 @@
+---
+title: "Four-Layer Architecture"
+description: "How Writarc separates agent reasoning from authorization, signing, and on-chain enforcement"
+---
+
+Writarc enforces a strict four-layer boundary so no single AI agent or API server can unilaterally move funds:
+
+| Layer | Components | Responsibility |
+|---|---|---|
+| **1. Agent Intelligence** | Claude Code, Codex, Antigravity, Custom TypeScript, MCP | Reasoning & proposing bounded intents |
+| **2. Governance Engine** | Policy Compiler, PostgreSQL Durable Queues, Lease Fencing, Risk Review, Human Approval | Deterministic compilation & multi-party authorization |
+| **3. Cryptographic Signing** | Local Encrypted EOA Keystore, 2-of-2 DKLs23 MPC, EIP-712 | Signing typed payment intents & meta-transactions |
+| **4. On-Chain Enforcement** | Bloxchain (`BasicAccount`, `RuntimeRBAC`, `GuardController`), `WorkflowVault` | Verifying roles, caps, allowlists, dependencies & settlement |
+
+## Separation of Duties
+
+1. **Agent Proposer (`P`)** — Proposes and signs the EIP-712 payment intent bound to a specific workflow run and canonical `policyHash`.
+2. **Independent Risk Reviewer (`R`)** — Evaluates the proposal independently and signs a `RiskApproval`. Cannot be the same identity as the Proposer.
+3. **Human Approver (`H`)** — Signs both the vault approval and the Bloxchain `approveTimeLockExecutionWithMetaTx` request.
+4. **Restricted Broadcaster** — A restricted transaction relayer (`BROADCASTER_ROLE`) with no unilateral spending authority; it can only relay already-authorized meta-transactions.
