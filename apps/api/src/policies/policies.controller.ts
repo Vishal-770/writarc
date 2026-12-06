@@ -671,10 +671,10 @@ export class PoliciesController {
       revoked = Boolean(rev);
     }
 
-    return {
+    return jsonSafe({
       deployment,
       chainState: { tokenBalance, availableBudget, completedMask, revoked },
-    };
+    });
   }
 
   @Post('deployments/:id/prepare')
@@ -754,7 +754,7 @@ export class PoliciesController {
         state: 'VAULT_DEPLOYED',
       },
     });
-    return { deployment: updated };
+    return jsonSafe({ deployment: updated });
   }
 
   private buildVaultManifest(dep: any): PermissionManifest {
