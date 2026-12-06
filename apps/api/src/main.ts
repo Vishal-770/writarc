@@ -1,3 +1,4 @@
+import { transactionMessage } from '@writarc/policy-ir/transaction-message';
 import 'reflect-metadata';
 import crypto from 'node:crypto';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
@@ -47,7 +48,7 @@ class ApiErrorFilter implements ExceptionFilter {
     res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       error: {
         code: 'INTERNAL_ERROR',
-        message: this.isProd ? 'Internal server error' : rawMsg,
+        message: transactionMessage(exception, this.isProd ? 'Internal server error' : rawMsg),
         requestId,
       },
     });

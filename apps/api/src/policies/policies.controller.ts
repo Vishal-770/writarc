@@ -1,3 +1,4 @@
+import { transactionMessage } from '@writarc/policy-ir/transaction-message';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -18,6 +19,8 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
+  erc20Abi,
+  parseEventLogs,
   encodeDeployData,
   encodeFunctionData,
   isAddress,
@@ -29,6 +32,7 @@ import {
 } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import {
+  InnerTransactionFailedError,
   ALL_ERROR_ABI,
   GUARD_CONTROLLER_FUNCTION_SELECTORS,
   GUARD_CONTROLLER_OPERATION_TYPES,
@@ -40,9 +44,10 @@ import {
   RUNTIME_RBAC_OPERATION_TYPES,
   RuntimeRBAC,
   TxAction,
-  waitForTransactionAndAssertInner,
 } from '@bloxchain/sdk';
 import {
+  ConfirmedRevert,
+  waitForCompletedExecution,
   inspectAccount,
   materializeConfig,
   NATIVE_ROLE_HASHES,
@@ -968,7 +973,7 @@ export class PoliciesController {
   @Post('deployments/:id/config/submit')
   async submitNativeConfig(
     @Param('id') id: string,
-    @Body() body: { kind: 'guard' | 'role'; signedMetaTx: any },
+    @Body() body: { kind: 'guard' | 'role'; signedMetaTx: any; submitOnly?: boolean },
     @Req() req: any
   ) {
     const dep = await this.prisma.deployment.findUnique({
@@ -1025,7 +1030,8 @@ export class PoliciesController {
       hash = res.hash;
     }
 
-    await waitForTransactionAndAssertInner(this.chain.publicClient, hash, {
+    if (body.submitOnly === true) return { txHash: hash };
+    await waitForCompletedExecution(this.chain.publicClient, hash, {
       address: acctAddr,
       abi: ALL_ERROR_ABI,
     });
@@ -1165,7 +1171,7 @@ export class PoliciesController {
 
   @Post('deployments/:id/fund/reconcile')
   async reconcileFund(@Param('id') id: string, @Body() body: { txHash: string }, @Req() req: any) {
-    const dep = await this.prisma.deployment.findUnique({ where: { id } });
+    const dep = await this.prisma.deployment.findUnique({ where: { id }, include: { version: true } });
     if (!dep || !dep.vaultAddress) {
       throw new BadRequestException({ code: 'E_NO_VAULT', message: 'Vault not deployed yet' });
     }
@@ -1173,6 +1179,12 @@ export class PoliciesController {
     const receipt = await this.chain.publicClient.waitForTransactionReceipt({ hash: body.txHash as Hex });
     if (receipt.status !== 'success') {
       throw new BadRequestException({ code: 'TX_REVERTED', message: 'Funding transaction reverted' });
+    }
+    const token = (dep.version.policy as { token: string }).token;
+    const transfers = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: receipt.logs });
+    if (!transfers.some(event => event.address.toLowerCase() === token.toLowerCase() &&
+      event.args.to.toLowerCase() === dep.vaultAddress!.toLowerCase() && event.args.value > 0n)) {
+      throw new BadRequestException({ code: 'NO_TRANSFER', message: 'No transfer to this vault was confirmed.' });
     }
     return this.getVaultState(id, req);
   }
@@ -1205,7 +1217,7 @@ export class PoliciesController {
     return jsonSafe({ unsignedMetaTx, typedData });
   }
 
-  private async executeOwnerVaultAdmin(dep: any, signedMetaTx: any) {
+  private async executeOwnerVaultAdmin(dep: any, signedMetaTx: any, submitOnly = false) {
     if (!this.chain.broadcasterWallet) {
       throw new BadRequestException({ code: 'NO_BROADCASTER', message: 'Broadcaster key not configured' });
     }
@@ -1246,11 +1258,52 @@ export class PoliciesController {
       },
     };
     const res = await gcB.requestAndApproveExecution(revivedBig, { from: broadcasterAddr });
-    await waitForTransactionAndAssertInner(this.chain.publicClient, res.hash, {
+    if (submitOnly) return res.hash;
+    await waitForCompletedExecution(this.chain.publicClient, res.hash, {
       address: acctAddr,
       abi: [...ALL_ERROR_ABI, ...artifact.abi],
     });
     return res.hash;
+  }
+
+  @Post('deployments/:id/relay-confirm')
+  async confirmRelay(@Param('id') id: string, @Body() body: unknown, @Req() req: any) {
+    const { hash, kind } = z.object({
+      hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+      kind: z.enum(['guard', 'role', 'revoke', 'refund']),
+    }).parse(body);
+    const dep = await this.prisma.deployment.findUnique({ where: { id }, include: { account: true } });
+    if (!dep?.vaultAddress) throw new NotFoundException('Deployment or vault not found');
+    await this.assertMember(dep.workspaceId, req.user.id, true);
+    const artifact = loadVaultArtifact();
+    const operationType = kind === 'guard'
+      ? GUARD_CONTROLLER_OPERATION_TYPES.CONTROLLER_CONFIG_BATCH
+      : kind === 'role' ? RUNTIME_RBAC_OPERATION_TYPES.ROLE_CONFIG_BATCH : undefined;
+    const receipt = await waitForCompletedExecution(this.chain.publicClient, hash as Hex, {
+      address: dep.account.address as Address,
+      abi: [...ALL_ERROR_ABI, ...artifact.abi],
+      operationType,
+    }).catch(error => {
+      if (error instanceof ConfirmedRevert || error instanceof InnerTransactionFailedError) {
+        throw new BadRequestException({ code: 'TX_REVERTED', message: transactionMessage(error) });
+      }
+      throw error;
+    });
+    if (kind === 'revoke' || kind === 'refund') {
+      const events = parseEventLogs({
+        abi: artifact.abi, eventName: kind === 'revoke' ? 'VaultRevoked' : 'Refunded',
+        logs: receipt.logs.filter(log => log.address.toLowerCase() === dep.vaultAddress!.toLowerCase()),
+      });
+      if (!events.length) throw new BadRequestException({ code: 'NO_VAULT_EVENT', message: 'The expected vault event was absent from the receipt.' });
+    }
+    if (kind === 'revoke') {
+      const revoked = await this.chain.publicClient.readContract({
+        address: dep.vaultAddress as Address, abi: artifact.abi, functionName: 'revoked',
+      });
+      if (!revoked) throw new BadRequestException('Vault revocation has not been confirmed.');
+      await this.prisma.deployment.update({ where: { id }, data: { state: 'REVOKED' } });
+    }
+    return { ok: true, txHash: hash };
   }
 
   @Post('deployments/:id/revoke/prepare')
@@ -1262,11 +1315,12 @@ export class PoliciesController {
   }
 
   @Post('deployments/:id/revoke/reconcile')
-  async reconcileRevoke(@Param('id') id: string, @Body() body: { signedMetaTx: any }, @Req() req: any) {
+  async reconcileRevoke(@Param('id') id: string, @Body() body: { signedMetaTx: any; submitOnly?: boolean }, @Req() req: any) {
     const dep = await this.prisma.deployment.findUnique({ where: { id }, include: { account: true } });
     if (!dep || !dep.vaultAddress) throw new BadRequestException({ code: 'E_NO_VAULT', message: 'Vault not deployed' });
     await this.assertMember(dep.workspaceId, req.user.id, true);
-    const txHash = await this.executeOwnerVaultAdmin(dep, body.signedMetaTx);
+    const txHash = await this.executeOwnerVaultAdmin(dep, body.signedMetaTx, body.submitOnly === true);
+    if (body.submitOnly === true) return { txHash };
     await this.prisma.deployment.update({ where: { id }, data: { state: 'REVOKED' } });
     return { ok: true, txHash };
   }
@@ -1280,11 +1334,12 @@ export class PoliciesController {
   }
 
   @Post('deployments/:id/refund/reconcile')
-  async reconcileRefund(@Param('id') id: string, @Body() body: { signedMetaTx: any }, @Req() req: any) {
+  async reconcileRefund(@Param('id') id: string, @Body() body: { signedMetaTx: any; submitOnly?: boolean }, @Req() req: any) {
     const dep = await this.prisma.deployment.findUnique({ where: { id }, include: { account: true } });
     if (!dep || !dep.vaultAddress) throw new BadRequestException({ code: 'E_NO_VAULT', message: 'Vault not deployed' });
     await this.assertMember(dep.workspaceId, req.user.id, true);
-    const txHash = await this.executeOwnerVaultAdmin(dep, body.signedMetaTx);
+    const txHash = await this.executeOwnerVaultAdmin(dep, body.signedMetaTx, body.submitOnly === true);
+    if (body.submitOnly === true) return { txHash };
     return { ok: true, txHash };
   }
 

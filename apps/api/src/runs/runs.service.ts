@@ -1,3 +1,4 @@
+import { transactionMessage } from '@writarc/policy-ir/transaction-message';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,8 +20,7 @@ import {
 } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { safeHttpRead } from '../connections/connections.controller.js';
-import { TxStatus } from '@bloxchain/sdk';
-import { buildApproval, reconcile, submitApproval } from '@writarc/bloxchain-adapter';
+import { buildApproval, executionState, reconcile, submitApproval } from '@writarc/bloxchain-adapter';
 import {
   buildVaultDomain,
   HUMAN_APPROVAL_EIP712_TYPES,
@@ -51,6 +51,8 @@ import { ChainService } from '../chain/chain.service.js';
 import { getEnv } from '../env.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma.service.js';
+
+class AwaitingConfirmation extends Error {}
 
 function jsonSafe(obj: unknown): any {
   return JSON.parse(JSON.stringify(obj, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
@@ -111,7 +113,14 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
           await completeJob(this.prisma, job.id, job.fence, this.workerId);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          if (job.attempts >= job.maxAttempts) {
+          if (err instanceof AwaitingConfirmation) {
+            // Re-read the same broadcast hash after RPC outages or a pending native record.
+            await this.prisma.job.updateMany({
+              where: { id: job.id, fence: job.fence, leaseOwner: this.workerId, state: 'LEASED' },
+              data: { state: 'READY', attempts: 0, leaseUntil: null, leaseOwner: null,
+                availableAt: new Date(Date.now() + 30_000), lastError: msg.slice(0, 500) },
+            });
+          } else if (job.attempts >= job.maxAttempts) {
             await markJobDead(this.prisma, job.id, job.fence, this.workerId, msg);
           } else {
             await rescheduleJob(this.prisma, job.id, job.fence, this.workerId, msg, 3000);
@@ -414,16 +423,21 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         dep.account.owner as Address,
         vaultAbi
       )
-    );
+    ).catch(cause => { throw new AwaitingConfirmation('Waiting for the transaction receipt or native record.', { cause }); });
 
     const settleNode = op.actionRun.nodeRuns.find((n) => n.kind === 'chain.settle');
-    const succeeded = outcome.outerStatus === 'success' && outcome.recordStatus === TxStatus.COMPLETED;
+    const state = executionState(outcome, nativeId);
+    if (state === 'pending') throw new AwaitingConfirmation('Waiting for native execution confirmation.');
+    const succeeded = state === 'confirmed';
+    const terminalStatus = state === 'cancelled' ? 'CANCELLED' : 'FAILED';
+    const failureCode = state === 'cancelled' ? 'NATIVE_EXECUTION_CANCELLED' :
+      outcome.innerOutcomes.find(event => event.txId === nativeId && event.failure)?.failure?.errorName ?? 'NATIVE_EXECUTION_FAILED';
 
     await this.prisma.$transaction(async (tx) => {
       await tx.txAttempt.update({
         where: { id: attempt.id },
         data: {
-          status: succeeded ? 'CONFIRMED' : 'FAILED',
+          status: succeeded ? 'CONFIRMED' : terminalStatus,
           blockNumber: outcome.blockNumber,
           receiptStatus: outcome.outerStatus,
         },
@@ -432,13 +446,13 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         where: { id: op.id },
         data: {
           nativeStatusRaw: outcome.recordStatus,
-          status: succeeded ? 'COMPLETED' : 'FAILED',
+          status: succeeded ? 'COMPLETED' : terminalStatus,
         },
       });
       await tx.actionRun.update({
         where: { id: op.actionRunId },
         data: {
-          status: succeeded ? 'SETTLED' : 'FAILED',
+          status: succeeded ? 'SETTLED' : terminalStatus,
           completedTx: succeeded ? attempt.txHash : null,
         },
       });
@@ -446,10 +460,10 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         await tx.nodeRun.update({
           where: { id: settleNode.id },
           data: {
-            status: succeeded ? 'DONE' : 'FAILED',
+            status: succeeded ? 'DONE' : terminalStatus,
             endedAt: new Date(),
             outputRef: { txHash: attempt.txHash, nativeStatus: outcome.recordStatusName },
-            errorCode: succeeded ? null : outcome.innerOutcomes[0]?.failure?.errorName ?? 'NATIVE_EXECUTION_FAILED',
+            errorCode: succeeded ? null : failureCode,
           },
         });
       }
@@ -496,7 +510,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
         where: { actionRunId: op.actionRunId, kind: 'chain.protectedPayment' },
       });
       if (parentV3) {
-        const errCode = outcome.innerOutcomes[0]?.failure?.errorName ?? 'NATIVE_EXECUTION_FAILED';
+        const errCode = failureCode;
         await this.failV3Node(
           parentV3.id,
           op.actionRun.runId,
@@ -515,7 +529,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
           payload: {
             runId: op.actionRun.runId,
             actionIndex: op.actionRun.actionIndex,
-            error: outcome.innerOutcomes[0]?.failure?.errorName ?? 'NATIVE_EXECUTION_FAILED',
+            error: failureCode,
           },
           dedupeKey: `failed:${op.actionRunId}:${attempt.txHash}`,
         })
@@ -774,7 +788,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
       outcome = {
         state: 'failed',
         code: 'HANDLER_EXCEPTION',
-        message: err instanceof Error ? err.message : String(err),
+        message: nr.kind.startsWith('chain.') ? transactionMessage(err) : err instanceof Error ? err.message : String(err),
         retryable: false,
       };
     }
@@ -1627,7 +1641,7 @@ export class RunsService implements OnModuleInit, OnModuleDestroy {
           calldataHash,
           blockNumber: block.number.toString(),
           blockHash: block.hash,
-          revert: err?.shortMessage ?? err?.message ?? 'Reverted',
+          revert: transactionMessage(err, 'The simulation reverted. Review the call arguments.'),
         }),
         activePorts: ['out'],
       };

@@ -1,5 +1,6 @@
 import {
   GuardController,
+  TxStatus,
   txIdFromReceipt,
   type TxRecord,
 } from '@bloxchain/sdk';
@@ -82,6 +83,10 @@ export async function cancelRequest(
   const receipt = await res.wait();
   if (receipt.status !== 'success') {
     throw new Error(`cancelTimeLockExecution reverted: ${res.hash}`);
+  }
+  const record = await gc.getTransaction(txId, from);
+  if (Number(record.status) !== TxStatus.CANCELLED) {
+    throw new Error(`Cancellation has not been confirmed. Check transaction ${res.hash}.`);
   }
   return res.hash;
 }

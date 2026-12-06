@@ -1,3 +1,4 @@
+import { transactionMessage } from '@writarc/policy-ir/transaction-message';
 import {
   BadRequestException,
   Body,
@@ -389,7 +390,7 @@ export class ContractsController {
         calldataHash,
         blockNumber: block.number.toString(),
         blockHash: block.hash,
-        revert: err?.shortMessage ?? err?.message ?? 'Simulation reverted',
+        revert: transactionMessage(err, 'The simulation reverted. Review the call arguments.'),
       });
     }
   }

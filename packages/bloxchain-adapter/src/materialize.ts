@@ -1,3 +1,4 @@
+import { waitForCompletedExecution } from './reconcile.js';
 import {
   ALL_ERROR_ABI,
   createBitmapFromActions,
@@ -20,7 +21,6 @@ import {
   RUNTIME_RBAC_FUNCTION_SELECTORS,
   RUNTIME_RBAC_OPERATION_TYPES,
   RuntimeRBAC,
-  waitForTransactionAndAssertInner,
   type GuardConfigAction,
   type MetaTransaction,
   type RoleConfigAction,
@@ -195,7 +195,7 @@ export async function applyConfiguration(
   const guardRes = await gcBroadcaster.guardConfigBatchRequestAndApprove(guardSigned, {
     from: broadcasterAddress,
   });
-  await waitForTransactionAndAssertInner(publicClient, guardRes.hash, {
+  await waitForCompletedExecution(publicClient, guardRes.hash, {
     address: accountAddress,
     abi: ALL_ERROR_ABI,
   });
@@ -224,7 +224,7 @@ export async function applyConfiguration(
   const roleRes = await rbacBroadcaster.roleConfigBatchRequestAndApprove(roleSigned, {
     from: broadcasterAddress,
   });
-  await waitForTransactionAndAssertInner(publicClient, roleRes.hash, {
+  await waitForCompletedExecution(publicClient, roleRes.hash, {
     address: accountAddress,
     abi: ALL_ERROR_ABI,
   });
