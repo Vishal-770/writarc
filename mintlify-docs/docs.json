@@ -3,9 +3,16 @@
   "theme": "mint",
   "name": "Writarc",
   "colors": {
-    "primary": "#5C4940",
-    "light": "#E5C9A1",
-    "dark": "#3E302A"
+    "primary": "#644a40",
+    "light": "#ffdfb5",
+    "dark": "#3e302a"
+  },
+  "background": {
+    "decoration": "grid",
+    "color": {
+      "light": "#fcfcfc",
+      "dark": "#202020"
+    }
   },
   "favicon": "/favicon.png",
   "logo": {
