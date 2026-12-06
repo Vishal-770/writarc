@@ -7,13 +7,6 @@
     "light": "#ffdfb5",
     "dark": "#3e302a"
   },
-  "background": {
-    "decoration": "grid",
-    "color": {
-      "light": "#fcfcfc",
-      "dark": "#202020"
-    }
-  },
   "favicon": "/favicon.png",
   "logo": {
     "light": "/logo/logo.png",
