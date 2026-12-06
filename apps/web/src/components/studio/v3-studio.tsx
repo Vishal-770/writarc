@@ -1,5 +1,7 @@
 'use client';
 
+import { useOperation } from '@/lib/use-operation';
+import { publicError } from '@writarc/policy-ir/transaction-message';
 import '@xyflow/react/dist/style.css';
 import {
   addEdge,
@@ -307,7 +309,7 @@ function V3StudioInner({
   const [runMode, setRunMode] = useState<'LIVE' | 'TEST'>('LIVE');
   const [runIdempKey, setRunIdempKey] = useState(() => `manual-${Date.now()}`);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, end } = useOperation();
   const [actionError, setActionError] = useState('');
   const [metaError, setMetaError] = useState('');
   const [pinnedOutputs, setPinnedOutputs] = useState<Record<string, any>>({});
@@ -664,7 +666,7 @@ function V3StudioInner({
   }
 
   async function handleTestNode(node: GraphNode) {
-    setBusy(true);
+    if (!begin()) return;
     try {
       const upstream: Record<string, Record<string, any>> = {};
       for (const n of graph.nodes) {
@@ -687,15 +689,17 @@ function V3StudioInner({
         }),
       });
       setTestNodeResult((prev) => ({ ...prev, [node.id]: res.outcome }));
-      if (res.outcome?.state === 'succeeded') {
+      if (node.kind === 'chain.simulate' && res.outcome?.output?.success === false) {
+        toast.error(publicError(res.outcome.output.revert ?? 'Simulation reverted.'));
+      } else if (res.outcome?.state === 'succeeded') {
         toast.success('Node test succeeded (PREVIEW ONLY)');
       } else {
-        toast.error(res.outcome?.message || 'Node test failed');
+        toast.error(publicError(res.outcome?.message || 'Node test failed'));
       }
     } catch (e: any) {
       toast.error(e.message);
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -754,8 +758,7 @@ function V3StudioInner({
     setDirty(true);
   }
 
-  async function saveDraft(): Promise<any | null> {
-    setBusy(true);
+  async function persistDraft(): Promise<any | null> {
     try {
       const updated = await apiFetch(`/workflows/${workflowId}/draft`, {
         method: 'PUT',
@@ -772,18 +775,25 @@ function V3StudioInner({
     } catch (e: any) {
       toast.error(e.message);
       return null;
+    }
+  }
+
+  async function saveDraft() {
+    if (!begin()) return;
+    try {
+      return await persistDraft();
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function compileDraft() {
-    if (dirty) {
-      const saved = await saveDraft();
-      if (!saved) return;
-    }
-    setBusy(true);
+    if (!begin()) return;
     try {
+      if (dirty) {
+        const saved = await persistDraft();
+        if (!saved) return;
+      }
       const res = await apiFetch(`/workflows/${workflowId}/compile`, { method: 'POST' });
       setCompileRes(res);
       if (res.ok) {
@@ -795,19 +805,19 @@ function V3StudioInner({
     } catch (e: any) {
       toast.error(e.message);
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function publishVersion() {
-    let rev = wf.draftRevision;
-    if (dirty) {
-      const saved = await saveDraft();
-      if (!saved) return;
-      rev = saved.draftRevision;
-    }
-    setBusy(true);
+    if (!begin()) return;
     try {
+      let rev = wf.draftRevision;
+      if (dirty) {
+        const saved = await persistDraft();
+        if (!saved) return;
+        rev = saved.draftRevision;
+      }
       const res = await apiFetch(`/workflows/${workflowId}/publish`, {
         method: 'POST',
         body: JSON.stringify({
@@ -827,7 +837,7 @@ function V3StudioInner({
     } catch (e: any) {
       toast.error(e.message);
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -850,9 +860,16 @@ function V3StudioInner({
       }
       return existing;
     }
+    const depId =
+      latestVer.deployments?.find((d: any) => d.state === 'ACTIVE')?.id ??
+      latestVer.deployments?.[0]?.id;
     const created = await apiFetch('/activations', {
       method: 'POST',
-      body: JSON.stringify({ versionId: latestVer.id, enabled: true }),
+      body: JSON.stringify({
+        versionId: latestVer.id,
+        ...(depId ? { deploymentId: depId } : {}),
+        enabled: true,
+      }),
     });
     await loadMeta();
     toast.success(`Activated v${latestVer.versionNo}`);
@@ -872,7 +889,7 @@ function V3StudioInner({
   async function executeManualRun() {
     if (busy) return;
     setRunSubmitError('');
-    setBusy(true);
+    if (!begin()) return;
     try {
       const parsedInput = JSON.parse(runInputText);
       const act = await ensureActivation();
@@ -893,20 +910,20 @@ function V3StudioInner({
     } catch (e: any) {
       setRunSubmitError(e.message);
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function activateVersion() {
     if (busy) return;
-    setBusy(true);
+    if (!begin()) return;
     setActionError('');
     try {
       await ensureActivation();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Unable to activate workflow.');
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -1371,7 +1388,7 @@ function V3StudioInner({
                 <Badge variant="outline" className="text-[10px]">PREVIEW_ONLY</Badge>
               </div>
               <pre className="rounded bg-muted p-2 text-[11px] font-mono overflow-x-auto">
-                {JSON.stringify(testNodeResult[selectedNode.id], null, 2)}
+                {testNodeResult[selectedNode.id].state === 'failed' ? publicError(testNodeResult[selectedNode.id].message) : JSON.stringify(testNodeResult[selectedNode.id], null, 2)}
               </pre>
             </div>
           )}
@@ -1418,7 +1435,7 @@ function V3StudioInner({
                   <AlertCircle className="h-4 w-4" />
                   <AlertTitle className="text-xs font-mono">{selectedNodeRun.errorCode}</AlertTitle>
                   <AlertDescription className="text-xs">
-                    {(selectedNodeRun.nodeAttempts ?? []).slice(-1)[0]?.errorMessage ?? 'Node execution failed'}
+                    {publicError((selectedNodeRun.nodeAttempts ?? []).slice(-1)[0]?.errorMessage ?? 'Node execution failed')}
                   </AlertDescription>
                 </Alert>
               )}
@@ -1713,7 +1730,7 @@ function V3StudioInner({
                   <Alert variant="destructive">
                     <AlertCircle className="h-4 w-4" />
                     <AlertDescription className="font-mono text-xs">
-                      {JSON.stringify(latestRun.error)}
+                      {publicError(latestRun.error)}
                     </AlertDescription>
                   </Alert>
                 )}
