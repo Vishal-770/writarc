@@ -21,3 +21,17 @@ Filter runs by workflow name, Run ID, trigger kind, or status (`QUEUED`, `RUNNIN
 
 - **Retry Failed Node:** Click **Retry `<nodeId>`** on `/runs/[id]` for eligible `FAILED` non-protected nodes. Protected payment nodes (`chain.protectedPayment`) cannot be retried (`PROTECTED_RETRY_FORBIDDEN`).
 - **Cancel Run:** Click **Cancel Run** for `QUEUED`, `RUNNING`, `WAITING`, or `ACTIVE` runs (already-submitted on-chain transactions may still settle).
+
+## Share runs on the public Showcase
+
+Workspace owners can publish a workflow's executions to the **[Public Execution Showcase](https://writarc.0xvishal.xyz/showcase)** (`/showcase`), which anyone can open without signing in.
+
+1. Open **Workspace → Workflows** (`/workflows`).
+2. Open the row menu for the workflow and click **Make public**. The workflow shows a **Public** badge.
+3. To remove it from the Showcase, click **Make private** in the same menu.
+
+The Showcase lists each public, non-archived workflow with its name, description, latest version, and up to `20` of the most recent runs per version. **Inspect execution** opens `/showcase/[id]`, which shows the run's trigger input, execution output, execution graph, node timeline, approvals, and BaseScan transaction links.
+
+<Warning>
+Anyone can see these run details once a workflow is public. Make a workflow public only when its inputs and outputs contain nothing sensitive.
+</Warning>
